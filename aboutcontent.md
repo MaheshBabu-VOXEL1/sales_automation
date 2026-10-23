@@ -103,7 +103,13 @@ A person can publish one **approved, reviewed** post planned for **Facebook** to
 
 Verified: 199 tests pass (5 skipped), including mocked-Facebook tests for success, not-connected, wrong channel/state/revision/pause/PNG, HTTP failure (token not leaked), timeout → uncertain → confirmation required, and the connection check. In the browser without Facebook settings: no Publish button, a clear "not connected" note, the connection check reports the missing settings, and the card exports as a valid 1080 × 1080 PNG.
 
-Not verified: any real Facebook request — no Page, app or token has been provided yet.
+Not verified at build time: any real Facebook request.
+
+**Live test — PASS (23 October 2026, authorized by Mahesh, one post).** Meta app "Voxel1 Growth Engine Test" (development mode, *Manage everything on your Page* only, no business portfolio) connected to the test Page **Voxel1 Test** only, Graph API v26.0. On a throwaway local database (no Supabase, no Gemini, no Apollo/Brave), a Facebook copy of post 56 (same caption and card plan) was reviewed, approved and published with one click.
+
+- First attempt: refused by Facebook (`(#200) publish_actions … deprecated`) because `.env` held the *user* token, not the Page token. Nothing was posted; the post stayed approved with the reason shown — the failure path worked as designed.
+- After switching the Explorer to the Page token: published. Link `https://www.facebook.com/1510439428809980_122095286487527222`, recorded 2026-10-23T12:40:04Z; post locked as published. Verified visible on the Voxel1 Test Page with caption, hashtags and the branded card.
+- Notes: Explorer Page tokens are short-lived; a long-lived Page token is needed for regular use. The app is in development mode. Only the test Page was used; the real Voxel1 Page was not touched. Supabase was only read (post 56), not written.
 
 ## 2. What Sir said
 
