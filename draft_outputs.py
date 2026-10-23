@@ -176,6 +176,10 @@ def generate(kind, service, facts, guidance):
     except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError) as exc:
         raise DraftGenerationError(f"Gemini draft failed: {draft_failure(exc)}. No output was saved.") from None
     graphic = valid_graphic(answer.get("graphic")) if kind in ("linkedin", "instagram", "facebook") else None
+    if kind in ("linkedin", "instagram", "facebook"):
+        title, body = short_name(title), tidy_post(body, service)
+        if graphic:
+            graphic = {"headline": short_name(graphic["headline"]), "points": [short_name(p) for p in graphic["points"]]}
     reason = ai_draft.check_rules(title, body) or (ai_draft.check_rules(graphic["headline"], " ".join(graphic["points"])) if graphic else "")
     # Outbound messages must be about the campaign's service; internal briefs and posts are exempt.
     if not reason and kind in OUTBOUND and ai_draft.focus_missing(body, facts.get("campaign_service_focus", "")):
@@ -184,6 +188,35 @@ def generate(kind, service, facts, guidance):
         raise DraftGenerationError("Draft discarded because " + reason + ". No output was saved.")
     return {"title": title.strip(), "body": body.strip(), "model": model, "graphic": graphic,
             "knowledge_pack": knowledge.version(service) if facts.get("voxel1_company_facts") else ""}
+
+
+LEGAL_NAME = re.compile(r"\bVoxel1 Solutions(?:\s+(?:Private|Pvt\.?)\s+(?:Limited|Ltd\.?))?(?![\w-])")
+FALLBACK_TAGS = {"bim": ["#BIM", "#BIMServices", "#ConstructionTech"], "training": ["#BIMTraining", "#Revit", "#BIM"]}
+
+
+def short_name(text):
+    """Public posts use the short brand name, never the registered company name."""
+    return LEGAL_NAME.sub("Voxel1", text)
+
+
+def tidy_post(body, service):
+    """House style for social captions, applied in code: short brand name, each numbered
+    item on its own line, and two or three hashtags on a final line."""
+    body = short_name(body)
+    # A run of "1. … 2. … 3. …" written inline becomes one item per line.
+    if re.search(r"(?:^|\s)1[.)]\s", body) and re.search(r"\s2[.)]\s", body):
+        body = re.sub(r"[ \t]+(?=[1-9][.)]\s)", "\n", body)
+        body = re.sub(r"([^\n])\n(1[.)]\s)", r"\1\n\n\2", body)
+    trailing = re.search(r"(?:\s*#\w+)+\s*$", body)
+    tags = re.findall(r"#\w+", trailing.group(0)) if trailing else []
+    text = body[:trailing.start()].rstrip() if trailing else body.rstrip()
+    seen = {t.lower() for t in re.findall(r"#\w+", text)}
+    chosen = []
+    for tag in tags + FALLBACK_TAGS.get(service, FALLBACK_TAGS["bim"]):
+        if tag.lower() not in seen and len(chosen) < 3 and (len(chosen) < 2 or tag in tags):
+            chosen.append(tag)
+            seen.add(tag.lower())
+    return text + "\n\n" + " ".join(chosen)
 
 
 def valid_graphic(value):

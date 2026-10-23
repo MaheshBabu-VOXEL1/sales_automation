@@ -98,6 +98,38 @@ class DraftOutputsTest(unittest.TestCase):
         event = self.sql("SELECT detail FROM growth_events WHERE event='ai_output_drafted'")[-1]
         self.assertEqual(json.loads(event["detail"])["post_format"], name)
 
+    def test_post_house_style_hashtags_lists_and_short_name(self):
+        tidy = draft_outputs.tidy_post
+        # Inline tips (like draft 57) get their own lines; missing hashtags are filled to two.
+        out = tidy("Keep schedules on track. 1. Run clash checks early. 2. Resolve MEP routes. 3. Review clearances. Share your tip.", "bim")
+        self.assertIn("on track.\n\n1. Run clash checks early.\n2. Resolve MEP routes.\n3. Review clearances. Share your tip.", out)
+        self.assertTrue(out.endswith("\n\n#BIM #BIMServices"))
+        # The legal name (like draft 60) becomes the short name.
+        self.assertIn("Voxel1 provides", tidy("Voxel1 Solutions Private Limited provides BIM support.", "bim"))
+        self.assertIn("Voxel1 offers", tidy("Voxel1 Solutions Pvt. Ltd. offers training.", "training"))
+        self.assertEqual(draft_outputs.short_name("Voxel1 Solutions-led"), "Voxel1 Solutions-led")  # Only the whole name.
+        # Inline trailing hashtags (like draft 61) move to their own line; more than three are cut to three.
+        self.assertEqual(tidy("Coordination matters. #BIMCoordination #ScanToBIM", "bim"), "Coordination matters.\n\n#BIMCoordination #ScanToBIM")
+        self.assertEqual(tidy("Text\n\n#A #B #C #D #E", "bim"), "Text\n\n#A #B #C")
+        self.assertEqual(tidy("Text\n\n#BIM", "bim"), "Text\n\n#BIM #BIMServices")  # No duplicate fallback tag.
+        self.assertTrue(tidy("Training text.", "training").endswith("#BIMTraining #Revit"))
+        # Decimals and single numbers are not treated as lists.
+        self.assertEqual(tidy("A 2.5 m clearance and step 1. matters.\n\n#A #B", "bim"), "A 2.5 m clearance and step 1. matters.\n\n#A #B")
+
+    def test_generated_social_post_is_tidied_before_saving(self):
+        answer = {"title": "Voxel1 Solutions Private Limited tips", "body": "Intro. 1. One tip. 2. Two tip.",
+                  "graphic": {"headline": "Voxel1 Solutions Pvt Ltd", "points": ["Point"]}}
+        reply = {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps(answer)}]}}]}
+
+        class Reply(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test"}), patch.object(draft_outputs.urllib.request, "urlopen", return_value=Reply(json.dumps(reply).encode())):
+            out = draft_outputs.generate("facebook", "bim", {}, "")
+        self.assertEqual(out["title"], "Voxel1 tips")
+        self.assertEqual(out["body"], "Intro.\n\n1. One tip.\n2. Two tip.\n\n#BIM #BIMServices")
+        self.assertEqual(out["graphic"]["headline"], "Voxel1")
+
     def test_invalid_model_card_plan_falls_back_to_caption(self):
         self.assertIsNone(draft_outputs.valid_graphic({"headline": "", "points": ["x"]}))
         self.assertIsNone(draft_outputs.valid_graphic({"headline": "H", "points": "not a list"}))
