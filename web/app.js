@@ -462,7 +462,8 @@ function contentCard(i) {
     if (i.body) actions += m.reviewed ? btn("approve", "Approve draft", true) : btn("review-content", "Mark reviewed", true);
     actions += btn("reject", "Reject");
   } else if (i.state === "approved") {
-    actions += btn("schedule-content", m.scheduled_at ? "Change reminder" : "Set publishing reminder", true);
+    if (i.channel === "Facebook" && S.growth.facebook?.configured) actions += btn("facebook-publish", m.publish_state === "failed" ? "Try publishing to Facebook again" : "Publish to Facebook Page", true);
+    actions += btn("schedule-content", m.scheduled_at ? "Change reminder" : "Set publishing reminder", !(i.channel === "Facebook" && S.growth.facebook?.configured));
     if (m.scheduled_at) actions += btn("unschedule-content", "Remove reminder");
     actions += btn("record-post", "Record published post") + btn("edit", "Edit / return to review");
   } else if (i.state === "done") actions += btn("content-results", "Update results", true);
@@ -473,7 +474,8 @@ function contentCard(i) {
   return `<article class="content-card"><div class="content-card-head"><div>${chanCell(i.channel)}<h3>${esc(i.title)}</h3><span class="note">${esc(i.label || "Purpose not set")}${i.owner ? " · " + esc(i.owner) : ""}</span></div>${stHtml(stage === "track" ? "done" : "you", i.state === "done" ? "Published · recorded manually" : i.state === "rejected" ? "Rejected" : CONTENT_STEPS.find(([k]) => k === stage)?.[1] || stage)}</div>
     ${m.brief ? `<p class="content-brief"><b>Plan:</b> ${esc(m.brief)}</p>` : ""}
     <div class="content-preview"><div><span class="lbl">Caption</span><div class="draft">${esc(i.body || "No caption yet. Generate a draft or write one manually.")}</div></div>${social && i.body ? `<figure><img loading="lazy" width="320" height="320" src="/api/growth/graphics/${i.id}.svg?revision=${i.revision}" alt="Graphic card for ${esc(i.title)}"><figcaption class="note">${contentMeta(i.id).graphic ? "Card uses its saved headline and points." : "Card uses the title and the caption's first sentences."} Website colours; official logo not yet supplied.</figcaption></figure>` : ""}</div>
-    ${i.state === "approved" ? `<p class="note">${m.scheduled_at ? "Publishing reminder: " + esc(contentTime(m.scheduled_at)) + "." : "Approved and ready to schedule."} Publish manually; this app does not submit social posts.</p>` : ""}
+    ${i.state === "approved" ? `<p class="note">${m.scheduled_at ? "Publishing reminder: " + esc(contentTime(m.scheduled_at)) + "." : "Approved and ready to schedule."} ${i.channel === "Facebook" ? (S.growth.facebook?.configured ? "Publishing to the Facebook Page happens only when you press Publish." : "Facebook Page not connected: publish manually, or add the Facebook settings to the server.") : "Publish manually; only the Facebook Page is connectable so far."}</p>` : ""}
+    ${m.publish_state === "failed" || m.publish_state === "uncertain" || m.publish_state === "sending" ? `<p class="note warn-note">${m.publish_state === "failed" ? "Last Facebook attempt failed: " + esc(m.publish_error) : m.publish_state === "uncertain" ? esc(m.publish_error || "The last Facebook attempt had no clear answer.") + " Check the Page before trying again." : "A Facebook attempt is in progress or was interrupted. Check the Page before trying again."}</p>` : ""}
     ${i.state === "done" ? `<div class="content-result">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open published post ↗</a>` : '<span class="note">No published post link recorded.</span>'}${m.published_at ? `<p class="note">Recorded ${esc(contentTime(m.published_at))}</p>` : ""}${m.result_notes ? `<p class="draft">${esc(m.result_notes)}</p>` : '<p class="note">Add observed results. Platform analytics are not connected.</p>'}</div>` : ""}
     <div class="actions">${actions}</div></article>`;
 }
@@ -494,7 +496,7 @@ function content(s) {
     <p class="note content-count-note">Each post is counted once by its current step. Plan and Generate show the same caption-less posts.</p>
     <div class="content-toolbar"><div class="actions"><button class="btn ${selected === "all" ? "pri" : ""}" data-content-step="all" aria-pressed="${selected === "all"}">All content · ${list.length}</button><button class="btn ${selected === "rejected" ? "pri" : ""}" data-content-step="rejected" aria-pressed="${selected === "rejected"}">Rejected · ${list.filter((i) => i.state === "rejected").length}</button>${bulk}</div><span class="note">${filtered.length} ${filtered.length === 1 ? "item" : "items"}${step ? " · " + esc(step[2]) : ""}</span></div>
     ${selected === "plan" ? '<div class="content-guidance"><b>Start with a clear brief.</b><p>Choose a topic, audience, purpose and channel. Save a plan without a caption, then generate it in the next step.</p><button class="btn pri" data-act="new-content">Plan a post</button></div>' : ""}
-    ${selected === "publish" ? '<div class="content-guidance"><b>Manual publishing</b><p>Copy the approved caption, download the graphic and publish through your company account. Then record the post link below. Automatic publishing is not connected.</p></div>' : ""}
+    ${selected === "publish" || selected === "schedule" ? `<div class="content-guidance"><b>Publishing</b><p>${S.growth.facebook?.configured ? "Facebook Page posts can be published from their card with Publish to Facebook Page. Instagram and LinkedIn are still manual: copy the caption, download the graphic, post it, then record the link." : "No social account is connected. Copy the approved caption, download the graphic and publish through your company account, then record the post link."} Nothing posts automatically.</p><button class="btn" data-act="facebook-check">Check Facebook connection</button></div>` : ""}
     <div class="content-list">${filtered.length ? filtered.map(contentCard).join("") : `<div class="content-empty"><h3>${selected === "all" ? "Plan your first post" : "No content in this step yet"}</h3><p>${selected === "all" ? "Start with a topic and brief, or prepare a quick AI draft." : "Move a post through the earlier steps to see it here."}</p><button class="btn" data-act="new-content">Plan a post</button></div>`}</div>
     <div class="panel-f"><span class="note">${CONTENT_RULES.map(esc).join(" · ")}</span></div></section>`;
 }
@@ -718,6 +720,21 @@ function itemEditor(kind, service, existing = null, leadId = null) {
 }
 
 /* ---------- actions ---------- */
+// The reviewed card as a 1080 × 1080 PNG, rendered from the server's SVG for this exact revision.
+async function cardPng(i) {
+  const response = await fetch(`/api/growth/graphics/${i.id}.svg?revision=${i.revision}`);
+  if (!response.ok) throw new Error("Could not load the graphic. Refresh and sign in again if necessary.");
+  const source = URL.createObjectURL(await response.blob());
+  try {
+    const picture = new Image(); picture.src = source; await picture.decode();
+    const canvas = document.createElement("canvas"); canvas.width = 1080; canvas.height = 1080;
+    canvas.getContext("2d").drawImage(picture, 0, 0, 1080, 1080);
+    const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!png) throw new Error("PNG export failed. Use Editable SVG instead.");
+    return png;
+  } finally { URL.revokeObjectURL(source); }
+}
+
 async function itemAction(action, id) {
   const i = item(id);
   if (!i) return;
@@ -754,21 +771,19 @@ async function itemAction(action, id) {
     }); return;
   }
   if (action === "graphic-png") {
-    let source;
     try {
-      const response = await fetch(`/api/growth/graphics/${i.id}.svg?revision=${i.revision}`);
-      if (!response.ok) throw new Error("Could not load the graphic draft. Refresh and sign in again if necessary.");
-      source = URL.createObjectURL(await response.blob());
-      const picture = new Image(); picture.src = source; await picture.decode();
-      const canvas = document.createElement("canvas"); canvas.width = 1080; canvas.height = 1080;
-      canvas.getContext("2d").drawImage(picture, 0, 0, 1080, 1080);
-      const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-      if (!png) throw new Error("PNG export failed. Use Editable SVG instead.");
-      const target = URL.createObjectURL(png), link = document.createElement("a");
+      const target = URL.createObjectURL(await cardPng(i)), link = document.createElement("a");
       link.href = target; link.download = `voxel1-${i.id}-graphic-draft.png`; link.click();
       setTimeout(() => URL.revokeObjectURL(target), 10000);
     } catch (error) { notice(error.message, true); }
-    finally { if (source) URL.revokeObjectURL(source); }
+    return;
+  }
+  if (action === "facebook-publish") {
+    const m = contentMeta(id), unsure = ["uncertain", "sending"].includes(m.publish_state);
+    if (!confirm(`Publish “${i.title}” to the Facebook Page now? The approved caption and graphic will be posted publicly.`)) return;
+    if (unsure && !confirm("The last attempt may already be on the Page. Have you checked the Facebook Page and confirmed this post is NOT there?")) return;
+    await run(async () => api(`/api/growth/content/${id}/facebook/publish?revision=${i.revision}${unsure ? "&confirm_unposted=1" : ""}`,
+      { method: "POST", headers: { "Content-Type": "image/png" }, body: await cardPng(i) }), (r) => r.message).catch(() => {});
     return;
   }
   if (action === "apply-room") {
@@ -1036,6 +1051,9 @@ async function act(el) {
       return;
     }
     case "new-content": itemEditor("content", s.id); return;
+    case "facebook-check":
+      await run(() => api("/api/growth/facebook/check", { method: "POST" }), (r) => `Facebook connected to the Page “${r.page_name}”. Nothing was posted.`).catch(() => {});
+      return;
     case "plan-week": {
       const next = new Date(); next.setDate(next.getDate() + ((8 - next.getDay()) % 7 || 7)); // Next Monday.
       const days = [["0,2,4", "Mon, Wed, Fri"], ["0,1,2,3,4", "Mon to Fri"], ["1,3", "Tue, Thu"], ["0,1,2,3,4,5", "Mon to Sat"], ["0", "Monday only"]];

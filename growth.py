@@ -38,10 +38,13 @@ def init(db, run, identity):
         item_id BIGINT PRIMARY KEY, brief TEXT NOT NULL DEFAULT '',
         reviewed INTEGER NOT NULL DEFAULT 0, scheduled_at TEXT NOT NULL DEFAULT '',
         posted_url TEXT NOT NULL DEFAULT '', result_notes TEXT NOT NULL DEFAULT '',
-        published_at TEXT NOT NULL DEFAULT '', graphic TEXT NOT NULL DEFAULT '')""")
-    # Databases created before the card plan existed; works on SQLite and Postgres.
-    if "graphic" not in [col[0] for col in run(db, "SELECT * FROM content_workflow LIMIT 0").description]:
-        run(db, "ALTER TABLE content_workflow ADD COLUMN graphic TEXT NOT NULL DEFAULT ''")
+        published_at TEXT NOT NULL DEFAULT '', graphic TEXT NOT NULL DEFAULT '',
+        publish_state TEXT NOT NULL DEFAULT '', publish_error TEXT NOT NULL DEFAULT '')""")
+    # Databases created before these columns existed; works on SQLite and Postgres.
+    existing = [col[0] for col in run(db, "SELECT * FROM content_workflow LIMIT 0").description]
+    for column in ("graphic", "publish_state", "publish_error"):
+        if column not in existing:
+            run(db, f"ALTER TABLE content_workflow ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     run(db, """CREATE TABLE IF NOT EXISTS growth_rhythm_settings (
         service TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0)""")
     run(db, """CREATE TABLE IF NOT EXISTS growth_rhythm_runs (

@@ -138,3 +138,4 @@ dialog.sheet form { padding: 20px 22px; display: flex; flex-direction: column; g
   .content-preview figure { max-width: 320px; }
   .content-card { padding: 14px; }
 }
+.warn-note { color: var(--warn); }

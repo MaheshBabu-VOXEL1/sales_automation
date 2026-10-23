@@ -34,6 +34,7 @@ import automation
 import outlook
 import draft_outputs
 import rhythm_engine
+import social_publish
 import sys
 
 
@@ -733,6 +734,7 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as db:
                 snapshot = growth.snapshot(db, run)
                 snapshot["outlook"] = outlook.status(db, run)
+                snapshot["facebook"] = social_publish.status()
                 beat = run(db, "SELECT last_tick, last_ok, last_error, last_error_at FROM worker_heartbeat WHERE name='rhythm'").fetchone()
                 with worker_runtime_lock:
                     runtime = dict(worker_runtime)
@@ -988,6 +990,19 @@ class Handler(BaseHTTPRequestHandler):
         if parts[:2] != ["api", "growth"]:
             return False
         try:
+            if parts[2:] == ["facebook", "check"] and method == "POST":
+                self.respond(200, social_publish.check_connection())
+                return True
+            if len(parts) == 6 and parts[2] == "content" and parts[3].isdigit() and parts[4:] == ["facebook", "publish"] and method == "POST":
+                # The 1080 × 1080 PNG is the raw body (too large for the JSON limit); revision and confirmation are query values.
+                size = int(self.headers.get("Content-Length", "0") or 0)
+                if self.headers.get("Content-Type", "") != "image/png" or not 0 < size <= social_publish.MAX_PNG:
+                    raise ValueError("Send the post's graphic as a PNG up to 5 MB.")
+                query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                revision = query.get("revision", [""])[0]
+                self.respond(200, social_publish.publish_facebook(sys.modules[__name__], int(parts[3]),
+                    int(revision) if revision.isdigit() else None, self.rfile.read(size), query.get("confirm_unposted", [""])[0] == "1"))
+                return True
             payload = self.read_json()
             if parts[2:] == ["retry-draft"] and method == "POST":
                 import job_recovery

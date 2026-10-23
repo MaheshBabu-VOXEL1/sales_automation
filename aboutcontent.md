@@ -90,6 +90,21 @@ Verified: 194 tests pass (5 skipped); in the browser on an isolated database —
 
 Still missing for "approve a week and not be involved again": automatic publishing (no social accounts connected), one post to several channels at once (each plan has one channel), and the official logo.
 
+### Update — Publish to Facebook Page (23 October 2026, built; no real token used)
+
+A person can publish one **approved, reviewed** post planned for **Facebook** to the company Facebook Page from its card (*Publish to Facebook Page*). It is the first real publishing step; it is **manual (one click per post), not scheduled**. Instagram and LinkedIn remain manual.
+
+- Settings (server environment, never sent to the browser): `FACEBOOK_PAGE_ID`, `FACEBOOK_PAGE_ACCESS_TOKEN` (Page token with `pages_manage_posts` and `pages_read_engagement`), optional `FACEBOOK_GRAPH_VERSION` (default `v23.0` — check it matches the Meta app's version).
+- *Check Facebook connection* (Schedule/Publish steps) reads only the Page name; it posts nothing.
+- Publishing: the browser renders the reviewed card as a 1080 × 1080 PNG for the current revision; the server checks the post is approved, reviewed, current, a Facebook post, not paused, and that the PNG is a real 1080 × 1080 PNG ≤ 5 MB, then sends one `POST /{page-id}/photos` with the caption. The token goes in the request body, never in a URL, and is stripped from any error shown.
+- On success the post becomes *published* with the real Facebook link and time and is locked, exactly like a manually recorded post.
+- No double posting: the post is claimed before the request. If Facebook rejects it, the post stays approved with the reason and can be retried by pressing again. If there is no clear answer (timeout), the post is marked uncertain and can only be retried after the person confirms they checked the Page. There are no automatic retries.
+- Limitation: the server trusts the PNG the signed-in browser sends (it is rendered from the server's own card for that revision but not re-checked pixel by pixel).
+
+Verified: 199 tests pass (5 skipped), including mocked-Facebook tests for success, not-connected, wrong channel/state/revision/pause/PNG, HTTP failure (token not leaked), timeout → uncertain → confirmation required, and the connection check. In the browser without Facebook settings: no Publish button, a clear "not connected" note, the connection check reports the missing settings, and the card exports as a valid 1080 × 1080 PNG.
+
+Not verified: any real Facebook request — no Page, app or token has been provided yet.
+
 ## 2. What Sir said
 
 Sources: the 23 October meeting audio supplied by Mahesh and the subsequent WhatsApp screenshots. The audio was processed with automated Telugu-to-English translation. Speaker attribution and some wording are uncertain; the screenshots provide clearer confirmation of the split-rhythm priority.
