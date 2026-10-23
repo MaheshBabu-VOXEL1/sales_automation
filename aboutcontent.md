@@ -60,6 +60,22 @@ Gemini readiness check (23 October): the Render URL recorded in the docs (`sales
 
 **Local real-provider test (requested by Mahesh, not yet run).** The Render link only updates after Sir merges the PR, so testing happens on localhost with `start-local.ps1`, which needs a git-ignored `.env` containing `DATABASE_URL` (Supabase), `GEMINI_API_KEY`, `APOLLO_API_KEY`, `BRAVE_SEARCH_API_KEY`, `VOXEL1_AUTH_USER`, `VOXEL1_AUTH_PASSWORD` and the `VOXEL1_MONTHLY_*` limits. Cautions: the local server shares the live Supabase data; starting this branch creates the new `content_workflow` table there (additive); the hosted worker must be stopped first (`-HostedWorkerStopped`), and the local worker runs enabled rhythms, which can spend Apollo/Brave/Gemini requests. The one-post test costs **one Gemini request** and no Apollo/Brave requests.
 
+### Update — one-post real Gemini test on localhost (23 October 2026, authorized by Mahesh)
+
+Setup: local server on 127.0.0.1 against the shared Supabase database, hosted worker stopped by Mahesh (last heartbeat ~10 minutes old), local rhythm worker **not** started, Apollo and Brave keys removed from the process, and the Gemini cap for that process set to used + 1. Model: `gemini-3.5-flash-lite`.
+
+Result (PASS for the generation path):
+
+- Gemini usage for 2026-10 went from **97 to 98** — exactly one request. The configured Render limit is 100, so **2 requests remain this month**.
+- Plan item **56** (BIM Services, Instagram, "Catch clashes in the model, not on site", owner Mahesh) was filled in place: planned title, owner, purpose and brief kept; state `pending`, not reviewed, not approved, nothing published.
+- Caption follows the topic and brief, is educational, has no client names or numbers, ends with a question and three hashtags. Its company claim ("3D BIM coordination and clash resolution") matches a `website_published` fact in `knowledge/bim.json` — not yet owner-approved.
+- Card plan returned in the same request: headline "Catch Clashes in the Model"; points "Resolve design conflicts before construction", "Support for 3D BIM coordination", "Reduce costly rework on site". The card renders readably in the website colours.
+- This branch created the `content_workflow` table in Supabase (additive).
+
+Quality notes for Sir's review: the card headline is shorter than the planned title and title-cased; the lower part of the card is mostly empty when the text is short; "Reduce costly rework on site" is a general benefit statement; the caption is plain rather than engaging. The logo is still a text wordmark.
+
+Still not done: Sir's review/approval of item 56, official logo and approved brand values, social account connections and automatic publishing.
+
 ## 2. What Sir said
 
 Sources: the 23 October meeting audio supplied by Mahesh and the subsequent WhatsApp screenshots. The audio was processed with automated Telugu-to-English translation. Speaker attribution and some wording are uncertain; the screenshots provide clearer confirmation of the split-rhythm priority.
