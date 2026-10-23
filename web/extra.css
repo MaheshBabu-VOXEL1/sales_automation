@@ -100,3 +100,37 @@ dialog.sheet form { padding: 20px 22px; display: flex; flex-direction: column; g
 /* Keep the approvals count readable when the button is selected, in both themes. */
 .apbtn.on b { background: var(--navy-fg); color: var(--navy); }
 .apbtn.on.warn b { background: #CC0000; color: #fff; }
+
+/* Content workspace: one visible path from planning through recorded results. */
+.content-steps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding: 20px 22px; }
+.content-step { font: inherit; text-align: left; border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--surface); color: var(--fg); cursor: pointer; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.content-step > span:last-child { font-size: 12px; line-height: 1.5; color: var(--muted); }
+.content-step.selected { border-color: var(--link); background: var(--soft); box-shadow: inset 0 0 0 1px var(--link); }
+.content-step:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.step-number { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--soft2); font-size: 12px; }
+.content-toolbar { padding: 0 22px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.content-toolbar .actions { margin: 0; }
+.content-list { display: grid; gap: 18px; padding: 0 22px 22px; }
+.content-card { padding: 20px; border: 1px solid var(--line); border-radius: 14px; min-width: 0; }
+.content-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.content-card h3 { font-size: 18px; margin: 12px 0 6px; overflow-wrap: anywhere; }
+.content-preview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 320px); gap: 24px; margin: 20px 0; }
+.content-preview > :only-child { grid-column: 1 / -1; }
+.content-preview .draft { max-height: none; margin-top: 8px; overflow-wrap: anywhere; }
+.content-preview figure { margin: 0; }
+.content-preview img { width: 100%; height: auto; display: block; border-radius: 10px; }
+.content-preview figcaption { margin-top: 8px; }
+.content-brief, .content-result { padding: 12px 14px; background: var(--soft); border-radius: 10px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.content-guidance { margin: 0 22px 20px; padding: 16px; background: var(--soft); border-radius: 12px; font-size: 14px; line-height: 1.6; }
+.content-guidance p { margin: 6px 0 12px; }
+.content-empty { text-align: center; padding: 40px 16px; color: var(--muted); }
+.content-empty h3 { color: var(--fg); margin-bottom: 8px; }
+.content-empty p { margin: 0 0 20px; }
+@media (max-width: 1200px) { .content-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 650px) {
+  .content-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 16px; }
+  .content-list, .content-toolbar { padding-left: 16px; padding-right: 16px; }
+  .content-preview { grid-template-columns: minmax(0, 1fr); }
+  .content-preview figure { max-width: 320px; }
+  .content-card { padding: 14px; }
+}

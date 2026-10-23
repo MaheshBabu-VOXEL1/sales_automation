@@ -181,3 +181,9 @@ daily targets. Without that mode, their targets still create manual tasks. Publi
 proof-based copy requires consented source notes; otherwise educational alternatives
 are prepared and the missing proof is flagged. Every standalone generation request
 now counts toward the shared Gemini cap, including room, social and rhythm drafts.
+
+## Content workspace
+
+The Content tab now follows Plan → Generate → Review/edit → Approve → Schedule → Publish → Track result. Save a topic and creative brief without a caption, then generate into that same plan with the existing budgeted Gemini workflow, or write a caption manually. LinkedIn, Instagram and Facebook captions have downloadable typography graphic cards (PNG and editable SVG); these are layout drafts, not AI-generated photographs or custom brand assets.
+
+Review shows the caption and card together. Mark reviewed, then approve. Editing returns content to review and clears its publishing reminder. Approved posts can have a future reminder in IST. Reminders do not submit posts or send notifications: due items appear in Publish while the workspace is open/refreshed. Publish through the company account manually, then record the post link and observed results. Recorded posts are locked against text edits; result notes and links remain editable. Platform analytics and automatic social publishing are not connected.

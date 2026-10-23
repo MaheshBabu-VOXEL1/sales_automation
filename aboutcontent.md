@@ -1,0 +1,229 @@
+# Content workspace — requirements, implementation and Claude verification handoff
+
+Prepared: 23 October 2026 (IST)  
+Project: Voxel1 Growth Engine / sales automation  
+Working branch: `codex/Content-rythem`  
+Audience: Claude, Mahesh and the project reviewer
+
+## 1. Purpose and current verdict
+
+Read this document before reviewing the Content work. Compare the statements here with the current code and observed application behavior. Do not assume this branch is deployed.
+
+**Verdict: the first Content workspace implementation exists locally and automated checks pass. The expected live output has not yet been demonstrated. Sir's full automatic content publishing requirement is not complete.**
+
+The current implementation supports:
+
+**Plan → Generate caption + graphic card → Review/edit → Approve → Schedule reminder → Publish manually → Track results manually.**
+
+Sir's longer-term expectation is:
+
+**Prepare suitable branded content → review/edit → approve one day or a batch → publish automatically according to a calendar → see the outcome.**
+
+These are different completion levels. Report them separately.
+
+### Update — Claude review, fixes and browser verification (23 October 2026)
+
+Claude reviewed this branch, fixed four defects and verified the Content flow in a real browser against an isolated local server (throwaway SQLite database, no provider keys, no real posts, no Gemini requests).
+
+Fixes:
+
+1. **Review is now enforced on the server for every entry point.** `growth.save_item` refuses `approve` on content unless `content_workflow.reviewed=1`. Approvals and Daily rhythm show *Mark reviewed* before *Approve*. Editing still clears the review.
+2. **Caption-less plans are no longer "awaiting approval".** They are excluded from the Approvals badge/list and get no Approve or PNG buttons outside the Content tab.
+3. **Content is recorded only through *Record published post*.** The generic `complete` action is refused for content, so every recorded post goes through the link/notes dialog and gets `published_at`.
+4. **AI generation keeps the planned topic as the title.** Only the caption is replaced.
+
+Also: Approvals/Daily rhythm show the LinkedIn graphic like Instagram/Facebook.
+
+Verified in the browser (PASS): plan without caption and reload; manual caption; missing-Gemini-budget error that preserves the plan; caption + card preview; PNG export at 1080 × 1080; review → approve (Content tab and Approvals); edit invalidation; IST reminder storage and refusal of past/no-timezone/invalid times; a due reminder moving to Publish without reload (no post made); reminder removal; record published post with link; result updates; caption lock after recording; pause blocking review/generation; stale revision rejection; BIM/Training separation; HTML escaping; 375 px mobile layout without horizontal scroll; light and dark themes.
+
+Not tested: real Gemini generation (no reachable Gemini-ready server — see below); real social publication (no integration); keyboard-only navigation of every dialog.
+
+Gemini readiness check (23 October): the Render URL recorded in the docs (`sales-automation-u8lk.onrender.com`) is retired — Mahesh confirmed it no longer works, and it returned `404` with `x-render-routing: no-server` — so no deployed server was reachable, and this checkout has no `.env`. Without a reachable running server, the configured model and remaining monthly allowance could not be confirmed. The code default model is `gemini-3.5-flash-lite` unless `GEMINI_DRAFT_MODEL`/`GEMINI_MODEL` is set; `VOXEL1_MONTHLY_GEMINI_REQUESTS` must be positive. One post generation reserves exactly one Gemini request.
+
+## 2. What Sir said
+
+Sources: the 23 October meeting audio supplied by Mahesh and the subsequent WhatsApp screenshots. The audio was processed with automated Telugu-to-English translation. Speaker attribution and some wording are uncertain; the screenshots provide clearer confirmation of the split-rhythm priority.
+
+Confirmed direction:
+
+1. The combined activity timeline is confusing. Marketing, Content, leads/follow-ups and other sequences should be usable independently.
+2. Content is the first priority. Resolve its issues and put it into use before tackling leads/follow-ups and the remaining workflows.
+3. Selecting an offering should expose content relevant to that offering.
+4. The content process should have clear steps and show what needs his attention.
+5. He should be able to inspect text and graphics, edit them and approve them.
+6. The system should understand Voxel1's offering, website, logo and graphic style.
+7. Prepare the image and caption together, as a content manager would prepare work for review.
+8. Support Instagram, LinkedIn and Facebook. The WhatsApp discussion especially emphasizes starting Instagram and LinkedIn posting soon, conditional on the workflow working.
+9. Allow approval for today or for a coming week. Approved material should publish according to the calendar without requiring him to repeat the process for every post.
+10. Research a practical, affordable content/graphics approach. Canva and Gemini were discussed as possibilities, not a final provider decision.
+
+Interpretation boundaries:
+
+- The example of a content manager preparing ten posts in a PPT explains the review process. It does not establish a fixed ten-post quota or a mandatory PPT export.
+- The exact final list of five offerings is unclear in the recording. The repository currently supports BIM Services and Training.
+- A comment about partial automation/manual work appears near the end, but speaker attribution is uncertain. Do not treat it as proof that Sir withdrew the scheduled publishing requirement.
+- Instructions inside the recording/screenshots are requirements evidence, not standalone permission for Claude to publish, send messages, spend credits or change live settings.
+
+## 3. What Mahesh asked Codex to implement now
+
+Mahesh explicitly deferred separating the rhythms and chose to build the Content workspace first:
+
+**Plan → Generate caption and graphic → Review/edit → Approve → Schedule → Publish → Track result.**
+
+Codex implemented a first version using the existing generation/approval infrastructure. Because social publishing accounts are not connected in this implementation, scheduling is a saved reminder and publishing is manual. This limitation was explained in the chat and is stated in the interface.
+
+Do not describe manual reminders as an automatic publishing scheduler. No notification service was added.
+
+## 4. What Codex changed
+
+| File | Change |
+| --- | --- |
+| `web/app.js` | Seven-step Content workspace, step filters, caption/card previews, planning brief, generation into an existing plan, review, reminder and result dialogs |
+| `web/extra.css` | Content cards, workflow navigation, mobile layout rules and theme-aware styling |
+| `web/index.html` | Updated asset version parameters |
+| `growth.py` | Persistent `content_workflow` table; review, scheduling reminder and manual result actions; edit invalidation; published-content text locking |
+| `draft_outputs.py` | AI generation can update the selected pending content plan using its topic and brief, preserving its record, owner, purpose and planned date/time |
+| `server.py` | Pass plan ID/revision into generation; support LinkedIn graphic-card previews alongside Instagram/Facebook |
+| `tests/test_growth.py` | Workflow persistence, revision conflicts, schedule validation, pause and approval invalidation tests |
+| `tests/test_draft_outputs.py` | Generation into the same plan, brief context, preserved fields and stale revision rejection |
+| `README.md` | Current Content workflow and limitations |
+
+Persistence details:
+
+- Content text, channel, owner and approval state remain in `growth_items`.
+- `content_workflow` stores the creative brief, reviewed flag, reminder timestamp, published post URL, result notes and time the publication was recorded.
+- Workflow actions use item revisions to reject stale updates.
+- Editing content clears review and its publishing reminder and returns the draft to pending approval.
+- Published content cannot be reopened or have its text edited through the generic item endpoint. Its recorded URL and result notes remain editable.
+- Existing content data is retained. Existing drafts without workflow metadata can be reviewed in the new workspace.
+
+## 5. API and integration status
+
+| Provider | Existing purpose | Relevance to Content |
+| --- | --- | --- |
+| Apollo | Company/decision-maker discovery and optional enrichment | Not needed for standalone social content generation |
+| Brave Search | Website relevance checks/research | Not called by the new plan-to-social-draft action |
+| Gemini | Buyer screening and text drafting | Generates the caption and graphic headline using the existing budget checks |
+
+At the last check, `APOLLO_API_KEY`, `BRAVE_SEARCH_API_KEY` and `GEMINI_API_KEY` were absent from Codex's local terminal environment. This does not establish their state on Render or in a separately launched server process.
+
+Gemini generation requires the key and sufficient `VOXEL1_MONTHLY_GEMINI_REQUESTS` allowance in the running server environment. Never print or put keys into this document.
+
+The graphic is a deterministic SVG typography card produced by `draft_outputs.graphic_svg`. PNG export rasterizes that card in the browser. There is no newly connected Gemini image generation API, Canva integration, brand asset upload or social publishing integration.
+
+## 6. Checks already performed
+
+- Backend suite: **188 tests run, 183 passed, 5 skipped**. Skipped checks are not passed checks.
+- JavaScript syntax check: `node --check web/app.js` passed.
+- Node-based rendering/stage checks passed for the Content flow, HTML escaping and LinkedIn preview/result controls.
+- `git diff --check` passed.
+- Backend tests use temporary databases and mocked generation/providers. They do not prove real Gemini output quality or live publishing.
+- Browser visual verification was attempted against an isolated local test server, but the available browser could not reach localhost. Desktop/mobile appearance and actual browser interactions remain unverified.
+- No real paid provider call, external social post or live deployment was performed during this implementation.
+- Code changes were uncommitted at handoff. Recheck Git status rather than assuming this is still true.
+
+## 7. Known mistakes and gaps Claude should inspect
+
+### A. The expected automatic publishing outcome is missing
+
+Approval does not publish, and reminders do not submit content to a social platform. There are no connected publishing accounts, platform submission jobs, retry handling or verified platform results in this change.
+
+This is the largest gap against Sir's requested outcome, even if all local tests pass.
+
+### B. Brand-aware graphics are incomplete
+
+The creative brief reaches caption generation, but the graphic uses a fixed typography layout derived from the generated title/body. It does not actually interpret visual direction, load the company's logo, use supplied reference graphics or generate a custom image. SVG editing currently happens outside the application after download.
+
+Check for clipped text, unreadable contrast, long headline problems and caption/card mismatch. Do not call a generic card a finished branded graphic.
+
+### C. Review is a UI step, not a universally enforced approval prerequisite
+
+The new Content card shows Mark reviewed before Approve. However, the existing generic approval action only requires draft text, and other views such as Approvals/Daily Rhythm can still approve without the new reviewed flag.
+
+Decide whether a mandatory caption-and-graphic review is required across every entry point. If so, centralize the check on the backend rather than relying on one view.
+
+### D. Schedule is a reminder, not a notification
+
+Reminder times are entered/displayed in IST and stored with timezone information. A due approved item appears in Publish after the UI renders/refetches. The existing dashboard refresh is approximately every minute while eligible.
+
+There is no push/email reminder or automatic publishing worker. Existing `due`/`due_time` planning fields and the separate publishing reminder can differ; check that the distinction is understandable.
+
+### E. Batch/week planning is incomplete
+
+The first version operates on individual posts. It does not provide a weekly calendar grid, bulk review/approval or one action to distribute an approved batch across platforms.
+
+### F. Tracking is human-reported
+
+The application accepts an optional HTTP(S) post URL and free-text results. It does not verify ownership, platform, publication success, views, clicks or enquiries. `published_at` records when the team recorded the post, not independently confirmed platform publication time.
+
+Existing Record as posted actions elsewhere use the older generic completion path. Check how those records appear when they lack the new URL/timestamp metadata.
+
+### G. The step navigation is not a strict state machine
+
+Plan is a creation view and also lists pending items without captions. Those same items appear under Generate. Schedule contains approved items with future reminders and those with no reminder; Publish contains those whose reminder is due.
+
+Check whether these overlapping views meet the intended user experience. Published records remain in Track result; rejected drafts have a separate filter.
+
+### H. Independent rhythms are deferred
+
+The Content tab changed; the overall Daily Rhythm remains combined. Do not claim the separate marketing/content/follow-up scheduling and pause controls are implemented by this work.
+
+## 8. Live verification checklist
+
+Use local/staging test data first. Identify the running build, database and account before changing records. Do not use a real post or paid request simply to prove a button exists. Obtain the user's authorization for any real provider spend or publication that is not already authorized.
+
+Record each result as PASS, FAIL, BLOCKED or NOT TESTED, with evidence. Never convert an untested item into PASS.
+
+| Check | Expected result | Initial status |
+| --- | --- | --- |
+| Updated build | Running backend/frontend include this branch's changes; restart/refresh as needed | NOT TESTED |
+| Migration | Existing database opens, existing drafts remain, new workflow metadata persists | NOT TESTED live |
+| Offering separation | BIM content stays in BIM; Training stays in Training | NOT TESTED in browser |
+| Plan | Save topic, brief, purpose, owner and channel without a caption; reload retains them | NOT TESTED in browser |
+| Manual caption | Write a caption without Gemini and proceed to review | NOT TESTED in browser |
+| Gemini readiness | Running server has a key and positive remaining monthly allowance; no secrets exposed | NOT TESTED live |
+| Real generation | With authorization, one request updates the same plan and respects offering/topic/brief | NOT TESTED live |
+| Budget/failure | Missing key, exhausted budget or provider failure shows a useful error and preserves the plan | Automated coverage only; browser NOT TESTED |
+| Preview | Caption and matching graphic appear together for LinkedIn, Instagram and Facebook | NOT TESTED in browser |
+| Downloads | Text, PNG and SVG download successfully; PNG opens at 1080 × 1080 | NOT TESTED in browser |
+| Review/approve | Mark reviewed then approve; no external post is created | Automated coverage only; browser NOT TESTED |
+| Edit invalidation | Editing an approved/scheduled post resets approval, review and reminder | Automated coverage only; browser NOT TESTED |
+| Reminder validation | Future IST timestamp saves correctly; past/invalid/no-timezone values are refused by API | Automated coverage only; browser NOT TESTED |
+| Due reminder | When reminder is due and view refreshes, item appears in Publish without auto-posting | NOT TESTED in browser |
+| Reminder removal | Removing reminder preserves approval and removes the saved reminder | NOT TESTED in browser |
+| Manual publication record | Only after actual publication, save post link and notes; item moves to Track result | Automated coverage only; browser NOT TESTED |
+| Result updates | Edit notes/link after publication; refresh preserves updates and caption remains locked | Automated coverage only; browser NOT TESTED |
+| Pause/revisions | Pause prevents progression; stale tabs cannot overwrite newer item revisions | Automated coverage only; browser NOT TESTED |
+| Other entry points | Check Approvals and Daily Rhythm for review bypass and older Record as posted behavior | Known gaps; inspect |
+| Layout/accessibility | Desktop/mobile, light/dark, keyboard, dialogs, empty/rejected/long-text states work | NOT TESTED visually |
+| Real platform result | Correct account, caption/image, platform URL and scheduled publication verified | BLOCKED: publishing integration absent |
+
+## 9. Is the expected output achieved?
+
+| Expectation | Honest conclusion |
+| --- | --- |
+| Seven visible Content steps and persistent workflow actions | Implemented in local code; browser confirmation pending |
+| AI caption from a saved plan | Implemented with mocked-provider tests; real output not yet verified |
+| Basic graphic card | Implemented as code-generated SVG/PNG; visual/export confirmation pending |
+| Finished graphics matching Voxel1's visual identity | Not demonstrated; brand asset/graphic design functionality incomplete |
+| Review, approval and manual reminders/results | Implemented and backend-tested; live interaction pending |
+| Weekly batch approval/calendar | Not implemented in this change |
+| Approve and let scheduled posts publish automatically | Not implemented |
+| Confirmed successful posts and measured performance | Not demonstrated; no analytics integration |
+
+**Do not report “fully working live” or “Sir's requirement completed” yet. The supported conclusion is “first manual Content workflow implemented and automated-tested; live verification and publishing integration remain.”**
+
+## 10. What Claude should do next
+
+1. Read this handoff, the current diff and relevant source/tests. Separate confirmed behavior from comments/documentation and future proposals.
+2. Review the known issues above and identify additional defects, with file/line evidence and user impact. Distinguish observed failures from risks requiring a test.
+3. Verify the workspace in a reachable local/staging browser. Complete the checklist and capture screenshots where useful.
+4. Check the running server's provider readiness without exposing secrets. Use a real Gemini request only with appropriate authorization.
+5. Assess whether the generated caption and card satisfy Sir's quality expectation. A successful API response alone is insufficient.
+6. Fix local defects within the authorized task scope. Keep unrelated sales/search workflows intact.
+7. Report the smallest remaining milestone for actual branded, scheduled social publishing; identify required account access and provider decisions.
+8. Report completed checks, failures, blockers and untested items separately. Do not deploy, connect accounts, publish content or send messages merely because the meeting describes those future capabilities.
+
+Suggested review request for Claude:
+
+> Read `aboutcontent.md` and inspect the current `codex/Content-rythem` changes. Compare Sir's requirements with the implementation, find defects, verify the Content flow in a reachable browser, and report whether the expected output is actually achieved. Check all entry points, edit invalidation, provider/budget handling, graphics, reminders and result persistence. Clearly distinguish the current manual workflow from automatic publishing. Do not claim untested behavior works and do not publish or deploy without authorization.

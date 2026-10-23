@@ -714,7 +714,7 @@ class Handler(BaseHTTPRequestHandler):
         parts = path.strip("/").split("/")
         if len(parts) == 4 and parts[:3] == ["api", "growth", "graphics"] and parts[3].endswith(".svg") and parts[3][:-4].isdigit():
             with connect() as db:
-                item = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='content' AND channel IN ('Instagram','Facebook')", (int(parts[3][:-4]),)).fetchone()
+                item = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='content' AND channel IN ('LinkedIn','Instagram','Facebook')", (int(parts[3][:-4]),)).fetchone()
             if not item:
                 return self.respond(404, {"error": "Graphic draft not found."})
             body = draft_outputs.graphic_svg(item["title"], item["body"]).encode()
@@ -995,7 +995,7 @@ class Handler(BaseHTTPRequestHandler):
                 if len(parts) == 4 and parts[2] == "campaign" and method == "PUT":
                     result = automation.save(sys.modules[__name__], db, parts[3], payload)
                 elif parts[2:] == ["output-draft"] and method == "POST":
-                    result = draft_outputs.create(sys.modules[__name__], payload.get("service"), payload.get("kind"), payload.get("lead_id"))
+                    result = draft_outputs.create(sys.modules[__name__], payload.get("service"), payload.get("kind"), payload.get("lead_id"), item_id=payload.get("item_id"), revision=payload.get("revision"))
                 elif parts[2:] == ["apply-room"] and method == "POST":
                     result = draft_outputs.apply_room(db, run, payload)
                 else:

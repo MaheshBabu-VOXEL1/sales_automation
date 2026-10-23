@@ -49,6 +49,20 @@ class DraftOutputsTest(unittest.TestCase):
         with patch.object(draft_outputs, "generate", return_value=GOOD):
             return draft_outputs.create(server, "bim", "room", self.lead["id"])
 
+    def test_generate_from_content_plan_preserves_record_and_checks_revision(self):
+        with closing(server.connect()) as db, db:
+            plan = growth.save_item(db, server.run, None, {"service": "bim", "kind": "content", "title": "Coordination topic", "brief": "Audience: project managers", "channel": "Instagram", "owner": "You", "label": "Authority", "due": "2026-11-01"})
+        with patch.object(draft_outputs, "generate", return_value=GOOD) as generate:
+            output = draft_outputs.create(server, "bim", "instagram", item_id=plan["id"], revision=plan["revision"])
+        self.assertEqual((output["id"], output["owner"], output["due"], output["label"]), (plan["id"], "You", "2026-11-01", "Authority"))
+        self.assertEqual((output["title"], output["body"]), ("Coordination topic", GOOD["body"]))  # The planned topic is kept.
+        self.assertEqual(output["state"], "pending")
+        self.assertEqual(generate.call_args.args[2]["team_brief"], "Audience: project managers")
+        with patch.object(draft_outputs, "generate") as generate:
+            with self.assertRaises(growth.Conflict):
+                draft_outputs.create(server, "bim", "instagram", item_id=plan["id"], revision=plan["revision"])
+            generate.assert_not_called()
+
     def test_room_stays_pending_and_duplicate_reuses_without_extra_request(self):
         item = self.room()
         again = self.room()

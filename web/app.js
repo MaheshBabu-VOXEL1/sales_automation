@@ -16,7 +16,7 @@ const S = {
   page: "service", sel: "bim", view: "today", lead: null,
   lf: "active", q: "", showDoneTasks: false,
   af: { p: "all", s: "all", t: "all", show: false },
-  open: {}, history: {}, busy: false, editor: null,
+  open: {}, history: {}, busy: false, editor: null, contentStep: "all",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -82,7 +82,8 @@ const activeLeads = (id) => allLeads(id).filter((l) => (l.review_decision || "ac
 const lead = (leadId) => SERVICES.flatMap((s) => allLeads(s.id)).find((l) => l.id === leadId);
 const detail = (leadId) => S.growth.lead_details.find((d) => d.lead_id === leadId) || { stage: "new", owner: "", room_notes: "" };
 const wonCount = (id) => S.growth.sales_progress?.[id]?.quarter ? S.growth.sales_progress[id].quarter_won : activeLeads(id).filter((l) => detail(l.id).stage === "won").length;
-const pendingDrafts = (id) => S.growth.items.filter((i) => i.kind !== "task" && i.state === "pending" && (!id || i.service === id));
+// A content plan without a caption is still being prepared, so it is not waiting for approval.
+const pendingDrafts = (id) => S.growth.items.filter((i) => i.kind !== "task" && i.state === "pending" && i.body.trim() && (!id || i.service === id));
 const reasonLabel = (id, code) => S.icp[id]?.review_reasons?.[code] || code || "No reason recorded";
 
 /* ---------- UI helpers ---------- */
@@ -142,13 +143,17 @@ function itemButtons(i) {
   if (i.kind !== "task" && i.body) b.push(`<button class="btn" data-item="toggle" data-id="${id}">${S.open[id] ? "Hide text" : "View text"}</button>`);
   if (i.state === "pending") {
     if (i.kind === "task") b.push(`<button class="btn pri" data-item="complete" data-id="${id}">Mark done</button>`);
+    else if (i.kind === "content" && !i.body.trim()) b.push(`<span class="note">Plan only; add a caption in Content</span>`);
+    else if (i.kind === "content" && !contentMeta(id).reviewed) b.push(`<button class="btn pri" data-item="review-content" data-id="${id}">Mark reviewed</button>`);
     else b.push(`<button class="btn pri" data-item="approve" data-id="${id}">${i.kind === "brief" ? "Mark reviewed" : "Approve"}</button>`);
     b.push(`<button class="btn" data-item="edit" data-id="${id}">Edit</button>`);
     b.push(`<button class="btn" data-item="reject" data-id="${id}">${i.kind === "task" ? "Skip" : "Reject"}</button>`);
   } else if (i.state === "approved") {
     b.push(`<button class="btn" data-item="copy" data-id="${id}">Copy text</button>`);
     b.push(`<button class="btn" data-item="download" data-id="${id}">Download</button>`);
-    if (i.kind !== "brief") b.push(i.kind === "room" ? `<button class="btn pri" data-item="apply-room" data-id="${id}">Apply to room</button>` : `<button class="btn pri" data-item="complete" data-id="${id}">Record as ${i.kind === "content" ? "posted" : "sent"}</button>`);
+    if (i.kind === "room") b.push(`<button class="btn pri" data-item="apply-room" data-id="${id}">Apply to room</button>`);
+    else if (i.kind === "content") b.push(`<button class="btn pri" data-item="record-post" data-id="${id}">Record published post</button>`);
+    else if (i.kind !== "brief") b.push(`<button class="btn pri" data-item="complete" data-id="${id}">Record as sent</button>`);
     if (i.kind === "outreach" && i.channel === "Email") {
       const queued = S.growth.outlook?.queue.find((q) => q.item_id === id && q.state !== "cancelled");
       b.push(queued ? `<span class="note">Outlook: ${esc(queued.state)}</span>` : `<button class="btn pri" data-item="outlook-send" data-id="${id}">Send with Outlook</button>`);
@@ -157,13 +162,16 @@ function itemButtons(i) {
   } else if (i.kind === "outreach" && i.state === "done") {
     // The sent record drives follow-ups and history, so it cannot be reopened or edited.
     b.push(`<span class="note">Recorded as sent; locked</span>`);
+  } else if (i.kind === "content" && i.state === "done") {
+    b.push(`<button class="btn" data-item="content-results" data-id="${id}">Update results</button>`);
   } else {
     b.push(`<button class="btn" data-item="reopen" data-id="${id}">Reopen</button>`);
   }
-  if (i.kind === "content" && ["Instagram", "Facebook"].includes(i.channel)) b.push(`<button class="btn" data-item="graphic-png" data-id="${id}">Download PNG</button><a class="btn" href="/api/growth/graphics/${i.id}.svg?revision=${i.revision}" download="voxel1-${i.id}-graphic-draft.svg">Editable SVG</a>`);
+  if (i.kind === "content" && i.body.trim() && SOCIAL.includes(i.channel)) b.push(`<button class="btn" data-item="graphic-png" data-id="${id}">Download PNG</button><a class="btn" href="/api/growth/graphics/${i.id}.svg?revision=${i.revision}" download="voxel1-${i.id}-graphic-draft.svg">Editable SVG</a>`);
   return `<div class="actions">${b.join("")}</div>`;
 }
-const draftText = (i) => S.open[i.id] && i.body ? `<div class="draft">${esc(i.body)}</div>${i.kind === "content" && ["Instagram", "Facebook"].includes(i.channel) ? `<figure><img width="270" height="270" loading="lazy" src="/api/growth/graphics/${i.id}.svg?revision=${i.revision}" alt="Editable graphic-card draft preview"><figcaption class="note">Original graphic-card layout draft; review alongside the caption.</figcaption></figure>` : ""}` : "";
+const SOCIAL = ["LinkedIn", "Instagram", "Facebook"];
+const draftText = (i) => S.open[i.id] && i.body ? `<div class="draft">${esc(i.body)}</div>${i.kind === "content" && SOCIAL.includes(i.channel) ? `<figure><img width="270" height="270" loading="lazy" src="/api/growth/graphics/${i.id}.svg?revision=${i.revision}" alt="Editable graphic-card draft preview"><figcaption class="note">Original graphic-card layout draft; review alongside the caption.</figcaption></figure>` : ""}` : "";
 
 /* ---------- top bar and sidebar ---------- */
 function topbar() {
@@ -424,35 +432,62 @@ function leads(s) {
 }
 
 /* ---------- content ---------- */
+const CONTENT_STEPS = [
+  ["plan", "Plan", "Choose a topic, channel and brief."],
+  ["generate", "Generate", "Prepare the caption and graphic card."],
+  ["review", "Review / edit", "Check the caption and graphic together."],
+  ["approve", "Approve", "Approve the reviewed draft."],
+  ["schedule", "Schedule", "Set a publishing reminder."],
+  ["publish", "Publish", "Publish manually on your company account."],
+  ["track", "Track result", "Save the post link and observed results."],
+];
+const contentMeta = (id) => S.growth.content_workflow?.find((m) => m.item_id === id) || {};
+function contentStage(i) {
+  const m = contentMeta(i.id);
+  if (i.state === "done") return "track";
+  if (i.state === "rejected") return "rejected";
+  if (i.state === "approved") return m.scheduled_at && new Date(m.scheduled_at) <= new Date() ? "publish" : "schedule";
+  if (!i.body.trim()) return "generate";
+  return m.reviewed ? "approve" : "review";
+}
+const contentTime = (value) => value ? new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) + " IST" : "Not scheduled";
+function contentCard(i) {
+  const m = contentMeta(i.id), stage = contentStage(i), social = SOCIAL.includes(i.channel);
+  const btn = (action, text, primary = false) => `<button class="btn${primary ? " pri" : ""}" type="button" data-item="${action}" data-id="${i.id}">${text}</button>`;
+  let actions = "";
+  if (i.state === "pending") {
+    if (social) actions += btn("generate-content", i.body ? "Regenerate with AI" : "Generate caption + card", !i.body);
+    actions += btn("edit", i.body ? "Edit caption / plan" : "Write caption manually");
+    if (i.body) actions += m.reviewed ? btn("approve", "Approve draft", true) : btn("review-content", "Mark reviewed", true);
+    actions += btn("reject", "Reject");
+  } else if (i.state === "approved") {
+    actions += btn("schedule-content", m.scheduled_at ? "Change reminder" : "Set publishing reminder", true);
+    if (m.scheduled_at) actions += btn("unschedule-content", "Remove reminder");
+    actions += btn("record-post", "Record published post") + btn("edit", "Edit / return to review");
+  } else if (i.state === "done") actions += btn("content-results", "Update results", true);
+  else actions += btn("reopen", "Reopen for review");
+  if (i.body) actions += btn("copy", "Copy caption") + btn("download", "Download text");
+  if (social && i.body) actions += btn("graphic-png", "Download graphic PNG") + `<a class="btn" href="/api/growth/graphics/${i.id}.svg?revision=${i.revision}" download="voxel1-${i.id}.svg">Editable SVG</a>`;
+  const url = safeUrl(m.posted_url);
+  return `<article class="content-card"><div class="content-card-head"><div>${chanCell(i.channel)}<h3>${esc(i.title)}</h3><span class="note">${esc(i.label || "Purpose not set")}${i.owner ? " · " + esc(i.owner) : ""}</span></div>${stHtml(stage === "track" ? "done" : "you", i.state === "done" ? "Published · recorded manually" : i.state === "rejected" ? "Rejected" : CONTENT_STEPS.find(([k]) => k === stage)?.[1] || stage)}</div>
+    ${m.brief ? `<p class="content-brief"><b>Plan:</b> ${esc(m.brief)}</p>` : ""}
+    <div class="content-preview"><div><span class="lbl">Caption</span><div class="draft">${esc(i.body || "No caption yet. Generate a draft or write one manually.")}</div></div>${social && i.body ? `<figure><img loading="lazy" width="320" height="320" src="/api/growth/graphics/${i.id}.svg?revision=${i.revision}" alt="Graphic card for ${esc(i.title)}"><figcaption class="note">Editable typography card. Check the graphic alongside the caption.</figcaption></figure>` : ""}</div>
+    ${i.state === "approved" ? `<p class="note">${m.scheduled_at ? "Publishing reminder: " + esc(contentTime(m.scheduled_at)) + "." : "Approved and ready to schedule."} Publish manually; this app does not submit social posts.</p>` : ""}
+    ${i.state === "done" ? `<div class="content-result">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open published post ↗</a>` : '<span class="note">No published post link recorded.</span>'}${m.published_at ? `<p class="note">Recorded ${esc(contentTime(m.published_at))}</p>` : ""}${m.result_notes ? `<p class="draft">${esc(m.result_notes)}</p>` : '<p class="note">Add observed results. Platform analytics are not connected.</p>'}</div>` : ""}
+    <div class="actions">${actions}</div></article>`;
+}
 function content(s) {
   const list = items(s.id, "content").sort(byDue);
-  const channels = [...new Set(list.map((i) => i.channel))];
-  const roomCount = activeLeads(s.id).filter((l) => detail(l.id).room_notes.trim()).length;
-  return `<section class="panel">
-    <div class="panel-h"><h2>Channels</h2><span class="note">Reach, enquiries and meetings are not measured: no social, email or analytics account is connected.</span></div>
-    <div class="tw"><table>
-      <thead><tr><th>Channel</th><th class="r">Drafts</th><th class="r">Approved</th><th class="r">Posted (recorded)</th><th class="r">Rejected</th></tr></thead>
-      <tbody>${channels.length ? channels.map((c) => { const it = list.filter((i) => i.channel === c), n = (st) => it.filter((i) => i.state === st).length;
-        return `<tr><td>${chanCell(c)}</td><td class="r num" data-l="Drafts">${n("pending")}</td><td class="r num" data-l="Approved">${n("approved")}</td><td class="r num" data-l="Posted">${n("done")}</td><td class="r num" data-l="Rejected">${n("rejected")}</td></tr>`; }).join("")
-        : '<tr><td colspan="5" class="empty-cell">No content yet.</td></tr>'}</tbody>
-    </table></div>
-  </section>
-  <section class="panel">
-    <div class="panel-h"><div><h2>Content plan</h2><span class="note">Review drafts here. Approving does not publish anything.</span></div><div class="actions"><button class="btn" type="button" data-act="ai-social">Draft social post with AI</button><button class="btn pri" type="button" data-act="new-content">New draft</button></div></div>
-    <div class="tw"><table>
-      <thead><tr><th>Date</th><th>Channel</th><th>Piece</th><th>Purpose</th><th>Status</th></tr></thead>
-      <tbody>${list.length ? list.map((i) => `<tr><td class="t">${esc(fmtWhen(i))}</td><td>${chanCell(i.channel)}</td>
-        <td><b class="strong">${esc(i.title)}</b>${i.owner ? `<span class="sub">Owner: ${esc(i.owner)}</span>` : ""}${draftText(i)}${itemButtons(i)}</td>
-        <td>${i.label ? `<span class="purpose">${esc(i.label)}</span>` : '<span class="muted">—</span>'}</td><td>${itemStatus(i)}</td></tr>`).join("")
-        : '<tr><td colspan="5" class="empty-cell">No content drafts. Use <b>New draft</b> to plan a post.</td></tr>'}</tbody>
-    </table></div>
-  </section>
-  <section class="panel">
-    <div class="panel-h"><h2>Content made for one lead</h2><button class="btn" type="button" data-view="leads">Open leads</button></div>
-    <div class="panel-b inline-stat"><div><span class="num big">${roomCount}</span><div class="note">lead rooms with an outline written</div></div>
-      <p class="note">Public content builds trust and brings enquiries. Each serious lead then gets a private room outline: their project, and what Voxel1 would do for them. Rooms are internal; nothing is shared with the client from this app.</p></div>
-  </section>
-  <section class="panel"><div class="panel-h"><h2>Rules for all content</h2></div><div class="panel-b"><div class="rules">${CONTENT_RULES.map((r) => `<span>${esc(r)}</span>`).join("")}</div></div></section>`;
+  const selected = S.contentStep;
+  const filtered = selected === "all" ? list : selected === "plan" ? list.filter((i) => i.state === "pending" && !i.body.trim()) : list.filter((i) => contentStage(i) === selected);
+  const step = CONTENT_STEPS.find(([key]) => key === selected);
+  return `<section class="panel content-workspace"><div class="panel-h"><div><span class="lbl">${esc(s.name)} · Content workspace</span><h2>From idea to published post</h2><p class="note">Prepare, review and approve here. Scheduling saves reminders; social publishing is manual.</p></div><div class="actions"><button class="btn" data-act="ai-social">Quick AI draft</button><button class="btn pri" data-act="new-content">Plan a post</button></div></div>
+    <nav class="content-steps" aria-label="Content workflow">${CONTENT_STEPS.map(([key, label, help], index) => `<button type="button" class="content-step ${selected === key ? "selected" : ""}" data-content-step="${key}" aria-pressed="${selected === key}"><span class="step-number">${index + 1}</span><strong>${label}</strong><span>${help}</span></button>`).join("")}</nav>
+    <div class="content-toolbar"><div class="actions"><button class="btn ${selected === "all" ? "pri" : ""}" data-content-step="all" aria-pressed="${selected === "all"}">All content · ${list.length}</button><button class="btn ${selected === "rejected" ? "pri" : ""}" data-content-step="rejected" aria-pressed="${selected === "rejected"}">Rejected · ${list.filter((i) => i.state === "rejected").length}</button></div><span class="note">${filtered.length} ${filtered.length === 1 ? "item" : "items"}${step ? " · " + esc(step[2]) : ""}</span></div>
+    ${selected === "plan" ? '<div class="content-guidance"><b>Start with a clear brief.</b><p>Choose a topic, audience, purpose and channel. Save a plan without a caption, then generate it in the next step.</p><button class="btn pri" data-act="new-content">Plan a post</button></div>' : ""}
+    ${selected === "publish" ? '<div class="content-guidance"><b>Manual publishing</b><p>Copy the approved caption, download the graphic and publish through your company account. Then record the post link below. Automatic publishing is not connected.</p></div>' : ""}
+    <div class="content-list">${filtered.length ? filtered.map(contentCard).join("") : `<div class="content-empty"><h3>${selected === "all" ? "Plan your first post" : "No content in this step yet"}</h3><p>${selected === "all" ? "Start with a topic and brief, or prepare a quick AI draft." : "Move a post through the earlier steps to see it here."}</p><button class="btn" data-act="new-content">Plan a post</button></div>`}</div>
+    <div class="panel-f"><span class="note">${CONTENT_RULES.map(esc).join(" · ")}</span></div></section>`;
 }
 
 /* ---------- lead room ---------- */
@@ -531,7 +566,7 @@ function room(s, l) {
 
 /* ---------- approvals ---------- */
 function approvalRows() {
-  return S.growth.items.filter((i) => i.kind !== "task" && (i.state === "pending" || i.state === "approved")).map((i) => {
+  return S.growth.items.filter((i) => i.kind !== "task" && i.body.trim() && (i.state === "pending" || i.state === "approved")).map((i) => {
     const l = i.lead_id ? lead(i.lead_id) : null;
     const stage = l ? detail(l.id).stage : "";
     const pri = i.kind !== "content" ? (["proposal", "negotiation"].includes(stage) || l?.status === "interested" ? "High" : "Medium") : "Low";
@@ -643,7 +678,8 @@ function itemEditor(kind, service, existing = null, leadId = null) {
   const fields = [
     { name: "title", label: kind === "task" ? "Activity" : kind === "content" ? "Piece title" : "Subject / purpose", value: v.title, required: true, max: 200, full: true },
   ];
-  if (kind !== "task") fields.push({ name: "body", label: "Draft text", type: "textarea", value: v.body, rows: 7, max: 10000 });
+  if (kind === "content") fields.push({ name: "brief", label: "Plan / creative brief (audience, topic and graphic direction)", type: "textarea", rows: 3, max: 3000, value: existing ? contentMeta(existing.id).brief || "" : "", optional: true });
+  if (kind !== "task") fields.push({ name: "body", label: kind === "content" ? "Caption (leave blank to generate later)" : "Draft text", type: "textarea", value: v.body, rows: 7, max: 10000 });
   fields.push(
     { name: "label", label: kind === "task" ? "Type" : "Purpose", type: "select", options: [["", "—"], ...labels.map((x) => [x, x])], value: v.label },
     { name: "channel", label: "Channel", type: "select", options: c.channels.map((x) => [x, x]), value: v.channel },
@@ -654,8 +690,8 @@ function itemEditor(kind, service, existing = null, leadId = null) {
   );
   if (kind === "task") fields.push({ name: "body", label: "Notes", type: "textarea", value: v.body, rows: 3, max: 10000, optional: true });
   openEditor({
-    title: existing ? `Edit ${name}` : `New ${name}`,
-    help: kind === "task" ? "" : existing && existing.state !== "pending" ? "Saving changes returns this draft to “Needs approval”." : "Approve drafts here, then queue approved email with Outlook or send/post manually.",
+    title: existing ? `Edit ${name}` : kind === "content" ? "Plan a post" : `New ${name}`,
+    help: kind === "task" ? "" : existing && existing.state !== "pending" ? "Saving changes returns this draft to “Needs approval”." : "Save a plan or draft for review. Social posts are published manually; approved email can be queued with Outlook.",
     fields,
     submitLabel: existing ? "Save changes" : `Add ${name}`,
     submit: (values) => {
@@ -671,6 +707,38 @@ function itemEditor(kind, service, existing = null, leadId = null) {
 async function itemAction(action, id) {
   const i = item(id);
   if (!i) return;
+  const workflow = (name, values = {}) => api(`/api/growth/content/${id}`, { method: "PATCH", body: JSON.stringify({ action: name, revision: i.revision, ...values }) });
+  if (action === "generate-content") {
+    if (!confirm("Generate a caption and graphic card? This uses one Gemini request within the monthly cap and replaces the current caption. Nothing is published.")) return;
+    await run(async () => {
+      const output = await api("/api/growth/output-draft", { method: "POST", body: JSON.stringify({ service: i.service, kind: i.channel.toLowerCase(), item_id: i.id, revision: i.revision }) });
+      S.contentStep = "review";
+      return output;
+    }, "Caption and graphic card prepared for review.").catch(() => {});
+    return;
+  }
+  if (action === "review-content" || action === "unschedule-content") {
+    await run(() => workflow(action === "review-content" ? "review" : "unschedule"), action === "review-content" ? "Reviewed. The draft is ready for approval." : "Publishing reminder removed.").catch(() => {});
+    return;
+  }
+  if (action === "schedule-content") {
+    const m = contentMeta(id);
+    const local = m.scheduled_at ? new Date(new Date(m.scheduled_at).getTime() + 330 * 60000).toISOString().slice(0, 16) : "";
+    openEditor({ title: "Schedule a publishing reminder", help: "All times are India Standard Time (IST). This saves a reminder only. Publish manually through your company account; no social account is connected.",
+      fields: [{ name: "when", label: "Publishing date and time (IST)", type: "datetime-local", value: local, required: true, full: true }],
+      submitLabel: "Save reminder", submit: (v) => workflow("schedule", { scheduled_at: v.when + ":00+05:30" }),
+    }); return;
+  }
+  if (action === "record-post" || action === "content-results") {
+    const m = contentMeta(id);
+    openEditor({ title: action === "record-post" ? "Record a published post" : "Track post results", help: "Record only a post you have actually published. Links and results are entered by your team; platform delivery and analytics are not verified by this app.",
+      fields: [
+        { name: "posted_url", label: "Published post link", type: "url", value: m.posted_url || "", max: 2000, optional: true, full: true },
+        { name: "result_notes", label: "Observed results / notes", type: "textarea", value: m.result_notes || "", rows: 4, max: 3000, optional: true },
+      ], submitLabel: action === "record-post" ? "Confirm published and record" : "Save results",
+      submit: (v) => workflow(action === "record-post" ? "record-post" : "results", v),
+    }); return;
+  }
   if (action === "graphic-png") {
     let source;
     try {
@@ -726,7 +794,7 @@ async function itemAction(action, id) {
     return;
   }
   const messages = {
-    approve: "Draft approved. Choose Send with Outlook or send manually; approval alone sends nothing.",
+    approve: i.kind === "content" ? "Content approved. Set a publishing reminder or publish manually." : "Draft approved. Choose Send with Outlook or send manually; approval alone sends nothing.",
     reject: i.kind === "task" ? "Task skipped." : "Draft rejected.",
     complete: i.kind === "task" ? "Task marked done." : `Recorded as ${i.kind === "content" ? "posted" : "sent"} by you.`,
     reopen: "Reopened.",
@@ -843,6 +911,7 @@ async function act(el) {
   }
   if (d.close) { $(d.close).close(); return; }
   if (d.sel) { S.page = "service"; S.sel = d.sel; S.lead = null; S.view = "today"; S.q = ""; S.lf = "active"; render(); return; }
+  if (d.contentStep) { S.contentStep = d.contentStep; render(); return; }
   if (d.view) { S.view = d.view; S.lead = null; render(); return; }
   if (d.goto) { const [sid, lid] = d.goto.split(":"); openLead(sid, Number(lid)); return; }
   if (d.lead) { openLead(S.sel, Number(d.lead)); return; }

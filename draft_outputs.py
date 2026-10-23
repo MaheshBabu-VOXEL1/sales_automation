@@ -177,18 +177,28 @@ def generate(kind, service, facts, guidance):
             "knowledge_pack": knowledge.version(service) if facts.get("voxel1_company_facts") else ""}
 
 
-def create(api, service, kind, lead_id=None, slot=1, day=None):
+def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, revision=None):
     if service not in growth.SERVICES or kind not in ("room", "linkedin", "instagram", "facebook"):
         raise ValueError("Choose a supported service and draft type.")
     if kind == "room" and type(lead_id) is not int:
         raise ValueError("Choose a lead in this service before preparing a room.")
     day = day or datetime.now(timezone.utc).astimezone(growth.IST).date().isoformat()
     with LOCK:
+        planned = None
         with closing(api.connect()) as db:
             if growth.is_paused(db, api.run, service):
                 raise ValueError("This workspace is paused. Resume before drafting.")
             campaign = api.run(db, "SELECT config FROM agent_campaigns WHERE service=?", (service,)).fetchone()
             config = json.loads(campaign["config"]) if campaign else {}
+            if item_id is not None:
+                row = api.run(db, "SELECT * FROM growth_items WHERE id=? AND service=? AND kind='content'", (item_id, service)).fetchone()
+                if not row or kind == "room" or row["channel"].lower() != kind or row["state"] != "pending":
+                    raise ValueError("Choose a pending social content plan in this offering.")
+                if type(revision) is not int or row["revision"] != revision:
+                    raise growth.Conflict("The plan changed. Reload before generating.")
+                planned = dict(row)
+                meta = api.run(db, "SELECT brief FROM content_workflow WHERE item_id=?", (item_id,)).fetchone()
+                facts_brief = {"planned_topic": planned["title"], "team_brief": meta["brief"] if meta else ""}
             if kind == "room":
                 lead = api.run(db, "SELECT * FROM leads WHERE id=? AND service=?", (lead_id, service)).fetchone()
                 if not lead or lead["review_decision"] != "active" or lead["status"] == "not_interested":
@@ -206,6 +216,8 @@ def create(api, service, kind, lead_id=None, slot=1, day=None):
                 company_facts = knowledge.facts_for(service, "post", ai_draft.campaign_focus(config))
                 if company_facts:
                     facts["voxel1_company_facts"] = company_facts
+                if planned:
+                    facts.update(facts_brief)
         guidance = config.get("objective", "") + "\nStrategy: " + config.get("strategy", "")
         if kind != "room":
             guidance += f"\nPost variation {slot}: " + ("Explain a useful service concept." if slot % 2 else "Discuss a buyer question and practical considerations.")
@@ -218,10 +230,10 @@ def create(api, service, kind, lead_id=None, slot=1, day=None):
                 current = api.run(db, "SELECT review_decision, status FROM leads WHERE id=? AND service=?", (lead_id, service)).fetchone()
                 if not current or current["review_decision"] != "active" or current["status"] == "not_interested":
                     raise ValueError("Lead changed during generation. Output was not saved.")
-            item = growth.save_item(db, api.run, None, {"service": service, "kind": "room" if kind == "room" else "content",
-                "lead_id": lead_id if kind == "room" else None, "title": output["title"], "body": output["body"],
-                "channel": "Internal" if kind == "room" else {"linkedin": "LinkedIn", "instagram": "Instagram", "facebook": "Facebook"}[kind], "label": "Outline" if kind == "room" else "Education",
-                "due": day, "due_time": "07:30" if kind == "room" else "16:00"})
+            item = growth.save_item(db, api.run, item_id, {**(planned or {}), "service": service, "kind": "room" if kind == "room" else "content",
+                "lead_id": lead_id if kind == "room" else None, "title": planned["title"] if planned else output["title"], "body": output["body"],
+                "channel": "Internal" if kind == "room" else {"linkedin": "LinkedIn", "instagram": "Instagram", "facebook": "Facebook"}[kind], "label": planned["label"] if planned else "Outline" if kind == "room" else "Education",
+                "due": planned["due"] if planned else day, "due_time": planned["due_time"] if planned else "07:30" if kind == "room" else "16:00"})
             growth.event(db, api.run, service, item["id"], lead_id if kind == "room" else None, "ai_output_drafted",
                 {"kind": kind, "title": output["title"], "model": output["model"], "knowledge_pack": output.get("knowledge_pack", ""), "context_digest": context_digest if kind == "room" else None,
                  **({"fingerprint": FINGERPRINT_VERSION, "signal_urls": signal_urls, "day": day} if kind == "room" else {})})

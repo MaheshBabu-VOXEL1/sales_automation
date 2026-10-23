@@ -56,6 +56,49 @@ class GrowthTest(unittest.TestCase):
     def act(self, item, action, revision=None):
         return self.request("PATCH", f"/api/growth/items/{item['id']}", {"action": action, "revision": item["revision"] if revision is None else revision})
 
+    def content_action(self, item, action, **values):
+        return self.request("PATCH", f"/api/growth/content/{item['id']}",
+                            {"revision": item["revision"], "action": action, **values})
+
+    def test_content_review_schedule_and_recorded_results(self):
+        plan = self.item(kind="content", channel="Instagram", brief="Explain BIM coordination")
+        self.assertEqual(self.content_action(plan, "review")[0], 400)
+        code, draft = self.request("PATCH", f"/api/growth/items/{plan['id']}",
+                                   {**plan, "body": "A caption for review"})
+        self.assertEqual(code, 200)
+        self.assertEqual(self.content_action(draft, "schedule", scheduled_at="2099-01-01T10:00:00+05:30")[0], 400)
+        code, reviewed = self.content_action(draft, "review")
+        self.assertEqual(code, 200)
+        self.assertEqual(self.content_action(draft, "review")[0], 409)
+        approved = self.act(reviewed, "approve")[1]
+        for invalid in ("bad", "2099-01-01T10:00:00", "2020-01-01T10:00:00+05:30"):
+            self.assertEqual(self.content_action(approved, "schedule", scheduled_at=invalid)[0], 400)
+        code, scheduled = self.content_action(approved, "schedule", scheduled_at="2099-01-01T10:00:00+05:30")
+        self.assertEqual((code, scheduled["state"]), (200, "approved"))
+        meta = self.request("GET", "/api/growth")[1]["content_workflow"][0]
+        self.assertEqual(meta["brief"], "Explain BIM coordination")
+        self.assertEqual(meta["scheduled_at"], "2099-01-01T04:30:00+00:00")
+        self.assertEqual(self.content_action(scheduled, "record-post", posted_url="javascript:alert(1)")[0], 400)
+        code, posted = self.content_action(scheduled, "record-post", posted_url="https://example.test/post/1", result_notes="Published by team")
+        self.assertEqual((code, posted["state"]), (200, "done"))
+        self.assertEqual(self.content_action(posted, "results", result_notes="Two enquiries observed")[0], 200)
+        meta = self.request("GET", "/api/growth")[1]["content_workflow"][0]
+        self.assertTrue(meta["published_at"])
+        self.assertEqual(meta["result_notes"], "Two enquiries observed")
+
+    def test_content_edit_invalidates_review_and_schedule_and_pause_blocks_progress(self):
+        draft = self.item(kind="content", channel="LinkedIn", body="Caption")
+        reviewed = self.content_action(draft, "review")[1]
+        approved = self.act(reviewed, "approve")[1]
+        scheduled = self.content_action(approved, "schedule", scheduled_at="2099-01-01T10:00:00+05:30")[1]
+        edited = self.request("PATCH", f"/api/growth/items/{draft['id']}", {**scheduled, "body": "Changed caption"})[1]
+        meta = self.request("GET", "/api/growth")[1]["content_workflow"][0]
+        self.assertEqual((edited["state"], meta["reviewed"], meta["scheduled_at"]), ("pending", 0, ""))
+        self.request("PUT", "/api/growth/settings/training", {"paused": True})
+        self.assertEqual(self.content_action(edited, "review")[0], 400)
+        task = self.item()
+        self.assertEqual(self.content_action(task, "review")[0], 400)
+
     def test_workspace_starts_empty_with_zero_goals(self):
         code, snap = self.request("GET", "/api/growth")
         self.assertEqual(code, 200)
@@ -242,13 +285,22 @@ class GrowthTest(unittest.TestCase):
         code, draft = self.request("PATCH", f"/api/growth/items/{draft['id']}", {**draft, "body": "How weekly coordination runs.", "revision": draft["revision"]})
         self.assertEqual(code, 200)
         self.assertEqual(self.act(draft, "complete")[0], 400)  # Must be approved before recording it as posted.
-        code, approved = self.act(draft, "approve")
+        code, body = self.act(draft, "approve")
+        self.assertEqual(code, 400)  # Not reviewed yet, whichever screen asks.
+        self.assertIn("Mark reviewed", body["error"])
+        code, approved = self.act(self.content_action(draft, "review")[1], "approve")
         self.assertEqual((code, approved["state"]), (200, "approved"))
         code, edited = self.request("PATCH", f"/api/growth/items/{draft['id']}", {**approved, "body": "Changed text.", "revision": approved["revision"]})
         self.assertEqual((code, edited["state"]), (200, "pending"))
-        code, approved = self.act(edited, "approve")
-        code, posted = self.act(approved, "complete")
+        self.assertEqual(self.act(edited, "approve")[0], 400)  # The edit cleared the review.
+        code, approved = self.act(self.content_action(edited, "review")[1], "approve")
+        code, body = self.act(approved, "complete")
+        self.assertEqual(code, 400)  # Content is recorded with its link and time, not the generic action.
+        self.assertIn("Record published post", body["error"])
+        code, posted = self.content_action(approved, "record-post", posted_url="https://example.test/p/1")
         self.assertEqual((code, posted["state"]), (200, "done"))
+        meta = self.request("GET", "/api/growth")[1]["content_workflow"][0]
+        self.assertTrue(meta["published_at"])
 
     def test_validation_and_service_isolation(self):
         bim_lead = self.company("bim", "BIM Client")

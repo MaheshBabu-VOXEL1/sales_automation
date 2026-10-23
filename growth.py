@@ -34,6 +34,11 @@ def stamp():
 
 
 def init(db, run, identity):
+    run(db, """CREATE TABLE IF NOT EXISTS content_workflow (
+        item_id BIGINT PRIMARY KEY, brief TEXT NOT NULL DEFAULT '',
+        reviewed INTEGER NOT NULL DEFAULT 0, scheduled_at TEXT NOT NULL DEFAULT '',
+        posted_url TEXT NOT NULL DEFAULT '', result_notes TEXT NOT NULL DEFAULT '',
+        published_at TEXT NOT NULL DEFAULT '')""")
     run(db, """CREATE TABLE IF NOT EXISTS growth_rhythm_settings (
         service TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0)""")
     run(db, """CREATE TABLE IF NOT EXISTS growth_rhythm_runs (
@@ -66,7 +71,8 @@ def init(db, run, identity):
 
 def snapshot(db, run):
     import automation
-    return {"sales_progress": automation.progress(db, run),
+    return {"content_workflow": [dict(r) for r in run(db, "SELECT * FROM content_workflow")],
+            "sales_progress": automation.progress(db, run),
             "campaigns": [{"service": r["service"], **json.loads(r["config"])} for r in run(db, "SELECT * FROM agent_campaigns")],
             "jobs": [dict(r) for r in run(db, "SELECT * FROM agent_jobs ORDER BY day DESC, updated_at DESC LIMIT 250")],
             "rhythm_templates": RHYTHMS,
@@ -200,9 +206,9 @@ def save_item(db, run, item_id, payload):
         current = dict(current)
         if type(payload.get("revision")) is not int or payload["revision"] != current["revision"]:
             raise Conflict("This item changed since you opened it. It has been reloaded; check it and try again.")
-        if current["kind"] == "outreach" and current["state"] == "done":
+        if current["kind"] in ("outreach", "content") and current["state"] == "done":
             # Follow-ups and the sent history rely on this record; reopening or editing would erase it.
-            raise ValueError("This message is recorded as sent and can no longer be reopened or edited.")
+            raise ValueError("This post or message is recorded as published/sent and can no longer be reopened or edited.")
     service = current["service"] if current else payload.get("service")
     if service not in SERVICES:
         raise ValueError("Choose Training or BIM Services.")
@@ -217,6 +223,13 @@ def save_item(db, run, item_id, payload):
             raise ValueError("Briefs are reviewed, not completed. Use Mark reviewed.")
         if action == "approve" and (kind == "task" or not current["body"].strip()):
             raise ValueError("Only a content or outreach draft with text can be approved.")
+        if action == "approve" and kind == "content":
+            # Every entry point (Content, Approvals, Daily rhythm) needs the caption and graphic checked first.
+            meta = run(db, "SELECT reviewed FROM content_workflow WHERE item_id=?", (current["id"],)).fetchone()
+            if not meta or not meta["reviewed"]:
+                raise ValueError("Review the caption and graphic (Mark reviewed) before approving.")
+        if action == "complete" and kind == "content":
+            raise ValueError("Use Record published post to save the post link and publication time.")
         if action == "complete" and kind != "task" and state != "approved":
             raise ValueError("Approve the draft before recording it as posted or sent.")
         if action in ("approve", "complete") and is_paused(db, run, service):
@@ -231,12 +244,15 @@ def save_item(db, run, item_id, payload):
                       (ACTIONS[action], stamp(), current["id"], current["revision"]))
         if changed.rowcount != 1:
             raise Conflict("This item changed since you opened it. Reload and try again.")
+        if kind == "content" and action in ("reopen", "reject"):
+            run(db, "UPDATE content_workflow SET reviewed=0, scheduled_at='' WHERE item_id=?", (current["id"],))
         event(db, run, service, current["id"], current["lead_id"], action, {"title": current["title"], "kind": kind})
         return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (current["id"],)).fetchone())
     kind = current["kind"] if current else payload.get("kind")
     if kind not in LABELS:
         raise ValueError("Choose a task, content draft or outreach draft.")
     fields = item_fields(db, run, service, kind, payload)
+    brief = text(payload, "brief", 3000) if kind == "content" and "brief" in payload else None
     if kind == "room" and (not fields["lead_id"] or fields["channel"] != "Internal"):
         raise ValueError("Room drafts must be internal and linked to a lead.")
     if kind == "brief" and fields["channel"] != "Internal":
@@ -255,7 +271,67 @@ def save_item(db, run, item_id, payload):
              fields["due_time"], fields["lead_id"], stamp(), item_id, current["revision"]))
         if changed.rowcount != 1:
             raise Conflict("This item changed since you opened it. Reload and try again.")
+    if kind == "content":
+        run(db, "INSERT INTO content_workflow (item_id) VALUES (?) ON CONFLICT(item_id) DO NOTHING", (item_id,))
+        run(db, "UPDATE content_workflow SET reviewed=0, scheduled_at='' WHERE item_id=?", (item_id,))
+        if brief is not None:
+            run(db, "UPDATE content_workflow SET brief=? WHERE item_id=?", (brief, item_id))
     event(db, run, service, item_id, fields["lead_id"], "created" if current is None else "edited", {"title": fields["title"], "kind": kind})
+    return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone())
+
+
+def content_action(db, run, item_id, payload):
+    """Save review, a manual publishing reminder, or a human-recorded result."""
+    row = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='content'", (item_id,)).fetchone()
+    if not row:
+        raise ValueError("Content item not found.")
+    item = dict(row)
+    if type(payload.get("revision")) is not int or payload["revision"] != item["revision"]:
+        raise Conflict("This content changed. Reload and review the latest version.")
+    action = payload.get("action")
+    if action not in ("review", "schedule", "unschedule", "record-post", "results"):
+        raise ValueError("Choose a content workflow action.")
+    if is_paused(db, run, item["service"]) and action != "results":
+        raise ValueError("Resume the workspace before progressing content.")
+    values = {}
+    if action == "review":
+        if item["state"] != "pending" or not item["body"].strip():
+            raise ValueError("Prepare a caption before marking it reviewed.")
+        values["reviewed"] = 1
+    elif action in ("schedule", "unschedule"):
+        if item["state"] != "approved":
+            raise ValueError("Approve the current draft before scheduling it.")
+        scheduled = text(payload, "scheduled_at", 40, action == "schedule")
+        if action == "schedule":
+            try:
+                instant = datetime.fromisoformat(scheduled)
+                if instant.tzinfo is None or instant <= datetime.now(timezone.utc):
+                    raise ValueError()
+            except ValueError:
+                raise ValueError("Choose a future publishing time with a timezone.") from None
+            scheduled = instant.astimezone(timezone.utc).isoformat(timespec="seconds")
+        values["scheduled_at"] = scheduled if action == "schedule" else ""
+    else:
+        if item["state"] != ("approved" if action == "record-post" else "done"):
+            raise ValueError("Approve before recording a post; record the post before adding results.")
+        url = text(payload, "posted_url", 2000)
+        if url and (urlparse(url).scheme not in ("https", "http") or not urlparse(url).hostname):
+            raise ValueError("Enter a valid published post URL starting with https:// or http://.")
+        if "posted_url" in payload or action == "record-post":
+            values["posted_url"] = url
+        if "result_notes" in payload or action == "record-post":
+            values["result_notes"] = text(payload, "result_notes", 3000)
+        if not values:
+            raise ValueError("Enter a post link or result notes to update.")
+        if action == "record-post":
+            values["published_at"] = stamp()
+    changed = run(db, "UPDATE growth_items SET state=?, revision=revision+1, updated_at=? WHERE id=? AND revision=?",
+                  ("done" if action == "record-post" else item["state"], stamp(), item_id, item["revision"]))
+    if changed.rowcount != 1:
+        raise Conflict("This content changed. Reload and try again.")
+    run(db, "INSERT INTO content_workflow (item_id) VALUES (?) ON CONFLICT(item_id) DO NOTHING", (item_id,))
+    run(db, "UPDATE content_workflow SET " + ", ".join(key + "=?" for key in values) + " WHERE item_id=?", (*values.values(), item_id))
+    event(db, run, item["service"], item_id, None, "content_" + action, values)
     return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone())
 
 
@@ -311,6 +387,8 @@ def mutate(db, run, method, parts, payload, log_lead_event):
         return save_lead(db, run, int(parts[1]), payload)
     if parts == ["items"] and method == "POST":
         return save_item(db, run, None, payload)
+    if len(parts) == 2 and parts[0] == "content" and method == "PATCH" and parts[1].isdigit():
+        return content_action(db, run, int(parts[1]), payload)
     if len(parts) == 2 and parts[0] == "items" and method == "PATCH" and parts[1].isdigit():
         return save_item(db, run, int(parts[1]), payload)
     raise LookupError("Unknown workspace action.")
