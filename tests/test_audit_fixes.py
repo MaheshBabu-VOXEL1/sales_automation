@@ -285,12 +285,19 @@ class AuditFixesTest(unittest.TestCase):
         svg = draft_outputs.graphic_svg(upper, "Body " * 100)
         self.assert_fits(svg)
         primary = draft_outputs.BRAND["colors"]["primary"]
-        headings = re.findall(f'font-size="60" font-weight="700" fill="{primary}">([^<]*)</text>', svg)
-        self.assertEqual(len(headings), 4)
+        headings = re.findall(f'font-size="(?:60|72)" font-weight="700" fill="{primary}">([^<]*)</text>', svg)
+        self.assertEqual(len(headings), 4)  # Too long for the large tier, so the 4-line tier truncates.
         self.assertTrue(headings[-1].endswith("…"))
         self.assertTrue(re.findall(r'font-size="34"[^>]*>([^<]*)</text>', svg)[-1].endswith("…"))
         long_points = {"headline": "Coordination", "points": ["Point " * 40] * 3}
         self.assert_fits(draft_outputs.graphic_svg("T", "B", long_points))
+        # Short text uses the larger tier and stays between the header and the footer band.
+        short = draft_outputs.graphic_svg("T", "B", {"headline": "Catch clashes in the model, not on site", "points": ["One", "Two", "Three"]})
+        self.assert_fits(short)
+        self.assertIn('font-size="72"', short)
+        tops = [int(y) for y in re.findall(r'<rect x="88" y="(\d+)" width="904"', short)]
+        self.assertEqual(len(tops), 3)
+        self.assertTrue(draft_outputs.AREA_TOP <= min(tops) and max(tops) < draft_outputs.AREA_BOTTOM)
         # A single 25-character all-caps/wide word used to overflow at x=1090.
         self.assert_fits(draft_outputs.graphic_svg("W" * 25, "Short body."))
         self.assert_fits(draft_outputs.graphic_svg("ＢＩＭ設計支援サービス" * 3, "全角テキスト" * 20))

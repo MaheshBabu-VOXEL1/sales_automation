@@ -72,9 +72,10 @@ class DraftOutputsTest(unittest.TestCase):
         self.assertEqual(generate.call_count, 1)
         self.assertEqual(len(self.sql("SELECT * FROM provider_usage")), 1)  # One budgeted request covers caption and card.
         meta = self.sql("SELECT graphic, reviewed FROM content_workflow WHERE item_id=?", (output["id"],))[0]
-        self.assertEqual((json.loads(meta["graphic"]), meta["reviewed"]), (graphic, 0))
-        svg = draft_outputs.graphic_svg(output["title"], output["body"], graphic, "bim")
-        self.assertIn("<title>Find clashes before site work</title>", svg)
+        saved = json.loads(meta["graphic"])  # The planned topic stays the headline; Gemini supplies the points.
+        self.assertEqual((saved, meta["reviewed"]), ({**graphic, "headline": "Clash detection"}, 0))
+        svg = draft_outputs.graphic_svg(output["title"], output["body"], saved, "bim")
+        self.assertIn("<title>Clash detection</title>", svg)
         self.assertIn(">Issues closed before pour</text>", svg)
         self.assertIn(">BIM SERVICES</text>", svg)
         self.assertIn(draft_outputs.BRAND["colors"]["primary"], svg)

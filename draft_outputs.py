@@ -250,7 +250,8 @@ def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, rev
                 "lead_id": lead_id if kind == "room" else None, "title": planned["title"] if planned else output["title"], "body": output["body"],
                 "channel": "Internal" if kind == "room" else {"linkedin": "LinkedIn", "instagram": "Instagram", "facebook": "Facebook"}[kind], "label": planned["label"] if planned else "Outline" if kind == "room" else "Education",
                 "due": planned["due"] if planned else day, "due_time": planned["due_time"] if planned else "07:30" if kind == "room" else "16:00",
-                **({} if kind == "room" else {"graphic_headline": (output.get("graphic") or {}).get("headline", ""),
+                # A planned topic stays the card headline, as it stays the title; Gemini supplies the points.
+                **({} if kind == "room" else {"graphic_headline": (planned["title"] if planned and output.get("graphic") else (output.get("graphic") or {}).get("headline", "")),
                                               "graphic_points": "\n".join((output.get("graphic") or {}).get("points", []))})})
             growth.event(db, api.run, service, item["id"], lead_id if kind == "room" else None, "ai_output_drafted",
                 {"kind": kind, "title": output["title"], "model": output["model"], "knowledge_pack": output.get("knowledge_pack", ""), "context_digest": context_digest if kind == "room" else None,
@@ -305,8 +306,12 @@ def fit_lines(text, size, max_lines, bold=False, width=TEXT_RIGHT - TEXT_LEFT):
 
 
 BRAND = json.loads((Path(__file__).parent / "knowledge" / "brand.json").read_text(encoding="utf-8"))
-POINT_LEFT = TEXT_LEFT + 48
+POINT_LEFT = TEXT_LEFT + 72  # Text inside a point panel, after its accent square.
 BAND_TOP = 940
+AREA_TOP, AREA_BOTTOM = 262, BAND_TOP - 48  # Space between the header and the footer band.
+# (headline size, line height, max lines, point size, line height): short text gets the larger tier.
+TIERS = ((72, 86, 3, 40, 52), (60, 74, 4, 34, 46))
+PANEL_PAD, PANEL_GAP, HEAD_GAP = 26, 20, 52
 
 
 def graphic_points(body):
@@ -330,20 +335,31 @@ def graphic_svg(title, body, graphic=None, service="bim"):
     parts = [text(TEXT_LEFT, 132, 40, "700", c["primary"], BRAND["wordmark"], ' letter-spacing="3"'),
              text(TEXT_LEFT, 176, 22, "700", c["secondary"], BRAND["offering_labels"].get(service, ""), ' letter-spacing="2"'),
              f'<rect x="{TEXT_LEFT}" y="214" width="120" height="8" rx="4" fill="{c["accent"]}"/>']
-    heading = fit_lines(headline[:150] + ("…" if len(headline) > 150 else ""), 60, 4, bold=True)
-    parts += [text(TEXT_LEFT, 300 + n * 74, 60, "700", c["primary"], line) for n, line in enumerate(heading)]
-    y = 300 + (len(heading) - 1) * 74 + 96
-    for point in points:
-        lines = fit_lines(point, 34, 2, width=TEXT_RIGHT - POINT_LEFT)
-        if y + (len(lines) - 1) * 46 > BAND_TOP - 40:
-            break  # Never draw into the footer band; the caption carries the full text.
-        parts.append(f'<rect x="{TEXT_LEFT}" y="{y - 26}" width="24" height="24" rx="4" fill="{c["accent"]}"/>')
-        parts += [text(POINT_LEFT, y + n * 46, 34, "400", c["ink"], line) for n, line in enumerate(lines)]
-        y += len(lines) * 46 + 30
+    headline = headline[:150] + ("…" if len(headline) > 150 else "")
+    cut = lambda rows, source: rows[-1].endswith("…") and not source.endswith("…")
+    for head_size, head_lh, head_max, pt_size, pt_lh in TIERS:
+        heading = fit_lines(headline, head_size, head_max, bold=True)
+        blocks = [fit_lines(p, pt_size, 2, width=TEXT_RIGHT - 24 - POINT_LEFT) for p in points]
+        heights = [2 * PANEL_PAD + (len(b) - 1) * pt_lh + pt_size for b in blocks]
+        head_height = (len(heading) - 1) * head_lh + head_size
+        while blocks and head_height + HEAD_GAP + sum(heights) + PANEL_GAP * (len(heights) - 1) > AREA_BOTTOM - AREA_TOP:
+            blocks.pop(); heights.pop()  # Never draw into the footer band; the caption carries the full text.
+        total = head_height + (HEAD_GAP + sum(heights) + PANEL_GAP * (len(heights) - 1) if heights else 0)
+        fits_whole = len(blocks) == len(points) and not cut(heading, headline) and not any(cut(b, p) for b, p in zip(blocks, points))
+        if fits_whole:
+            break  # Otherwise fall through to the smaller tier, which is kept even when it must truncate.
+    top = AREA_TOP + int((AREA_BOTTOM - AREA_TOP - total) * 0.4)  # Slightly above centre.
+    parts += [text(TEXT_LEFT, top + int(head_size * 0.8) + n * head_lh, head_size, "700", c["primary"], line) for n, line in enumerate(heading)]
+    y = top + head_height + HEAD_GAP
+    for lines, height in zip(blocks, heights):
+        parts.append(f'<rect x="{TEXT_LEFT}" y="{y}" width="{TEXT_RIGHT - TEXT_LEFT}" height="{height}" rx="16" fill="{c["light"]}"/>')
+        parts.append(f'<rect x="{TEXT_LEFT + 24}" y="{y + PANEL_PAD + int(pt_size * 0.15)}" width="24" height="24" rx="4" fill="{c["accent"]}"/>')
+        parts += [text(POINT_LEFT, y + PANEL_PAD + int(pt_size * 0.8) + n * pt_lh, pt_size, "400", c["ink"], line) for n, line in enumerate(lines)]
+        y += height + PANEL_GAP
     parts.append(f'<rect y="{BAND_TOP}" width="1080" height="{1080 - BAND_TOP}" fill="{c["primary"]}"/>')
     parts.append(text(TEXT_LEFT, BAND_TOP + 84, 30, "600", c["paper"], BRAND["website"] + " · India"))
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080"><title>{escape(headline)}</title>'
-            f'<rect width="1080" height="1080" fill="{c["paper"]}"/><rect x="1032" width="48" height="{BAND_TOP}" fill="{c["light"]}"/>'
+            f'<rect width="1080" height="1080" fill="{c["paper"]}"/>'
             + "".join(parts) + "</svg>")
 
 

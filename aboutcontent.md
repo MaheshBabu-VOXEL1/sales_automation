@@ -74,6 +74,8 @@ Result (PASS for the generation path):
 
 Quality notes for Sir's review: the card headline is shorter than the planned title and title-cased; the lower part of the card is mostly empty when the text is short; "Reduce costly rework on site" is a general benefit statement; the caption is plain rather than engaging. The logo is still a text wordmark.
 
+Follow-up (no Gemini; server ran without the key): the card layout now fills the space between header and footer — short text uses a larger tier (72 px headline, 40 px points), points sit in light panels, and the block is placed slightly above centre; long text falls back to the 60/34 px tier and truncates as before. Generation now keeps the planned title as the card headline (Gemini supplies the points). Item 56's card headline was edited to its planned title through the Edit dialog; caption and points unchanged, still pending and unreviewed, Gemini usage still 98.
+
 Still not done: Sir's review/approval of item 56, official logo and approved brand values, social account connections and automatic publishing.
 
 ## 2. What Sir said
