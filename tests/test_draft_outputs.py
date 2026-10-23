@@ -80,6 +80,24 @@ class DraftOutputsTest(unittest.TestCase):
         self.assertIn(">BIM SERVICES</text>", svg)
         self.assertIn(draft_outputs.BRAND["colors"]["primary"], svg)
 
+    def test_week_posts_get_different_formats_and_see_each_other(self):
+        week = [f"2026-11-0{d}" for d in range(2, 7)]  # Monday to Friday.
+        self.assertEqual(len({draft_outputs.pick_format(day)[0] for day in week}), 5)
+        self.assertNotEqual(draft_outputs.pick_format("2026-11-02", 1), draft_outputs.pick_format("2026-11-02", 2))
+        self.assertEqual(draft_outputs.pick_format("not a date"), draft_outputs.POST_FORMATS[0])
+        with closing(server.connect()) as db, db:
+            plans = [growth.save_item(db, server.run, None, {"service": "bim", "kind": "content", "title": f"Topic {n}", "channel": "Facebook", "due": day})
+                     for n, day in enumerate(week[:3])]
+            growth.save_item(db, server.run, None, {"service": "bim", "kind": "content", "title": "Next week", "channel": "Facebook", "due": "2026-11-09"})
+        with patch.object(draft_outputs, "generate", return_value=GOOD) as generate:
+            draft_outputs.create(server, "bim", "facebook", item_id=plans[1]["id"], revision=plans[1]["revision"])
+        facts, guidance = generate.call_args.args[2], generate.call_args.args[3]
+        self.assertEqual(facts["other_posts_this_week"], ["Topic 0", "Topic 2"])  # Not itself, not next week.
+        name, rule = draft_outputs.pick_format(week[1])
+        self.assertIn(f"Post format ({name}): {rule}", guidance)
+        event = self.sql("SELECT detail FROM growth_events WHERE event='ai_output_drafted'")[-1]
+        self.assertEqual(json.loads(event["detail"])["post_format"], name)
+
     def test_invalid_model_card_plan_falls_back_to_caption(self):
         self.assertIsNone(draft_outputs.valid_graphic({"headline": "", "points": ["x"]}))
         self.assertIsNone(draft_outputs.valid_graphic({"headline": "H", "points": "not a list"}))

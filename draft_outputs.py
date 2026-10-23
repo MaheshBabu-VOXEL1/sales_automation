@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 import urllib.error
 import urllib.request
 from contextlib import closing
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import ai_draft
@@ -128,7 +128,11 @@ def generate(kind, service, facts, guidance):
             f"Prepare one standalone {kind} company-page post. "
             + ("Use only the consented proof notes provided; omit personal identities and do not add outcomes or numbers. " if proof else "Use educational content on the offering; no clients, customer examples or claimed results. ")
             +
-            "under 180 words with a useful explanation, one clear discussion question, and up to three hashtags. "
+            "under 180 words. Follow the post format in the team direction exactly; posts in the same week must not share one structure. "
+            "Vary the first sentence: do not begin with 'For contractors', 'In construction', 'Voxel1' or a list of audiences. "
+            "Mention Voxel1 at most once, in one short sentence, only where it fits naturally. "
+            "Use two or three hashtags specific to this post's topic. "
+            "If other_posts_this_week is given, do not repeat their wording, openings or hashtags. "
             "Do not mention internal targets or campaign instructions. "
             "Use a concise title suitable for a graphic headline. This is a draft only; do not claim it was published. "
             "Also return graphic: an object with headline (under 60 characters) and points (two or three key points, "
@@ -193,6 +197,27 @@ def valid_graphic(value):
     return {"headline": headline, "points": points}
 
 
+# Each social post gets one of these structures; consecutive days get different ones so a week does not read alike.
+POST_FORMATS = (
+    ("myth vs fact", "Open with a common misconception about the topic, then correct it with practical facts. End with one short takeaway line, not a question."),
+    ("three tips", "One short intro line, then three numbered practical tips of one line each. End with a one-line invitation to share their own tip, not a question."),
+    ("common mistake", "Start by naming a common mistake teams make with this topic, explain the problem it causes and how to avoid it. End with a question to the reader."),
+    ("typical project scenario", "Describe a clearly generic situation ('On a typical mid-size project…') with no client names, places, numbers or results, and show how the topic helps. End with a short takeaway."),
+    ("question-led", "Open with a direct question to the reader, then answer it in two or three short paragraphs. End with a short statement, not another question."),
+    ("step by step", "Explain the topic as four or five short numbered steps. End with one line on where teams usually need help."),
+    ("quick explainer", "Define the topic in one plain sentence, then give two short reasons it matters. End with a question to the reader."),
+)
+
+
+def pick_format(day, slot=1):
+    """Rotate by calendar day (and slot within a day) so neighbouring posts use different structures."""
+    try:
+        base = date.fromisoformat(day).toordinal()
+    except (TypeError, ValueError):
+        base = 0
+    return POST_FORMATS[(base + slot - 1) % len(POST_FORMATS)]
+
+
 def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, revision=None):
     if service not in growth.SERVICES or kind not in ("room", "linkedin", "instagram", "facebook"):
         raise ValueError("Choose a supported service and draft type.")
@@ -234,9 +259,18 @@ def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, rev
                     facts["voxel1_company_facts"] = company_facts
                 if planned:
                     facts.update(facts_brief)
+                    if planned["due"]:
+                        # Titles only, so Gemini can avoid repeating the rest of the week.
+                        start = date.fromisoformat(planned["due"]) - timedelta(days=date.fromisoformat(planned["due"]).weekday())
+                        others = api.run(db, "SELECT title FROM growth_items WHERE service=? AND kind='content' AND id<>? AND due>=? AND due<=? AND state<>'rejected' ORDER BY due",
+                                         (service, item_id, start.isoformat(), (start + timedelta(days=6)).isoformat())).fetchall()
+                        if others:
+                            facts["other_posts_this_week"] = [r["title"] for r in others][:6]
         guidance = config.get("objective", "") + "\nStrategy: " + config.get("strategy", "")
+        post_format = None
         if kind != "room":
-            guidance += f"\nPost variation {slot}: " + ("Explain a useful service concept." if slot % 2 else "Discuss a buyer question and practical considerations.")
+            post_format = pick_format((planned or {}).get("due") or day, slot)
+            guidance += f"\nPost format ({post_format[0]}): {post_format[1]}"
         api.reserve_ai_draft(operation=kind + "_draft")
         output = generate(kind, service, facts, guidance)
         with closing(api.connect()) as db, db:
@@ -255,7 +289,7 @@ def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, rev
                                               "graphic_points": "\n".join((output.get("graphic") or {}).get("points", []))})})
             growth.event(db, api.run, service, item["id"], lead_id if kind == "room" else None, "ai_output_drafted",
                 {"kind": kind, "title": output["title"], "model": output["model"], "knowledge_pack": output.get("knowledge_pack", ""), "context_digest": context_digest if kind == "room" else None,
-                 **({"fingerprint": FINGERPRINT_VERSION, "signal_urls": signal_urls, "day": day} if kind == "room" else {})})
+                 **({"fingerprint": FINGERPRINT_VERSION, "signal_urls": signal_urls, "day": day} if kind == "room" else {"post_format": post_format[0]})})
             return item
 
 
