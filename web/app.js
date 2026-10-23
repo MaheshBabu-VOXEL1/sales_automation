@@ -442,12 +442,13 @@ const CONTENT_STEPS = [
   ["track", "Track result", "Save the post link and observed results."],
 ];
 const contentMeta = (id) => S.growth.content_workflow?.find((m) => m.item_id === id) || {};
+const contentGraphic = (i) => { try { return i && contentMeta(i.id).graphic ? JSON.parse(contentMeta(i.id).graphic) : {}; } catch { return {}; } };
 function contentStage(i) {
   const m = contentMeta(i.id);
   if (i.state === "done") return "track";
   if (i.state === "rejected") return "rejected";
   if (i.state === "approved") return m.scheduled_at && new Date(m.scheduled_at) <= new Date() ? "publish" : "schedule";
-  if (!i.body.trim()) return "generate";
+  if (!i.body.trim()) return "plan"; // Plan and Generate are two steps on the same caption-less posts.
   return m.reviewed ? "approve" : "review";
 }
 const contentTime = (value) => value ? new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) + " IST" : "Not scheduled";
@@ -471,7 +472,7 @@ function contentCard(i) {
   const url = safeUrl(m.posted_url);
   return `<article class="content-card"><div class="content-card-head"><div>${chanCell(i.channel)}<h3>${esc(i.title)}</h3><span class="note">${esc(i.label || "Purpose not set")}${i.owner ? " · " + esc(i.owner) : ""}</span></div>${stHtml(stage === "track" ? "done" : "you", i.state === "done" ? "Published · recorded manually" : i.state === "rejected" ? "Rejected" : CONTENT_STEPS.find(([k]) => k === stage)?.[1] || stage)}</div>
     ${m.brief ? `<p class="content-brief"><b>Plan:</b> ${esc(m.brief)}</p>` : ""}
-    <div class="content-preview"><div><span class="lbl">Caption</span><div class="draft">${esc(i.body || "No caption yet. Generate a draft or write one manually.")}</div></div>${social && i.body ? `<figure><img loading="lazy" width="320" height="320" src="/api/growth/graphics/${i.id}.svg?revision=${i.revision}" alt="Graphic card for ${esc(i.title)}"><figcaption class="note">Editable typography card. Check the graphic alongside the caption.</figcaption></figure>` : ""}</div>
+    <div class="content-preview"><div><span class="lbl">Caption</span><div class="draft">${esc(i.body || "No caption yet. Generate a draft or write one manually.")}</div></div>${social && i.body ? `<figure><img loading="lazy" width="320" height="320" src="/api/growth/graphics/${i.id}.svg?revision=${i.revision}" alt="Graphic card for ${esc(i.title)}"><figcaption class="note">${contentMeta(i.id).graphic ? "Card uses its saved headline and points." : "Card uses the title and the caption's first sentences."} Website colours; official logo not yet supplied.</figcaption></figure>` : ""}</div>
     ${i.state === "approved" ? `<p class="note">${m.scheduled_at ? "Publishing reminder: " + esc(contentTime(m.scheduled_at)) + "." : "Approved and ready to schedule."} Publish manually; this app does not submit social posts.</p>` : ""}
     ${i.state === "done" ? `<div class="content-result">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open published post ↗</a>` : '<span class="note">No published post link recorded.</span>'}${m.published_at ? `<p class="note">Recorded ${esc(contentTime(m.published_at))}</p>` : ""}${m.result_notes ? `<p class="draft">${esc(m.result_notes)}</p>` : '<p class="note">Add observed results. Platform analytics are not connected.</p>'}</div>` : ""}
     <div class="actions">${actions}</div></article>`;
@@ -479,10 +480,13 @@ function contentCard(i) {
 function content(s) {
   const list = items(s.id, "content").sort(byDue);
   const selected = S.contentStep;
-  const filtered = selected === "all" ? list : selected === "plan" ? list.filter((i) => i.state === "pending" && !i.body.trim()) : list.filter((i) => contentStage(i) === selected);
+  const stageOf = (key) => key === "generate" ? "plan" : key;
+  const count = (key) => list.filter((i) => contentStage(i) === stageOf(key)).length;
+  const filtered = selected === "all" ? list : list.filter((i) => contentStage(i) === stageOf(selected));
   const step = CONTENT_STEPS.find(([key]) => key === selected);
   return `<section class="panel content-workspace"><div class="panel-h"><div><span class="lbl">${esc(s.name)} · Content workspace</span><h2>From idea to published post</h2><p class="note">Prepare, review and approve here. Scheduling saves reminders; social publishing is manual.</p></div><div class="actions"><button class="btn" data-act="ai-social">Quick AI draft</button><button class="btn pri" data-act="new-content">Plan a post</button></div></div>
-    <nav class="content-steps" aria-label="Content workflow">${CONTENT_STEPS.map(([key, label, help], index) => `<button type="button" class="content-step ${selected === key ? "selected" : ""}" data-content-step="${key}" aria-pressed="${selected === key}"><span class="step-number">${index + 1}</span><strong>${label}</strong><span>${help}</span></button>`).join("")}</nav>
+    <nav class="content-steps" aria-label="Content workflow">${CONTENT_STEPS.map(([key, label, help], index) => `<button type="button" class="content-step ${selected === key ? "selected" : ""}" data-content-step="${key}" aria-pressed="${selected === key}"><span class="step-head"><span class="step-number">${index + 1}</span><span class="step-count ${count(key) ? "has" : ""}">${count(key)}${key === "generate" ? " · same as Plan" : ""}</span></span><strong>${label}</strong><span>${help}</span></button>`).join("")}</nav>
+    <p class="note content-count-note">Each post is counted once by its current step. Plan and Generate show the same caption-less posts.</p>
     <div class="content-toolbar"><div class="actions"><button class="btn ${selected === "all" ? "pri" : ""}" data-content-step="all" aria-pressed="${selected === "all"}">All content · ${list.length}</button><button class="btn ${selected === "rejected" ? "pri" : ""}" data-content-step="rejected" aria-pressed="${selected === "rejected"}">Rejected · ${list.filter((i) => i.state === "rejected").length}</button></div><span class="note">${filtered.length} ${filtered.length === 1 ? "item" : "items"}${step ? " · " + esc(step[2]) : ""}</span></div>
     ${selected === "plan" ? '<div class="content-guidance"><b>Start with a clear brief.</b><p>Choose a topic, audience, purpose and channel. Save a plan without a caption, then generate it in the next step.</p><button class="btn pri" data-act="new-content">Plan a post</button></div>' : ""}
     ${selected === "publish" ? '<div class="content-guidance"><b>Manual publishing</b><p>Copy the approved caption, download the graphic and publish through your company account. Then record the post link below. Automatic publishing is not connected.</p></div>' : ""}
@@ -680,6 +684,11 @@ function itemEditor(kind, service, existing = null, leadId = null) {
   ];
   if (kind === "content") fields.push({ name: "brief", label: "Plan / creative brief (audience, topic and graphic direction)", type: "textarea", rows: 3, max: 3000, value: existing ? contentMeta(existing.id).brief || "" : "", optional: true });
   if (kind !== "task") fields.push({ name: "body", label: kind === "content" ? "Caption (leave blank to generate later)" : "Draft text", type: "textarea", value: v.body, rows: 7, max: 10000 });
+  if (kind === "content") {
+    const g = contentGraphic(existing);
+    fields.push({ name: "graphic_headline", label: "Graphic headline (blank uses the piece title)", value: g.headline || "", max: 120, optional: true, full: true },
+      { name: "graphic_points", label: "Graphic key points, one per line (up to 3; blank uses the caption's first sentences)", type: "textarea", rows: 3, max: 600, value: (g.points || []).join("\n"), optional: true });
+  }
   fields.push(
     { name: "label", label: kind === "task" ? "Type" : "Purpose", type: "select", options: [["", "—"], ...labels.map((x) => [x, x])], value: v.label },
     { name: "channel", label: "Channel", type: "select", options: c.channels.map((x) => [x, x]), value: v.channel },

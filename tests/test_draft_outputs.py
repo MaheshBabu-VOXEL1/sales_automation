@@ -63,6 +63,31 @@ class DraftOutputsTest(unittest.TestCase):
                 draft_outputs.create(server, "bim", "instagram", item_id=plan["id"], revision=plan["revision"])
             generate.assert_not_called()
 
+    def test_generated_card_plan_is_saved_with_the_caption_in_one_request(self):
+        with closing(server.connect()) as db, db:
+            plan = growth.save_item(db, server.run, None, {"service": "bim", "kind": "content", "title": "Clash detection", "brief": "Contractors", "channel": "LinkedIn"})
+        graphic = {"headline": "Find clashes before site work", "points": ["Federated model checks", "Issues closed before pour"]}
+        with patch.object(draft_outputs, "generate", return_value={**GOOD, "graphic": graphic}) as generate:
+            output = draft_outputs.create(server, "bim", "linkedin", item_id=plan["id"], revision=plan["revision"])
+        self.assertEqual(generate.call_count, 1)
+        self.assertEqual(len(self.sql("SELECT * FROM provider_usage")), 1)  # One budgeted request covers caption and card.
+        meta = self.sql("SELECT graphic, reviewed FROM content_workflow WHERE item_id=?", (output["id"],))[0]
+        self.assertEqual((json.loads(meta["graphic"]), meta["reviewed"]), (graphic, 0))
+        svg = draft_outputs.graphic_svg(output["title"], output["body"], graphic, "bim")
+        self.assertIn("<title>Find clashes before site work</title>", svg)
+        self.assertIn(">Issues closed before pour</text>", svg)
+        self.assertIn(">BIM SERVICES</text>", svg)
+        self.assertIn(draft_outputs.BRAND["colors"]["primary"], svg)
+
+    def test_invalid_model_card_plan_falls_back_to_caption(self):
+        self.assertIsNone(draft_outputs.valid_graphic({"headline": "", "points": ["x"]}))
+        self.assertIsNone(draft_outputs.valid_graphic({"headline": "H", "points": "not a list"}))
+        self.assertIsNone(draft_outputs.valid_graphic("text"))
+        self.assertEqual(draft_outputs.valid_graphic({"headline": " H ", "points": ["a", 3, "b", "c", "d"]}), {"headline": "H", "points": ["a", "b", "c"]})
+        svg = draft_outputs.graphic_svg("Title", "First sentence. Second one! Third? Fourth.")
+        self.assertIn(">First sentence.</text>", svg)
+        self.assertNotIn("Fourth", svg)
+
     def test_room_stays_pending_and_duplicate_reuses_without_extra_request(self):
         item = self.room()
         again = self.room()

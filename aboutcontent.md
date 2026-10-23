@@ -40,6 +40,26 @@ Not tested: real Gemini generation (no reachable Gemini-ready server — see bel
 
 Gemini readiness check (23 October): the Render URL recorded in the docs (`sales-automation-u8lk.onrender.com`) is retired — Mahesh confirmed it no longer works, and it returned `404` with `x-render-routing: no-server` — so no deployed server was reachable, and this checkout has no `.env`. Without a reachable running server, the configured model and remaining monthly allowance could not be confirmed. The code default model is `gemini-3.5-flash-lite` unless `GEMINI_DRAFT_MODEL`/`GEMINI_MODEL` is set; `VOXEL1_MONTHLY_GEMINI_REQUESTS` must be positive. One post generation reserves exactly one Gemini request.
 
+### Update — brand card, step counts and local-test plan (23 October 2026)
+
+**Graphic.** `draft_outputs.graphic_svg` now draws a brand-styled 1080 × 1080 card: VOXEL1 wordmark (text), offering label (BIM SERVICES / BIM TRAINING), cyan accent bar, a headline and up to three key points, and a blue footer band with voxel1.com. Colours and font come from `knowledge/brand.json`, which records values **observed on voxel1.com** (`#01437D`, `#1662A5`, `#1BC1FF`, `#ECEEF1`, Open Sans) with status `website_observed`, not owner-approved.
+
+- The card's headline and points are a saved **card plan** (`content_workflow.graphic`). Gemini returns it in the **same single request** as the caption, following the planned topic and brief; invalid output falls back to the caption, and rule checks apply to the card text too.
+- The card plan is editable in the Edit dialog. Editing it, like editing the caption, clears review and approval.
+- Without a card plan (manual captions), the card uses the title and the caption's first sentences.
+- Text width is checked so lines never cross the margin or the footer band.
+- Older databases gain the `graphic` column automatically (SQLite and Postgres).
+
+**Not yet branded:** the official logo file is missing (only a 182 × 50 website thumbnail exists), there is no owner-approved palette/font, and there are no reference posts. The card must not be described as final brand artwork until these are supplied and approved.
+
+**Step counts.** Each of the seven Content steps shows how many posts are currently at that step; each post is counted once. Plan and Generate act on the same caption-less posts, so Generate shows "N · same as Plan".
+
+**Verified (isolated SQLite, no keys):** 192 tests pass (5 skipped); planning a BIM post, entering a manual caption and card plan, the card rendering with brand colours and readable text, counts moving Review → Approve → Schedule, Approvals badge, 375 px layout without overflow. The preview card used a **hand-written caption, not Gemini**.
+
+**Not verified:** real Gemini output for the caption and card plan; real Supabase/Apollo/Brave connection; logo placement.
+
+**Local real-provider test (requested by Mahesh, not yet run).** The Render link only updates after Sir merges the PR, so testing happens on localhost with `start-local.ps1`, which needs a git-ignored `.env` containing `DATABASE_URL` (Supabase), `GEMINI_API_KEY`, `APOLLO_API_KEY`, `BRAVE_SEARCH_API_KEY`, `VOXEL1_AUTH_USER`, `VOXEL1_AUTH_PASSWORD` and the `VOXEL1_MONTHLY_*` limits. Cautions: the local server shares the live Supabase data; starting this branch creates the new `content_workflow` table there (additive); the hosted worker must be stopped first (`-HostedWorkerStopped`), and the local worker runs enabled rhythms, which can spend Apollo/Brave/Gemini requests. The one-post test costs **one Gemini request** and no Apollo/Brave requests.
+
 ## 2. What Sir said
 
 Sources: the 23 October meeting audio supplied by Mahesh and the subsequent WhatsApp screenshots. The audio was processed with automated Telugu-to-English translation. Speaker attribution and some wording are uncertain; the screenshots provide clearer confirmation of the split-rhythm priority.

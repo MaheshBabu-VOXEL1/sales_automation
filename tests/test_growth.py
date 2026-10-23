@@ -99,6 +99,30 @@ class GrowthTest(unittest.TestCase):
         task = self.item()
         self.assertEqual(self.content_action(task, "review")[0], 400)
 
+    def test_graphic_plan_edit_validates_and_returns_to_review(self):
+        draft = self.item(kind="content", channel="Instagram", body="Caption")
+        approved = self.act(self.content_action(draft, "review")[1], "approve")[1]
+        for bad in ({"graphic_points": "a\nb"}, {"graphic_headline": "H", "graphic_points": "1\n2\n3\n4"}, {"graphic_headline": "H" * 121}):
+            self.assertEqual(self.request("PATCH", f"/api/growth/items/{draft['id']}", {**approved, **bad})[0], 400, bad)
+        code, edited = self.request("PATCH", f"/api/growth/items/{draft['id']}", {**approved, "graphic_headline": "New card", "graphic_points": "One\n\nTwo"})
+        meta = self.request("GET", "/api/growth")[1]["content_workflow"][0]
+        self.assertEqual((code, edited["state"], meta["reviewed"]), (200, "pending", 0))
+        self.assertEqual(json.loads(meta["graphic"]), {"headline": "New card", "points": ["One", "Two"]})
+        svg = server.draft_outputs.graphic_svg(edited["title"], edited["body"], json.loads(meta["graphic"]), "training")
+        self.assertIn(">BIM TRAINING</text>", svg)
+        # Editing without the graphic fields keeps the saved card plan.
+        self.request("PATCH", f"/api/growth/items/{draft['id']}", {**edited, "body": "Caption 2"})
+        self.assertTrue(self.request("GET", "/api/growth")[1]["content_workflow"][0]["graphic"])
+
+    def test_content_workflow_gains_graphic_column_on_old_databases(self):
+        with closing(server.connect()) as db, db:
+            server.run(db, "DROP TABLE content_workflow")
+            server.run(db, "CREATE TABLE content_workflow (item_id BIGINT PRIMARY KEY, brief TEXT NOT NULL DEFAULT '', reviewed INTEGER NOT NULL DEFAULT 0, scheduled_at TEXT NOT NULL DEFAULT '', posted_url TEXT NOT NULL DEFAULT '', result_notes TEXT NOT NULL DEFAULT '', published_at TEXT NOT NULL DEFAULT '')")
+        server.init_db()
+        server.init_db()  # Repeatable.
+        self.item(kind="content", channel="LinkedIn", body="Caption", graphic_headline="H")
+        self.assertEqual(json.loads(self.request("GET", "/api/growth")[1]["content_workflow"][0]["graphic"])["headline"], "H")
+
     def test_workspace_starts_empty_with_zero_goals(self):
         code, snap = self.request("GET", "/api/growth")
         self.assertEqual(code, 200)

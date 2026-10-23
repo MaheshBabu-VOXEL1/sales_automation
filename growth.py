@@ -38,7 +38,10 @@ def init(db, run, identity):
         item_id BIGINT PRIMARY KEY, brief TEXT NOT NULL DEFAULT '',
         reviewed INTEGER NOT NULL DEFAULT 0, scheduled_at TEXT NOT NULL DEFAULT '',
         posted_url TEXT NOT NULL DEFAULT '', result_notes TEXT NOT NULL DEFAULT '',
-        published_at TEXT NOT NULL DEFAULT '')""")
+        published_at TEXT NOT NULL DEFAULT '', graphic TEXT NOT NULL DEFAULT '')""")
+    # Databases created before the card plan existed; works on SQLite and Postgres.
+    if "graphic" not in [col[0] for col in run(db, "SELECT * FROM content_workflow LIMIT 0").description]:
+        run(db, "ALTER TABLE content_workflow ADD COLUMN graphic TEXT NOT NULL DEFAULT ''")
     run(db, """CREATE TABLE IF NOT EXISTS growth_rhythm_settings (
         service TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0)""")
     run(db, """CREATE TABLE IF NOT EXISTS growth_rhythm_runs (
@@ -253,6 +256,7 @@ def save_item(db, run, item_id, payload):
         raise ValueError("Choose a task, content draft or outreach draft.")
     fields = item_fields(db, run, service, kind, payload)
     brief = text(payload, "brief", 3000) if kind == "content" and "brief" in payload else None
+    graphic = graphic_plan(payload) if kind == "content" and ("graphic_headline" in payload or "graphic_points" in payload) else None
     if kind == "room" and (not fields["lead_id"] or fields["channel"] != "Internal"):
         raise ValueError("Room drafts must be internal and linked to a lead.")
     if kind == "brief" and fields["channel"] != "Internal":
@@ -276,8 +280,21 @@ def save_item(db, run, item_id, payload):
         run(db, "UPDATE content_workflow SET reviewed=0, scheduled_at='' WHERE item_id=?", (item_id,))
         if brief is not None:
             run(db, "UPDATE content_workflow SET brief=? WHERE item_id=?", (brief, item_id))
+        if graphic is not None:
+            run(db, "UPDATE content_workflow SET graphic=? WHERE item_id=?", (graphic, item_id))
     event(db, run, service, item_id, fields["lead_id"], "created" if current is None else "edited", {"title": fields["title"], "kind": kind})
     return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone())
+
+
+def graphic_plan(payload):
+    """The card's headline and key points (one per line) as stored JSON; empty means use the caption."""
+    headline = text(payload, "graphic_headline", 120)
+    points = [p.strip() for p in text(payload, "graphic_points", 600).splitlines() if p.strip()]
+    if len(points) > 3 or any(len(p) > 160 for p in points):
+        raise ValueError("Use up to three graphic points of up to 160 characters each.")
+    if points and not headline:
+        raise ValueError("Add a graphic headline for these points.")
+    return json.dumps({"headline": headline, "points": points}) if headline else ""
 
 
 def content_action(db, run, item_id, payload):

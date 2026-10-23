@@ -715,9 +715,11 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 4 and parts[:3] == ["api", "growth", "graphics"] and parts[3].endswith(".svg") and parts[3][:-4].isdigit():
             with connect() as db:
                 item = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='content' AND channel IN ('LinkedIn','Instagram','Facebook')", (int(parts[3][:-4]),)).fetchone()
+                meta = item and run(db, "SELECT graphic FROM content_workflow WHERE item_id=?", (item["id"],)).fetchone()
             if not item:
                 return self.respond(404, {"error": "Graphic draft not found."})
-            body = draft_outputs.graphic_svg(item["title"], item["body"]).encode()
+            graphic = json.loads(meta["graphic"]) if meta and meta["graphic"] else None
+            body = draft_outputs.graphic_svg(item["title"], item["body"], graphic, item["service"]).encode()
             self.send_response(200)
             self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
             self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")

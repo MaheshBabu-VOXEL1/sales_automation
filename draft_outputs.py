@@ -9,6 +9,7 @@ import urllib.error
 import urllib.request
 from contextlib import closing
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 import ai_draft
 import knowledge
@@ -130,6 +131,9 @@ def generate(kind, service, facts, guidance):
             "under 180 words with a useful explanation, one clear discussion question, and up to three hashtags. "
             "Do not mention internal targets or campaign instructions. "
             "Use a concise title suitable for a graphic headline. This is a draft only; do not claim it was published. "
+            "Also return graphic: an object with headline (under 60 characters) and points (two or three key points, "
+            "each under 70 characters) for the post's image. The graphic must say the same thing as the body, never add claims. "
+            "If planned_topic or team_brief is given, the body and graphic must both follow that topic, audience and direction. "
         )
     else:
         direction = {
@@ -167,14 +171,26 @@ def generate(kind, service, facts, guidance):
             raise ValueError("Invalid draft text")
     except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError) as exc:
         raise DraftGenerationError(f"Gemini draft failed: {draft_failure(exc)}. No output was saved.") from None
-    reason = ai_draft.check_rules(title, body)
+    graphic = valid_graphic(answer.get("graphic")) if kind in ("linkedin", "instagram", "facebook") else None
+    reason = ai_draft.check_rules(title, body) or (ai_draft.check_rules(graphic["headline"], " ".join(graphic["points"])) if graphic else "")
     # Outbound messages must be about the campaign's service; internal briefs and posts are exempt.
     if not reason and kind in OUTBOUND and ai_draft.focus_missing(body, facts.get("campaign_service_focus", "")):
         reason = "it does not mention the campaign's service focus (" + facts["campaign_service_focus"] + ")"
     if reason:
         raise DraftGenerationError("Draft discarded because " + reason + ". No output was saved.")
-    return {"title": title.strip(), "body": body.strip(), "model": model,
+    return {"title": title.strip(), "body": body.strip(), "model": model, "graphic": graphic,
             "knowledge_pack": knowledge.version(service) if facts.get("voxel1_company_facts") else ""}
+
+
+def valid_graphic(value):
+    """The model's card plan, or None so the card falls back to the caption; never fails the draft."""
+    if not isinstance(value, dict) or not isinstance(value.get("headline"), str) or not isinstance(value.get("points"), list):
+        return None
+    headline = value["headline"].strip()
+    points = [p.strip() for p in value["points"] if isinstance(p, str) and p.strip()][:3]
+    if not headline or len(headline) > 120 or not points or any(len(p) > 160 for p in points):
+        return None
+    return {"headline": headline, "points": points}
 
 
 def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, revision=None):
@@ -233,7 +249,9 @@ def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, rev
             item = growth.save_item(db, api.run, item_id, {**(planned or {}), "service": service, "kind": "room" if kind == "room" else "content",
                 "lead_id": lead_id if kind == "room" else None, "title": planned["title"] if planned else output["title"], "body": output["body"],
                 "channel": "Internal" if kind == "room" else {"linkedin": "LinkedIn", "instagram": "Instagram", "facebook": "Facebook"}[kind], "label": planned["label"] if planned else "Outline" if kind == "room" else "Education",
-                "due": planned["due"] if planned else day, "due_time": planned["due_time"] if planned else "07:30" if kind == "room" else "16:00"})
+                "due": planned["due"] if planned else day, "due_time": planned["due_time"] if planned else "07:30" if kind == "room" else "16:00",
+                **({} if kind == "room" else {"graphic_headline": (output.get("graphic") or {}).get("headline", ""),
+                                              "graphic_points": "\n".join((output.get("graphic") or {}).get("points", []))})})
             growth.event(db, api.run, service, item["id"], lead_id if kind == "room" else None, "ai_output_drafted",
                 {"kind": kind, "title": output["title"], "model": output["model"], "knowledge_pack": output.get("knowledge_pack", ""), "context_digest": context_digest if kind == "room" else None,
                  **({"fingerprint": FINGERPRINT_VERSION, "signal_urls": signal_urls, "day": day} if kind == "room" else {})})
@@ -286,17 +304,47 @@ def fit_lines(text, size, max_lines, bold=False, width=TEXT_RIGHT - TEXT_LEFT):
     return lines
 
 
-def graphic_svg(title, body):
-    """Editable original typography card. No scripts, remote assets, or private data."""
-    heading = fit_lines(title[:150] + ("…" if len(title) > 150 else ""), 62, 4, bold=True)
+BRAND = json.loads((Path(__file__).parent / "knowledge" / "brand.json").read_text(encoding="utf-8"))
+POINT_LEFT = TEXT_LEFT + 48
+BAND_TOP = 940
+
+
+def graphic_points(body):
+    """Fallback key points for a card without a saved graphic plan: the caption's first sentences."""
     first = body.split("\n\n")[0].strip()
-    lines = fit_lines(first[:300] + ("…" if len(first) > 300 else ""), 34, 7)
-    def spans(rows, start, step, size, color, weight="400"):
-        return "".join(f'<text x="{TEXT_LEFT}" y="{start + n * step}" font-family="Arial, sans-serif" font-size="{size}" font-weight="{weight}" fill="{color}">{escape(line)}</text>' for n, line in enumerate(rows))
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080"><title>{escape(title)}</title>'
-            '<rect width="1080" height="1080" fill="#0B2545"/><rect x="88" y="88" width="104" height="8" rx="4" fill="#7FA6D6"/>'
-            + spans(heading, 200, 78, 62, "#FFFFFF", "700") + spans(lines, 560, 48, 34, "#DCE7F3")
-            + '<text x="88" y="990" font-family="Arial, sans-serif" font-size="30" fill="#FFFFFF">VOXEL1 · India</text></svg>')
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", first) if s.strip()]
+    return [s[:160] for s in sentences[:3]]
+
+
+def graphic_svg(title, body, graphic=None, service="bim"):
+    """Brand-styled original card: headline plus up to three key points. No scripts, remote assets, or private data.
+
+    graphic is the saved plan ({"headline", "points"}) that matches the caption; without one, the
+    title and the caption's first sentences are used so manual captions still get a card."""
+    graphic = graphic or {}
+    c, font = BRAND["colors"], escape(BRAND["font"]) + ", Arial, sans-serif"
+    headline = (graphic.get("headline") or title).strip()
+    points = [p.strip() for p in (graphic.get("points") or graphic_points(body)) if p.strip()][:3]
+    def text(x, y, size, weight, color, value, extra=""):
+        return f'<text x="{x}" y="{y}" font-family="{font}" font-size="{size}" font-weight="{weight}" fill="{color}"{extra}>{escape(value)}</text>'
+    parts = [text(TEXT_LEFT, 132, 40, "700", c["primary"], BRAND["wordmark"], ' letter-spacing="3"'),
+             text(TEXT_LEFT, 176, 22, "700", c["secondary"], BRAND["offering_labels"].get(service, ""), ' letter-spacing="2"'),
+             f'<rect x="{TEXT_LEFT}" y="214" width="120" height="8" rx="4" fill="{c["accent"]}"/>']
+    heading = fit_lines(headline[:150] + ("…" if len(headline) > 150 else ""), 60, 4, bold=True)
+    parts += [text(TEXT_LEFT, 300 + n * 74, 60, "700", c["primary"], line) for n, line in enumerate(heading)]
+    y = 300 + (len(heading) - 1) * 74 + 96
+    for point in points:
+        lines = fit_lines(point, 34, 2, width=TEXT_RIGHT - POINT_LEFT)
+        if y + (len(lines) - 1) * 46 > BAND_TOP - 40:
+            break  # Never draw into the footer band; the caption carries the full text.
+        parts.append(f'<rect x="{TEXT_LEFT}" y="{y - 26}" width="24" height="24" rx="4" fill="{c["accent"]}"/>')
+        parts += [text(POINT_LEFT, y + n * 46, 34, "400", c["ink"], line) for n, line in enumerate(lines)]
+        y += len(lines) * 46 + 30
+    parts.append(f'<rect y="{BAND_TOP}" width="1080" height="{1080 - BAND_TOP}" fill="{c["primary"]}"/>')
+    parts.append(text(TEXT_LEFT, BAND_TOP + 84, 30, "600", c["paper"], BRAND["website"] + " · India"))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080"><title>{escape(headline)}</title>'
+            f'<rect width="1080" height="1080" fill="{c["paper"]}"/><rect x="1032" width="48" height="{BAND_TOP}" fill="{c["light"]}"/>'
+            + "".join(parts) + "</svg>")
 
 
 def apply_room(db, run, payload):

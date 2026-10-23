@@ -1,0 +1,18 @@
+{
+  "status": "website_observed",
+  "source": "https://voxel1.com home page (computed styles), read 2026-10-23",
+  "approval_note": "Colours and font were read from the public website, not from an owner-approved brand guide. Set status to owner_approved once confirmed. The official logo file has not been supplied, so graphics use a text wordmark, not the logo.",
+  "wordmark": "VOXEL1",
+  "website": "voxel1.com",
+  "font": "Open Sans",
+  "colors": {
+    "primary": "#01437D",
+    "secondary": "#1662A5",
+    "accent": "#1BC1FF",
+    "light": "#ECEEF1",
+    "ink": "#0D1726",
+    "paper": "#FFFFFF"
+  },
+  "offering_labels": {"bim": "BIM SERVICES", "training": "BIM TRAINING"},
+  "logo_file": ""
+}

@@ -272,18 +272,25 @@ class AuditFixesTest(unittest.TestCase):
 
     # F-M2 ---------------------------------------------------------------
     def assert_fits(self, svg):
-        for size, weight, text in re.findall(r'font-size="(\d+)" font-weight="(\d+)"[^>]*>([^<]*)</text>', svg):
-            right = draft_outputs.TEXT_LEFT + draft_outputs.text_width(text.replace("&amp;", "&"), int(size), weight == "700")
+        texts = re.findall(r'<text x="(\d+)" y="(\d+)"[^>]*font-size="(\d+)" font-weight="(\d+)"[^>]*>([^<]*)</text>', svg)
+        self.assertTrue(texts)
+        for x, y, size, weight, text in texts:
+            right = int(x) + draft_outputs.text_width(text.replace("&amp;", "&"), int(size), weight in ("600", "700"))
             self.assertLessEqual(right, 1080 - 88, text)
+            if int(size) < 40 and text != "VOXEL1":  # Body text stays above the footer band.
+                self.assertTrue(int(y) < draft_outputs.BAND_TOP or "voxel1.com" in text, text)
 
     def test_graphic_headline_fits_width_and_marks_truncation(self):
         upper = "SCAN TO BIM FOR HERITAGE " * 6
         svg = draft_outputs.graphic_svg(upper, "Body " * 100)
         self.assert_fits(svg)
-        headings = re.findall(r'font-weight="700" fill="#FFFFFF">([^<]*)</text>', svg)
+        primary = draft_outputs.BRAND["colors"]["primary"]
+        headings = re.findall(f'font-size="60" font-weight="700" fill="{primary}">([^<]*)</text>', svg)
         self.assertEqual(len(headings), 4)
         self.assertTrue(headings[-1].endswith("…"))
         self.assertTrue(re.findall(r'font-size="34"[^>]*>([^<]*)</text>', svg)[-1].endswith("…"))
+        long_points = {"headline": "Coordination", "points": ["Point " * 40] * 3}
+        self.assert_fits(draft_outputs.graphic_svg("T", "B", long_points))
         # A single 25-character all-caps/wide word used to overflow at x=1090.
         self.assert_fits(draft_outputs.graphic_svg("W" * 25, "Short body."))
         self.assert_fits(draft_outputs.graphic_svg("ＢＩＭ設計支援サービス" * 3, "全角テキスト" * 20))
