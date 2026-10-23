@@ -484,10 +484,15 @@ function content(s) {
   const count = (key) => list.filter((i) => contentStage(i) === stageOf(key)).length;
   const filtered = selected === "all" ? list : list.filter((i) => contentStage(i) === stageOf(selected));
   const step = CONTENT_STEPS.find(([key]) => key === selected);
-  return `<section class="panel content-workspace"><div class="panel-h"><div><span class="lbl">${esc(s.name)} · Content workspace</span><h2>From idea to published post</h2><p class="note">Prepare, review and approve here. Scheduling saves reminders; social publishing is manual.</p></div><div class="actions"><button class="btn" data-act="ai-social">Quick AI draft</button><button class="btn pri" data-act="new-content">Plan a post</button></div></div>
+  // Bulk actions act on exactly the posts listed in that step, and say how many.
+  const toGenerate = list.filter((i) => contentStage(i) === "plan" && SOCIAL.includes(i.channel)).length;
+  const toApprove = count("approve");
+  const bulk = (selected === "plan" || selected === "generate") && toGenerate ? `<button class="btn pri" data-act="generate-all">Generate all ${toGenerate} · ${toGenerate} Gemini ${toGenerate === 1 ? "request" : "requests"}</button>`
+    : selected === "approve" && toApprove ? `<button class="btn pri" data-act="approve-all">Approve all ${toApprove} reviewed</button>` : "";
+  return `<section class="panel content-workspace"><div class="panel-h"><div><span class="lbl">${esc(s.name)} · Content workspace</span><h2>From idea to published post</h2><p class="note">Prepare, review and approve here. Scheduling saves reminders; social publishing is manual.</p></div><div class="actions"><button class="btn" data-act="ai-social">Quick AI draft</button><button class="btn" data-act="plan-week">Plan a week</button><button class="btn pri" data-act="new-content">Plan a post</button></div></div>
     <nav class="content-steps" aria-label="Content workflow">${CONTENT_STEPS.map(([key, label, help], index) => `<button type="button" class="content-step ${selected === key ? "selected" : ""}" data-content-step="${key}" aria-pressed="${selected === key}"><span class="step-head"><span class="step-number">${index + 1}</span><span class="step-count ${count(key) ? "has" : ""}">${count(key)}${key === "generate" ? " · same as Plan" : ""}</span></span><strong>${label}</strong><span>${help}</span></button>`).join("")}</nav>
     <p class="note content-count-note">Each post is counted once by its current step. Plan and Generate show the same caption-less posts.</p>
-    <div class="content-toolbar"><div class="actions"><button class="btn ${selected === "all" ? "pri" : ""}" data-content-step="all" aria-pressed="${selected === "all"}">All content · ${list.length}</button><button class="btn ${selected === "rejected" ? "pri" : ""}" data-content-step="rejected" aria-pressed="${selected === "rejected"}">Rejected · ${list.filter((i) => i.state === "rejected").length}</button></div><span class="note">${filtered.length} ${filtered.length === 1 ? "item" : "items"}${step ? " · " + esc(step[2]) : ""}</span></div>
+    <div class="content-toolbar"><div class="actions"><button class="btn ${selected === "all" ? "pri" : ""}" data-content-step="all" aria-pressed="${selected === "all"}">All content · ${list.length}</button><button class="btn ${selected === "rejected" ? "pri" : ""}" data-content-step="rejected" aria-pressed="${selected === "rejected"}">Rejected · ${list.filter((i) => i.state === "rejected").length}</button>${bulk}</div><span class="note">${filtered.length} ${filtered.length === 1 ? "item" : "items"}${step ? " · " + esc(step[2]) : ""}</span></div>
     ${selected === "plan" ? '<div class="content-guidance"><b>Start with a clear brief.</b><p>Choose a topic, audience, purpose and channel. Save a plan without a caption, then generate it in the next step.</p><button class="btn pri" data-act="new-content">Plan a post</button></div>' : ""}
     ${selected === "publish" ? '<div class="content-guidance"><b>Manual publishing</b><p>Copy the approved caption, download the graphic and publish through your company account. Then record the post link below. Automatic publishing is not connected.</p></div>' : ""}
     <div class="content-list">${filtered.length ? filtered.map(contentCard).join("") : `<div class="content-empty"><h3>${selected === "all" ? "Plan your first post" : "No content in this step yet"}</h3><p>${selected === "all" ? "Start with a topic and brief, or prepare a quick AI draft." : "Move a post through the earlier steps to see it here."}</p><button class="btn" data-act="new-content">Plan a post</button></div>`}</div>
@@ -1031,6 +1036,44 @@ async function act(el) {
       return;
     }
     case "new-content": itemEditor("content", s.id); return;
+    case "plan-week": {
+      const next = new Date(); next.setDate(next.getDate() + ((8 - next.getDay()) % 7 || 7)); // Next Monday.
+      const days = [["0,2,4", "Mon, Wed, Fri"], ["0,1,2,3,4", "Mon to Fri"], ["1,3", "Tue, Thu"], ["0,1,2,3,4,5", "Mon to Sat"], ["0", "Monday only"]];
+      openEditor({ title: "Plan a week of posts", help: "Creates one plan per posting day, in order, with the brief below. No Gemini request is made here; generate captions in the next step. Nothing is published.",
+        fields: [
+          { name: "week_start", label: "Week starting (Monday)", type: "date", value: `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}`, required: true },
+          { name: "days", label: "Posting days", type: "select", options: days, value: "0,2,4" },
+          { name: "due_time", label: "Posting time (IST)", type: "time", value: "10:00", required: true },
+          { name: "channel", label: "Channel", type: "select", options: SOCIAL.map((x) => [x, x]), value: "Instagram" },
+          { name: "label", label: "Purpose", type: "select", options: [["", "—"], ...S.growth.choices.labels.content.map((x) => [x, x])], value: "Education" },
+          { name: "owner", label: "Owner", max: 120, placeholder: "e.g. You", optional: true },
+          { name: "brief", label: "Brief for the week (audience, theme and graphic direction)", type: "textarea", rows: 3, max: 3000, optional: true },
+          { name: "topics", label: "Topics, one per line, in posting-day order", type: "textarea", rows: 5, max: 3000, required: true },
+        ], submitLabel: "Create week plan",
+        submit: (v) => api("/api/growth/content/week", { method: "POST", body: JSON.stringify({ ...v, service: s.id, days: v.days.split(",").map(Number),
+          topics: v.topics.split("\n").map((t) => t.trim()).filter(Boolean) }) }).then((r) => { S.contentStep = "plan"; return r; }),
+      }); return;
+    }
+    case "generate-all": {
+      const plans = items(s.id, "content").filter((i) => contentStage(i) === "plan" && SOCIAL.includes(i.channel)).sort(byDue);
+      if (!plans.length || !confirm(`Generate captions and cards for ${plans.length} planned ${plans.length === 1 ? "post" : "posts"}? This uses ${plans.length} Gemini ${plans.length === 1 ? "request" : "requests"} within the monthly cap and stops at the first error. Nothing is published.`)) return;
+      let done = 0;
+      await run(async () => {
+        for (const p of plans) {
+          await api("/api/growth/output-draft", { method: "POST", body: JSON.stringify({ service: s.id, kind: p.channel.toLowerCase(), item_id: p.id, revision: p.revision }) });
+          done++;
+        }
+        S.contentStep = "review";
+      }, () => `${done} ${done === 1 ? "post" : "posts"} prepared for review.`).catch(() => { if (done) notice(`${done} of ${plans.length} prepared before the error; the rest are still in Plan.`, true); });
+      return;
+    }
+    case "approve-all": {
+      const ready = items(s.id, "content").filter((i) => contentStage(i) === "approve");
+      if (!ready.length || !confirm(`Approve ${ready.length} reviewed ${ready.length === 1 ? "post" : "posts"}? Each gets a publishing reminder at its planned date and time (IST). Reminders do not publish anything.`)) return;
+      await run(() => api("/api/growth/content/approve-batch", { method: "POST", body: JSON.stringify({ items: ready.map((i) => ({ id: i.id, revision: i.revision })) }) }),
+        (r) => `${r.approved} approved; ${r.scheduled} reminders set from planned times.`).catch(() => {});
+      return;
+    }
     case "lead-task": itemEditor("task", s.id, null, S.lead); return;
     case "lead-draft": itemEditor("outreach", s.id, null, S.lead); return;
     case "ai-draft": {

@@ -78,6 +78,18 @@ Follow-up (no Gemini; server ran without the key): the card layout now fills the
 
 Still not done: Sir's review/approval of item 56, official logo and approved brand values, social account connections and automatic publishing.
 
+### Update — weekly planning and batch approval (23 October 2026)
+
+Render is suspended; all work and testing is on localhost.
+
+- **Plan a week:** choose the week (defaults to next Monday), posting days (e.g. Mon/Wed/Fri), time (IST), channel, purpose, owner, a brief for the week and one topic per line. One caption-less plan is created per day, in order, with its date and time. No Gemini request is made. It is all-or-nothing: too many topics, past dates, an already-planned topic on the same day or an invalid channel saves nothing.
+- **Generate all:** in Plan/Generate, one button generates every listed social plan, showing the exact Gemini request count before confirming (one request per post through the existing budget checks). It stops at the first error and reports how many were prepared.
+- **Approve all reviewed:** in Approve, one button approves every reviewed post together. Each approval goes through the same checks as a single approval (review, text, pause, revision), all-or-nothing, and each post's publishing reminder is set from its planned date and time. Reminders still do not publish anything.
+
+Verified: 194 tests pass (5 skipped); in the browser on an isolated database — a 3-post week created for 26/28/30 October at 10:00 IST; Generate all stopped safely with no Gemini configured and left the plans unchanged; with manual captions, two reviewed posts were approved together with reminders at 10:00 IST and the unreviewed one stayed in Review. Not verified: Generate all with real Gemini (it would use one request per post).
+
+Still missing for "approve a week and not be involved again": automatic publishing (no social accounts connected), one post to several channels at once (each plan has one channel), and the official logo.
+
 ## 2. What Sir said
 
 Sources: the 23 October meeting audio supplied by Mahesh and the subsequent WhatsApp screenshots. The audio was processed with automated Telugu-to-English translation. Speaker attribution and some wording are uncertain; the screenshots provide clearer confirmation of the split-rhythm priority.

@@ -114,6 +114,48 @@ class GrowthTest(unittest.TestCase):
         self.request("PATCH", f"/api/growth/items/{draft['id']}", {**edited, "body": "Caption 2"})
         self.assertTrue(self.request("GET", "/api/growth")[1]["content_workflow"][0]["graphic"])
 
+    def week(self, **fields):
+        body = {"service": "bim", "week_start": "2099-01-05", "days": [0, 2, 4], "due_time": "10:00", "channel": "Instagram",
+                "label": "Education", "brief": "Contractors", "topics": ["Clash detection", "Scan to BIM"], **fields}
+        return self.request("POST", "/api/growth/content/week", body)
+
+    def test_week_plan_creates_dated_plans_all_or_nothing(self):
+        code, result = self.week()
+        self.assertEqual((code, result["created"]), (200, 2))
+        snap = self.request("GET", "/api/growth")[1]
+        plans = sorted((i for i in snap["items"] if i["kind"] == "content"), key=lambda i: i["due"])
+        self.assertEqual([(i["title"], i["due"], i["due_time"], i["body"], i["state"]) for i in plans],
+                         [("Clash detection", "2099-01-05", "10:00", "", "pending"), ("Scan to BIM", "2099-01-07", "10:00", "", "pending")])
+        self.assertEqual({m["brief"] for m in snap["content_workflow"]}, {"Contractors"})
+        for bad in ({"topics": ["a", "b", "c", "d"]}, {"days": [0, 0]}, {"days": [7]}, {"channel": "Email"},
+                    {"week_start": "2020-01-06"}, {"topics": []}, {"service": "design"}, {"topics": ["New", "Scan to BIM"]}):
+            self.assertEqual(self.week(**bad)[0], 400, bad)
+        # The rejected duplicate week created nothing, not even its first new topic.
+        self.assertEqual(len([i for i in self.request("GET", "/api/growth")[1]["items"] if i["kind"] == "content"]), 2)
+
+    def test_batch_approval_needs_review_and_sets_planned_reminders(self):
+        self.week()
+        plans = sorted((i for i in self.request("GET", "/api/growth")[1]["items"] if i["kind"] == "content"), key=lambda i: i["due"])
+        drafts = [self.request("PATCH", f"/api/growth/items/{p['id']}", {**p, "body": "Caption " + p["title"]})[1] for p in plans]
+        reviewed = self.content_action(drafts[0], "review")[1]
+        batch = [{"id": reviewed["id"], "revision": reviewed["revision"]}, {"id": drafts[1]["id"], "revision": drafts[1]["revision"]}]
+        code, body = self.request("POST", "/api/growth/content/approve-batch", {"items": batch})
+        self.assertEqual(code, 400)  # The second post is not reviewed, so nothing is approved.
+        self.assertIn("Mark reviewed", body["error"])
+        self.assertEqual({i["state"] for i in self.request("GET", "/api/growth")[1]["items"] if i["kind"] == "content"}, {"pending"})
+        second = self.content_action(drafts[1], "review")[1]
+        batch[1]["revision"] = second["revision"]
+        self.request("PUT", "/api/growth/settings/bim", {"paused": True})
+        self.assertEqual(self.request("POST", "/api/growth/content/approve-batch", {"items": batch})[0], 400)
+        self.request("PUT", "/api/growth/settings/bim", {"paused": False})
+        code, body = self.request("POST", "/api/growth/content/approve-batch", {"items": batch})
+        self.assertEqual((code, body), (200, {"approved": 2, "scheduled": 2}))
+        meta = {m["item_id"]: m["scheduled_at"] for m in self.request("GET", "/api/growth")[1]["content_workflow"]}
+        self.assertEqual(meta[reviewed["id"]], "2099-01-05T04:30:00+00:00")  # 10:00 IST.
+        self.assertEqual(self.request("POST", "/api/growth/content/approve-batch", {"items": batch})[0], 409)  # Stale revisions.
+        task = self.item()
+        self.assertEqual(self.request("POST", "/api/growth/content/approve-batch", {"items": [{"id": task["id"], "revision": 1}]})[0], 400)
+
     def test_content_workflow_gains_graphic_column_on_old_databases(self):
         with closing(server.connect()) as db, db:
             server.run(db, "DROP TABLE content_workflow")

@@ -297,6 +297,64 @@ def graphic_plan(payload):
     return json.dumps({"headline": headline, "points": points}) if headline else ""
 
 
+def content_week(db, run, payload):
+    """Create one caption-less plan per chosen day of a week; all or nothing."""
+    service = payload.get("service")
+    if service not in SERVICES:
+        raise ValueError("Choose Training or BIM Services.")
+    try:
+        start = datetime.strptime(text(payload, "week_start", 10, True), "%Y-%m-%d").date()
+    except ValueError:
+        raise ValueError("Choose a valid week start date.") from None
+    days = payload.get("days")
+    if not isinstance(days, list) or not days or len(set(days)) != len(days) or any(type(d) is not int or not 0 <= d <= 6 for d in days):
+        raise ValueError("Choose the days to post (Monday=0 … Sunday=6).")
+    topics = payload.get("topics")
+    if not isinstance(topics, list) or not topics or any(not isinstance(t, str) or not t.strip() for t in topics):
+        raise ValueError("Enter one topic per line.")
+    if len(topics) > len(days):
+        raise ValueError(f"You entered {len(topics)} topics for {len(days)} posting days. Remove topics or choose more days.")
+    if payload.get("channel") not in ("LinkedIn", "Instagram", "Facebook"):
+        raise ValueError("Choose LinkedIn, Instagram or Facebook.")
+    today = datetime.now(IST).date()
+    created = []
+    for day, topic in zip(sorted(days), topics):
+        due = start + timedelta(days=day)
+        if due < today:
+            raise ValueError(f"{due.isoformat()} is in the past. Choose a later week.")
+        if run(db, "SELECT id FROM growth_items WHERE service=? AND kind='content' AND due=? AND title=? AND state<>'rejected'",
+               (service, due.isoformat(), topic.strip())).fetchone():
+            raise ValueError(f"“{topic.strip()}” is already planned for {due.isoformat()}.")
+        created.append(save_item(db, run, None, {"service": service, "kind": "content", "title": topic.strip(), "body": "",
+            "channel": payload["channel"], "label": payload.get("label", ""), "owner": payload.get("owner", ""),
+            "due": due.isoformat(), "due_time": payload.get("due_time", ""), "brief": payload.get("brief", "")})["id"])
+    event(db, run, service, None, None, "content_week_planned", {"week_start": start.isoformat(), "posts": len(created)})
+    return {"created": len(created), "ids": created}
+
+
+def content_approve_batch(db, run, payload):
+    """Approve several reviewed posts together and set each reminder from its planned date/time; all or nothing."""
+    entries = payload.get("items")
+    if not isinstance(entries, list) or not entries or len(entries) > 50:
+        raise ValueError("Choose up to 50 posts to approve.")
+    scheduled = 0
+    for entry in entries:
+        if not isinstance(entry, dict) or type(entry.get("id")) is not int:
+            raise ValueError("Choose valid posts to approve.")
+        current = run(db, "SELECT kind FROM growth_items WHERE id=?", (entry["id"],)).fetchone()
+        if not current or current["kind"] != "content":
+            raise ValueError("Only content posts can be approved here.")
+        # save_item enforces review, text, pause and revision exactly as a single approval does.
+        item = save_item(db, run, entry["id"], {"action": "approve", "revision": entry.get("revision")})
+        if item["due"] and item["due_time"]:
+            instant = datetime.strptime(item["due"] + " " + item["due_time"], "%Y-%m-%d %H:%M").replace(tzinfo=IST)
+            if instant > datetime.now(timezone.utc):
+                run(db, "UPDATE content_workflow SET scheduled_at=? WHERE item_id=?",
+                    (instant.astimezone(timezone.utc).isoformat(timespec="seconds"), item["id"]))
+                scheduled += 1
+    return {"approved": len(entries), "scheduled": scheduled}
+
+
 def content_action(db, run, item_id, payload):
     """Save review, a manual publishing reminder, or a human-recorded result."""
     row = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='content'", (item_id,)).fetchone()
@@ -404,6 +462,10 @@ def mutate(db, run, method, parts, payload, log_lead_event):
         return save_lead(db, run, int(parts[1]), payload)
     if parts == ["items"] and method == "POST":
         return save_item(db, run, None, payload)
+    if parts == ["content", "week"] and method == "POST":
+        return content_week(db, run, payload)
+    if parts == ["content", "approve-batch"] and method == "POST":
+        return content_approve_batch(db, run, payload)
     if len(parts) == 2 and parts[0] == "content" and method == "PATCH" and parts[1].isdigit():
         return content_action(db, run, int(parts[1]), payload)
     if len(parts) == 2 and parts[0] == "items" and method == "PATCH" and parts[1].isdigit():
