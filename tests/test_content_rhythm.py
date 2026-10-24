@@ -1,0 +1,207 @@
+import json
+import os
+from contextlib import closing
+from unittest.mock import patch
+
+import content_rhythm
+import draft_outputs
+import growth
+import server
+import content_images
+from test_draft_outputs import DraftOutputsTest, GOOD
+from test_social_publish import PNG
+
+
+class ContentRhythmTest(DraftOutputsTest):
+    def test_uncertain_delivery_locks_edits_until_explicit_page_check(self):
+        item=self.action(self.propose(),"approve-idea")
+        with patch.object(draft_outputs,"generate",return_value=GOOD):
+            content_rhythm.prepare_approved(server)
+        item=self.sql("SELECT * FROM growth_items WHERE id=?",(item["id"],))[0]
+        with closing(server.connect()) as db,db:
+            item=content_rhythm.approve_final(db,server.run,item["id"],item["revision"],PNG)
+            server.run(db,"UPDATE content_workflow SET publish_state='uncertain' WHERE item_id=?",(item["id"],))
+        with closing(server.connect()) as db,db:
+            with self.assertRaises(ValueError):
+                growth.save_item(db,server.run,item["id"],{**item,"title":"Do not edit while uncertain"})
+            with self.assertRaises(ValueError):
+                growth.content_action(db,server.run,item["id"],{"action":"retry-publishing","revision":item["revision"]})
+            growth.content_action(db,server.run,item["id"],{"action":"retry-publishing","revision":item["revision"],"confirmed_unposted":True})
+        row=self.sql("SELECT publish_state FROM content_workflow WHERE item_id=?",(item["id"],))[0]
+        self.assertEqual(row["publish_state"],"")
+
+    def test_stale_image_is_discarded_if_idea_changes_during_generation(self):
+        item=self.action(self.propose(),"approve-idea")
+        def changed(api,output,brief,config):
+            with closing(server.connect()) as db,db:
+                growth.save_item(db,server.run,item["id"],{**output,"title":"Revised idea"})
+            return "discarded-image"
+        with patch.dict(os.environ,{"GEMINI_IMAGE_MODEL":"test-image"}),patch.object(draft_outputs,"generate",return_value=GOOD),patch.object(content_images,"generate",side_effect=changed):
+            content_rhythm.prepare_approved(server)
+        row=self.sql("SELECT idea_approved,image_data FROM content_rhythm_posts WHERE item_id=?",(item["id"],))[0]
+        self.assertEqual(row["image_data"],"")
+        self.assertEqual(row["idea_approved"],0)
+
+    def test_custom_graphic_must_finish_before_final_approval(self):
+        item = self.action(self.propose(),"approve-idea")
+        from test_content_images import image_bytes
+        import base64
+        image = content_images.normalize(image_bytes())
+        def render(api,output,brief,config):
+            with self.assertRaises(ValueError):
+                self.action(output,"approve-final")
+            return image
+        with patch.dict(os.environ,{"GEMINI_IMAGE_MODEL":"test-image"}),patch.object(draft_outputs,"generate",return_value=GOOD),patch.object(content_images,"generate",side_effect=render):
+            content_rhythm.prepare_approved(server)
+        ready = self.sql("SELECT * FROM growth_items WHERE id=?",(item["id"],))[0]
+        with closing(server.connect()) as db,db:
+            content_rhythm.approve_final(db,server.run,item["id"],ready["revision"],PNG)
+        row = self.sql("SELECT * FROM content_rhythm_posts WHERE item_id=?",(item["id"],))[0]
+        self.assertEqual(row["preparation"],"ready")
+        self.assertEqual(row["approved_png"],image)
+
+    def test_final_png_is_bound_to_revision_and_scheduled_worker(self):
+        item = self.action(self.propose(), "approve-idea")
+        with patch.object(draft_outputs, "generate", return_value=GOOD):
+            content_rhythm.prepare_approved(server)
+        item = self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]
+        with closing(server.connect()) as db, db:
+            approved = content_rhythm.approve_final(db, server.run, item["id"], item["revision"], PNG)
+            server.run(db, "UPDATE content_workflow SET scheduled_at='2020-01-01T00:00:00+00:00' WHERE item_id=?", (item["id"],))
+        import social_publish
+        with patch.dict(os.environ, {"VOXEL1_CONTENT_AUTOMATION":"1"}), patch.object(server,"PUBLIC_NO_AUTH",False), patch.object(social_publish,"status",return_value={"configured":True}), patch.object(social_publish,"publish_facebook") as publish:
+            content_rhythm.prepare_approved(server)
+            publish.assert_called_once_with(server, item["id"], approved["revision"], PNG)
+        with closing(server.connect()) as db, db:
+            growth.save_item(db,server.run,item["id"],{**approved,"title":"Changed after approval"})
+        with patch.dict(os.environ, {"VOXEL1_CONTENT_AUTOMATION":"1"}), patch.object(server,"PUBLIC_NO_AUTH",False), patch.object(social_publish,"status",return_value={"configured":True}), patch.object(social_publish,"publish_facebook") as publish:
+            content_rhythm.prepare_approved(server)
+            publish.assert_not_called()
+
+    def test_recurring_planning_requires_targets_and_private_server(self):
+        with closing(server.connect()) as db,db:
+            server.run(db,"UPDATE agent_campaigns SET config=? WHERE service='bim'", (json.dumps({"content_targets":{"Facebook":1}}),))
+            server.run(db,"UPDATE content_rhythm_config SET config=? WHERE service='bim'", (json.dumps({**content_rhythm.DEFAULT_RHYTHM,"ideas":"00:00"}),))
+        with patch.dict(os.environ,{"VOXEL1_CONTENT_AUTOMATION":"1"}), patch.object(server,"PUBLIC_NO_AUTH",False), patch.object(content_rhythm,"proposals") as proposals:
+            content_rhythm.prepare_approved(server)
+            proposals.assert_called_once_with(server,"bim")
+        with patch.dict(os.environ,{"VOXEL1_CONTENT_AUTOMATION":"1"}), patch.object(server,"PUBLIC_NO_AUTH",True), patch.object(content_rhythm,"proposals") as proposals:
+            content_rhythm.prepare_approved(server)
+            proposals.assert_not_called()
+
+    def test_graphic_layouts_are_distinct_and_do_not_change_caption(self):
+        graphic = {"headline":"Review the model", "points":["Define requirements","Check coordination"]}
+        standard = draft_outputs.graphic_svg("Title","Caption",graphic)
+        blueprint = draft_outputs.graphic_svg("Title","Caption",{**graphic,"layout":"Blueprint"})
+        editorial = draft_outputs.graphic_svg("Title","Caption",{**graphic,"layout":"Editorial"})
+        self.assertIn('id="grid"',blueprint)
+        self.assertIn('<circle',editorial)
+        self.assertNotEqual(standard,blueprint)
+        self.assertNotEqual(standard,editorial)
+
+    def test_uncertain_posts_are_not_republished(self):
+        import social_publish
+        item = self.action(self.propose(),"approve-idea")
+        with patch.object(draft_outputs,"generate",return_value=GOOD):
+            content_rhythm.prepare_approved(server)
+        item = self.sql("SELECT * FROM growth_items WHERE id=?",(item["id"],))[0]
+        with closing(server.connect()) as db,db:
+            content_rhythm.approve_final(db,server.run,item["id"],item["revision"],PNG)
+            server.run(db,"UPDATE content_workflow SET publish_state='uncertain',scheduled_at='2020-01-01T00:00:00+00:00' WHERE item_id=?",(item["id"],))
+        with patch.dict(os.environ,{"VOXEL1_CONTENT_AUTOMATION":"1"}),patch.object(server,"PUBLIC_NO_AUTH",False),patch.object(social_publish,"status",return_value={"configured":True}),patch.object(social_publish,"publish_facebook") as publish:
+            content_rhythm.prepare_approved(server)
+            publish.assert_not_called()
+
+    def test_edit_rhythm_persists_and_rejects_stale_or_invalid_times(self):
+        with closing(server.connect()) as db, db:
+            config = content_rhythm.snapshot(db, server.run)["config"]
+            current = next(c for c in config if c["service"] == "bim")
+            changed = content_rhythm.save_rhythm(db, server.run, "bim", {**current, "publish": "15:30"})
+        self.assertEqual(changed["publish"], "15:30")
+        with closing(server.connect()) as db, db:
+            with self.assertRaises(growth.Conflict):
+                content_rhythm.save_rhythm(db, server.run, "bim", current)
+            with self.assertRaises(ValueError):
+                content_rhythm.save_rhythm(db, server.run, "bim", {**changed, "graphics": "08:00"})
+            saved = next(c for c in content_rhythm.snapshot(db, server.run)["config"] if c["service"] == "bim")
+        self.assertEqual(saved["publish"], "15:30")
+        self.assertEqual(saved["graphics"], "10:00")
+
+    def propose(self):
+        response = {"title": "Daily rhythm", "body": json.dumps([
+            {"title": "Coordination checklist", "brief": "Explain model coordination to project managers", "time": "16:00", "channel": "Facebook"}
+        ]), "model": "test"}
+        with patch.object(draft_outputs, "generate", return_value=response):
+            content_rhythm.proposals(server, "bim")
+        return self.sql("SELECT * FROM growth_items WHERE kind='content'")[0]
+
+    def action(self, item, action):
+        with closing(server.connect()) as db, db:
+            return growth.content_action(db, server.run, item["id"], {"action": action, "revision": item["revision"]})
+
+    def test_two_approvals_queue_without_delivery(self):
+        item = self.propose()
+        with self.assertRaises(ValueError):
+            self.action(item, "approve-final")
+        with patch.object(draft_outputs, "generate") as generate:
+            with self.assertRaises(ValueError):
+                draft_outputs.create(server, "bim", "facebook", item_id=item["id"], revision=item["revision"])
+            generate.assert_not_called()
+        approved = self.action(item, "approve-idea")
+        with self.assertRaises(growth.Conflict):
+            self.action(item, "approve-idea")
+        with patch.object(draft_outputs, "generate", return_value=GOOD) as generate:
+            content_rhythm.prepare_approved(server)
+            content_rhythm.prepare_approved(server)
+            self.assertEqual(generate.call_count, 1)
+        ready = self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]
+        result = self.action(ready, "approve-final")
+        self.assertEqual(result["state"], "approved")
+        workflow = self.sql("SELECT * FROM content_workflow WHERE item_id=?", (item["id"],))[0]
+        self.assertTrue(workflow["scheduled_at"])
+        self.assertFalse(workflow["published_at"])
+        with closing(server.connect()) as db:
+            self.assertFalse(content_rhythm.snapshot(db, server.run)["delivery_enabled"])
+
+    def test_edit_invalidates_both_approvals(self):
+        item = self.action(self.propose(), "approve-idea")
+        with patch.object(draft_outputs, "generate", return_value=GOOD):
+            content_rhythm.prepare_approved(server)
+        item = self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]
+        item = self.action(item, "approve-final")
+        with closing(server.connect()) as db, db:
+            growth.save_item(db, server.run, item["id"], {**item, "title": "Changed topic"})
+        self.assertEqual(self.sql("SELECT idea_approved FROM content_rhythm_posts")[0]["idea_approved"], 0)
+        self.assertEqual(self.sql("SELECT scheduled_at FROM content_workflow")[0]["scheduled_at"], "")
+
+    def test_failed_generation_has_no_automatic_paid_retry(self):
+        item = self.action(self.propose(), "approve-idea")
+        with patch.object(draft_outputs, "generate", side_effect=RuntimeError("fixture error")) as generate:
+            content_rhythm.prepare_approved(server)
+            content_rhythm.prepare_approved(server)
+            self.assertEqual(generate.call_count, 1)
+        self.assertEqual(self.sql("SELECT preparation FROM content_rhythm_posts")[0]["preparation"], "failed")
+
+    def test_duplicate_proposals_and_pause_do_not_spend(self):
+        self.propose()
+        with patch.object(draft_outputs, "generate") as generate:
+            with self.assertRaises(ValueError):
+                content_rhythm.proposals(server, "bim")
+            generate.assert_not_called()
+        with closing(server.connect()) as db, db:
+            growth.save_settings(db, server.run, "training", {"paused": True})
+        with patch.object(draft_outputs, "generate") as generate:
+            with self.assertRaises(ValueError):
+                content_rhythm.proposals(server, "training")
+            generate.assert_not_called()
+
+    def test_invalid_proposal_rolls_back_whole_day(self):
+        bad = {"title": "Daily rhythm", "body": json.dumps([
+            {"title": "First", "brief": "Good", "time": "16:00", "channel": "Facebook"},
+            {"title": "Second", "brief": "Bad", "time": "25:00", "channel": "Facebook"}
+        ])}
+        with patch.object(draft_outputs, "generate", return_value=bad):
+            with self.assertRaises(ValueError):
+                content_rhythm.proposals(server, "bim")
+        self.assertEqual(self.sql("SELECT * FROM growth_items WHERE kind='content'"), [])
+        self.assertEqual(self.sql("SELECT state FROM content_rhythm_days")[0]["state"], "failed")

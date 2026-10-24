@@ -713,17 +713,36 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         parts = path.strip("/").split("/")
-        if len(parts) == 4 and parts[:3] == ["api", "growth", "graphics"] and parts[3].endswith(".svg") and parts[3][:-4].isdigit():
+        if len(parts) == 4 and parts[:3] == ["api", "growth", "graphics"] and parts[3].endswith((".svg", ".png")) and parts[3][:-4].isdigit():
             with connect() as db:
                 item = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='content' AND channel IN ('LinkedIn','Instagram','Facebook')", (int(parts[3][:-4]),)).fetchone()
                 meta = item and run(db, "SELECT graphic FROM content_workflow WHERE item_id=?", (item["id"],)).fetchone()
+                custom = item and run(db, "SELECT image_data FROM content_rhythm_posts WHERE item_id=?", (item["id"],)).fetchone()
             if not item:
                 return self.respond(404, {"error": "Graphic draft not found."})
+            requested = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("revision", [""])[0]
+            if requested and requested != str(item["revision"]):
+                return self.respond(409, {"error": "Graphic changed. Reload before reviewing."})
+            if parts[3].endswith(".png"):
+                if not custom or not custom["image_data"]:
+                    return self.respond(404, {"error": "Custom graphic is not ready."})
+                body = base64.b64decode(custom["image_data"])
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             graphic = json.loads(meta["graphic"]) if meta and meta["graphic"] else None
-            body = draft_outputs.graphic_svg(item["title"], item["body"], graphic, item["service"]).encode()
+            if custom and custom["image_data"]:
+                body = ('<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080"><image width="1080" height="1080" href="data:image/png;base64,' + custom["image_data"] + '"/></svg>').encode()
+            else:
+                body = draft_outputs.graphic_svg(item["title"], item["body"], graphic, item["service"]).encode()
             self.send_response(200)
             self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
-            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+            self.send_header("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
@@ -990,8 +1009,21 @@ class Handler(BaseHTTPRequestHandler):
         if parts[:2] != ["api", "growth"]:
             return False
         try:
+            if len(parts) == 4 and parts[2] == "content" and parts[3].isdigit() and method == "POST":
+                raise ValueError("Choose a content action.")
             if parts[2:] == ["facebook", "check"] and method == "POST":
                 self.respond(200, social_publish.check_connection())
+                return True
+            if len(parts) == 5 and parts[2] == "content" and parts[3].isdigit() and parts[4] == "approve-final" and method == "POST":
+                import content_rhythm
+                size = int(self.headers.get("Content-Length", "0") or 0)
+                if self.headers.get("Content-Type") != "image/png" or not 0 < size <= social_publish.MAX_PNG:
+                    raise ValueError("Send the reviewed graphic as a PNG up to 5 MB.")
+                query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                revision = query.get("revision", [""])[0]
+                with closing(connect()) as db, db:
+                    result = content_rhythm.approve_final(db, run, int(parts[3]), int(revision) if revision.isdigit() else None, self.rfile.read(size))
+                self.respond(200, result)
                 return True
             if len(parts) == 6 and parts[2] == "content" and parts[3].isdigit() and parts[4:] == ["facebook", "publish"] and method == "POST":
                 # The 1080 × 1080 PNG is the raw body (too large for the JSON limit); revision and confirmation are query values.
@@ -1004,6 +1036,14 @@ class Handler(BaseHTTPRequestHandler):
                     int(revision) if revision.isdigit() else None, self.rfile.read(size), query.get("confirm_unposted", [""])[0] == "1"))
                 return True
             payload = self.read_json()
+            if parts[2:] == ["content", "rhythm"] and method == "POST":
+                import content_rhythm
+                service = payload.get("service")
+                if payload.get("retry") is True:
+                    with closing(connect()) as db, db:
+                        run(db, "DELETE FROM content_rhythm_days WHERE service=? AND day=? AND state='failed'", (service, datetime.now(growth.IST).date().isoformat()))
+                self.respond(200, content_rhythm.proposals(sys.modules[__name__], service))
+                return True
             if parts[2:] == ["retry-draft"] and method == "POST":
                 import job_recovery
                 self.respond(200, job_recovery.retry(sys.modules[__name__], payload))
@@ -1065,8 +1105,12 @@ def record_heartbeat(error: str = "") -> None:
 
 def worker_tick() -> None:
     """One planning pass. Each step runs on its own so one failure does not skip the others."""
-    steps = [("growth.tick_rhythms", _tick_rhythms), ("automation.tick", lambda: automation.tick(sys.modules[__name__]))]
-    if not PUBLIC_NO_AUTH and AUTH_USER and AUTH_PASSWORD:
+    import content_rhythm
+    steps = [("growth.tick_rhythms", _tick_rhythms), ("automation.tick", lambda: automation.tick(sys.modules[__name__])),
+             ("content_rhythm.prepare", lambda: content_rhythm.prepare_approved(sys.modules[__name__]))]
+    if os.environ.get("VOXEL1_CONTENT_ONLY_WORKER") == "1":
+        steps = [("content_rhythm.prepare", lambda: content_rhythm.prepare_approved(sys.modules[__name__]))]
+    elif not PUBLIC_NO_AUTH and AUTH_USER and AUTH_PASSWORD:
         steps.append(("outlook.tick", lambda: outlook.tick(sys.modules[__name__])))
     failed = []
     for name, step in steps:

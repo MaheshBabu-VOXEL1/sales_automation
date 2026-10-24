@@ -139,3 +139,46 @@ dialog.sheet form { padding: 20px 22px; display: flex; flex-direction: column; g
   .content-card { padding: 14px; }
 }
 .warn-note { color: var(--warn); }
+.activity-summary .phases { padding: 20px; }
+.phs.content-entry { text-align:left;width:100%;cursor:pointer; }
+.phs.content-entry:hover { border-color:var(--warn);background:var(--warn-bg); }
+.phs .mbar { display:block;width:100%; }
+.content-approval-pair { display:flex;flex-wrap:wrap;gap:10px;margin:16px 0; }
+.content-approval-pair span { padding:8px 12px;background:var(--soft);border-radius:8px;font-size:12px; }
+.content-approval-pair .approved { background:var(--ok-bg);color:var(--ok); }
+.content-history > summary { padding:20px;cursor:pointer;font-weight:600; }
+.content-rhythm .rhythm-status { max-width:190px; }
+.rhythm-timeline .panel-h { align-items:flex-start; }
+.rhythm-timeline .panel-h .note { margin-top:6px; }
+.rhythm-setup { margin:0;padding:0 22px 18px;line-height:1.6; }
+.rhythm-track { position:relative;border-top:1px solid var(--line);padding:8px 0 12px; }
+.rhythm-track::before { content:"";position:absolute;left:121px;top:0;bottom:0;width:2px;background:var(--line2); }
+.rhythm-activity { position:relative; }
+.rhythm-activity summary { display:grid;grid-template-columns:76px 24px minmax(0,1fr) 190px;align-items:center;gap:12px;padding:14px 22px;cursor:pointer;list-style:none; }
+.rhythm-activity summary::-webkit-details-marker { display:none; }
+.rhythm-activity summary:hover { background:var(--sub); }
+.rhythm-activity summary:focus-visible { outline:2px solid var(--focus);outline-offset:-3px; }
+.rhythm-activity time,.rhythm-now time { color:var(--muted);font-family:var(--mono);font-size:12px; }
+.rhythm-node { position:relative;z-index:1;justify-self:center;width:18px;height:18px;background:var(--surface);border:2px solid var(--line2);border-radius:50%; }
+.rhythm-title { display:flex;align-items:center;flex-wrap:wrap;gap:9px; }
+.rhythm-title strong { font-size:14px;font-weight:600; }
+.rhythm-purpose { display:block;color:var(--muted);margin-top:6px;font-size:13px; }
+.rhythm-status { justify-self:start;display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:20px;background:var(--soft);color:var(--muted);font-size:12px;font-weight:600; }
+.rhythm-status i { width:7px;height:7px;border:2px solid currentColor;border-radius:50%; }
+.rhythm-status.attention { background:var(--warn-bg);color:var(--warn); }
+.is-done .rhythm-node { background:var(--ok);border-color:var(--ok); }
+.is-done .rhythm-status { background:var(--ok-bg);color:var(--ok); }
+.rhythm-detail { margin:0 22px 12px 140px;padding:14px 18px;border:1px solid var(--line);border-radius:8px;background:var(--sub);line-height:1.7; }
+.rhythm-detail > div + div { margin-top:5px; }
+.rhythm-now { position:relative;display:grid;grid-template-columns:76px 24px auto 1fr;align-items:center;gap:12px;padding:8px 22px;color:#269df2;font-size:12px;font-weight:600; }
+.rhythm-now time { color:inherit; }
+.rhythm-now .rhythm-node { width:14px;height:14px;border-color:var(--surface);background:#269df2;box-shadow:0 0 0 2px var(--line2); }
+.rhythm-now i { height:1px;background:#269df2;opacity:.35; }
+@media(max-width:680px) {
+  .rhythm-activity summary { grid-template-columns:44px 18px minmax(0,1fr);gap:8px;padding:14px 12px; }
+  .rhythm-track::before { left:72px; }
+  .rhythm-status { grid-column:3;margin-top:2px; }
+  .rhythm-detail { margin-left:90px;margin-right:12px;padding:10px; }
+  .rhythm-now { grid-template-columns:44px 18px auto 1fr;gap:8px;padding:8px 12px; }
+  .rhythm-title strong { font-size:13px; }
+}

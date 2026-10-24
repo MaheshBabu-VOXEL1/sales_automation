@@ -1,0 +1,48 @@
+import base64
+import io
+import json
+import os
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from PIL import Image
+import content_images
+
+
+def image_bytes():
+    out = io.BytesIO()
+    Image.new("RGB", (512, 512), "#0b2545").save(out, format="PNG")
+    return out.getvalue()
+
+
+class ImageGenerationTest(unittest.TestCase):
+    def test_budgeted_response_is_normalized_and_contains_only_content(self):
+        response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
+            "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
+        api = SimpleNamespace(reserve_ai_draft=Mock())
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"private-test-key","GEMINI_IMAGE_MODEL":"test-image-model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+            encoded = content_images.generate(api,{"title":"BIM model review","body":"Review requirements."},"A clear diagram.",{"image_quality":"1K"})
+        api.reserve_ai_draft.assert_called_once_with(operation="content_image")
+        request = network.call_args.args[0]
+        payload = json.loads(request.data)
+        self.assertIn("BIM model review",payload["contents"][0]["parts"][0]["text"])
+        self.assertEqual(payload["generationConfig"]["imageConfig"]["aspectRatio"],"1:1")
+        with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
+            self.assertEqual(image.size,(1080,1080))
+
+    def test_budget_failure_never_calls_google(self):
+        api = SimpleNamespace(reserve_ai_draft=Mock(side_effect=ValueError("Budget exhausted")))
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}),patch.object(content_images.urllib.request,"urlopen") as network:
+            with self.assertRaises(ValueError):
+                content_images.generate(api,{"title":"Title","body":"Caption"},"Brief",{})
+            network.assert_not_called()
+
+    def test_bad_image_and_provider_errors_do_not_leak_secrets(self):
+        with self.assertRaises(Exception):
+            content_images.normalize(b"not an image")
+        api = SimpleNamespace(reserve_ai_draft=Mock())
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"private-test-key","GEMINI_IMAGE_MODEL":"model"}),patch.object(content_images.urllib.request,"urlopen",side_effect=RuntimeError("private-test-key")):
+            with self.assertRaises(RuntimeError) as error:
+                content_images.generate(api,{"title":"Title","body":"Caption"},"Brief",{})
+            self.assertNotIn("private-test-key",str(error.exception))

@@ -34,6 +34,8 @@ def stamp():
 
 
 def init(db, run, identity):
+    import content_rhythm
+    content_rhythm.init(db, run)
     run(db, """CREATE TABLE IF NOT EXISTS content_workflow (
         item_id BIGINT PRIMARY KEY, brief TEXT NOT NULL DEFAULT '',
         reviewed INTEGER NOT NULL DEFAULT 0, scheduled_at TEXT NOT NULL DEFAULT '',
@@ -77,7 +79,8 @@ def init(db, run, identity):
 
 def snapshot(db, run):
     import automation
-    return {"content_workflow": [dict(r) for r in run(db, "SELECT * FROM content_workflow")],
+    import content_rhythm
+    return {"content_rhythm": content_rhythm.snapshot(db, run), "content_workflow": [dict(r) for r in run(db, "SELECT * FROM content_workflow")],
             "sales_progress": automation.progress(db, run),
             "campaigns": [{"service": r["service"], **json.loads(r["config"])} for r in run(db, "SELECT * FROM agent_campaigns")],
             "jobs": [dict(r) for r in run(db, "SELECT * FROM agent_jobs ORDER BY day DESC, updated_at DESC LIMIT 250")],
@@ -206,10 +209,14 @@ def save_item(db, run, item_id, payload):
     """Create (item_id None), edit or act on a task / content draft / outreach draft."""
     current = None
     if item_id is not None:
-        current = run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone()
+        current = run(db, "SELECT * FROM growth_items WHERE id=?" + (" FOR UPDATE" if hasattr(db,"info") else ""), (item_id,)).fetchone()
         if not current:
             raise ValueError("Item not found.")
         current = dict(current)
+        if current["kind"] == "content":
+            delivery = run(db,"SELECT publish_state FROM content_workflow WHERE item_id=?",(item_id,)).fetchone()
+            if delivery and delivery["publish_state"] in ("sending","uncertain"):
+                raise ValueError("Check the Facebook Page and resolve the publishing attempt before changing this post.")
         if type(payload.get("revision")) is not int or payload["revision"] != current["revision"]:
             raise Conflict("This item changed since you opened it. It has been reloaded; check it and try again.")
         if current["kind"] in ("outreach", "content") and current["state"] == "done":
@@ -230,6 +237,9 @@ def save_item(db, run, item_id, payload):
         if action == "approve" and (kind == "task" or not current["body"].strip()):
             raise ValueError("Only a content or outreach draft with text can be approved.")
         if action == "approve" and kind == "content":
+            rhythm = run(db, "SELECT idea_approved, preparation FROM content_rhythm_posts WHERE item_id=?", (current["id"],)).fetchone()
+            if rhythm and (not rhythm["idea_approved"] or rhythm["preparation"] != "ready"):
+                raise ValueError("Approve the idea and wait for the final caption and graphic before approving.")
             # Every entry point (Content, Approvals, Daily rhythm) needs the caption and graphic checked first.
             meta = run(db, "SELECT reviewed FROM content_workflow WHERE item_id=?", (current["id"],)).fetchone()
             if not meta or not meta["reviewed"]:
@@ -246,12 +256,18 @@ def save_item(db, run, item_id, payload):
             raise ValueError("Reopen the item before changing its decision.")
         if action == "complete" and state not in ("pending", "approved"):
             raise ValueError("Reopen the item first.")
-        changed = run(db, "UPDATE growth_items SET state=?, revision=revision+1, updated_at=? WHERE id=? AND revision=?",
+        changed = run(db, "UPDATE growth_items SET state=?, revision=revision+1, updated_at=? WHERE id=? AND revision=? AND NOT EXISTS (SELECT 1 FROM content_workflow WHERE item_id=growth_items.id AND publish_state IN ('sending','uncertain'))",
                       (ACTIONS[action], stamp(), current["id"], current["revision"]))
         if changed.rowcount != 1:
             raise Conflict("This item changed since you opened it. Reload and try again.")
         if kind == "content" and action in ("reopen", "reject"):
-            run(db, "UPDATE content_workflow SET reviewed=0, scheduled_at='' WHERE item_id=?", (current["id"],))
+            run(db, "UPDATE content_workflow SET reviewed=0, scheduled_at='',publish_state='',publish_error='' WHERE item_id=?", (current["id"],))
+            run(db, "UPDATE content_rhythm_posts SET idea_approved=0, preparation='', error='',image_data='',approved_png='',approved_revision=0 WHERE item_id=?", (current["id"],))
+        if kind == "content" and action == "approve":
+            rhythm = run(db, "SELECT item_id FROM content_rhythm_posts WHERE item_id=?", (current["id"],)).fetchone()
+            if rhythm:
+                instant = datetime.fromisoformat(current["due"] + "T" + current["due_time"]).replace(tzinfo=IST)
+                run(db, "UPDATE content_workflow SET scheduled_at=? WHERE item_id=?", (instant.astimezone(timezone.utc).isoformat(), current["id"]))
         event(db, run, service, current["id"], current["lead_id"], action, {"title": current["title"], "kind": kind})
         return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (current["id"],)).fetchone())
     kind = current["kind"] if current else payload.get("kind")
@@ -273,14 +289,16 @@ def save_item(db, run, item_id, payload):
     else:
         # Any edit returns the item to pending, so an earlier approval never covers changed text.
         changed = run(db, """UPDATE growth_items SET title=?, body=?, owner=?, channel=?, label=?, due=?, due_time=?, lead_id=?,
-            state='pending', revision=revision+1, updated_at=? WHERE id=? AND revision=?""",
+            state='pending', revision=revision+1, updated_at=? WHERE id=? AND revision=?
+            AND NOT EXISTS (SELECT 1 FROM content_workflow WHERE item_id=growth_items.id AND publish_state IN ('sending','uncertain'))""",
             (fields["title"], fields["body"], fields["owner"], fields["channel"], fields["label"], fields["due"],
              fields["due_time"], fields["lead_id"], stamp(), item_id, current["revision"]))
         if changed.rowcount != 1:
             raise Conflict("This item changed since you opened it. Reload and try again.")
     if kind == "content":
+        run(db, "UPDATE content_rhythm_posts SET idea_approved=0, preparation='', error='',image_data='',approved_png='',approved_revision=0 WHERE item_id=?", (item_id,))
         run(db, "INSERT INTO content_workflow (item_id) VALUES (?) ON CONFLICT(item_id) DO NOTHING", (item_id,))
-        run(db, "UPDATE content_workflow SET reviewed=0, scheduled_at='' WHERE item_id=?", (item_id,))
+        run(db, "UPDATE content_workflow SET reviewed=0, scheduled_at='',publish_state='',publish_error='' WHERE item_id=?", (item_id,))
         if brief is not None:
             run(db, "UPDATE content_workflow SET brief=? WHERE item_id=?", (brief, item_id))
         if graphic is not None:
@@ -297,7 +315,10 @@ def graphic_plan(payload):
         raise ValueError("Use up to three graphic points of up to 160 characters each.")
     if points and not headline:
         raise ValueError("Add a graphic headline for these points.")
-    return json.dumps({"headline": headline, "points": points}) if headline else ""
+    layout = payload.get("graphic_layout", "Checklist")
+    if layout not in ("Checklist", "Editorial", "Blueprint"):
+        raise ValueError("Choose a supported graphic layout.")
+    return json.dumps({"headline": headline, "points": points, **({"layout": layout} if layout != "Checklist" else {})}) if headline else ""
 
 
 def content_week(db, run, payload):
@@ -360,13 +381,39 @@ def content_approve_batch(db, run, payload):
 
 def content_action(db, run, item_id, payload):
     """Save review, a manual publishing reminder, or a human-recorded result."""
-    row = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='content'", (item_id,)).fetchone()
+    row = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='content'" + (" FOR UPDATE" if hasattr(db,"info") else ""), (item_id,)).fetchone()
     if not row:
         raise ValueError("Content item not found.")
     item = dict(row)
     if type(payload.get("revision")) is not int or payload["revision"] != item["revision"]:
         raise Conflict("This content changed. Reload and review the latest version.")
     action = payload.get("action")
+    if action == "retry-publishing":
+        meta = run(db,"SELECT publish_state FROM content_workflow WHERE item_id=?",(item_id,)).fetchone()
+        if item["state"] != "approved" or not meta or meta["publish_state"] not in ("failed","uncertain","sending"):
+            raise ValueError("Only an unsuccessful approved post can be retried.")
+        if is_paused(db,run,item["service"]):
+            raise ValueError("Resume the workspace before retrying.")
+        if meta["publish_state"] in ("uncertain","sending") and payload.get("confirmed_unposted") is not True:
+            raise ValueError("Check the Facebook Page and confirm this post is not already published.")
+        if meta["publish_state"] == "sending":
+            started = run(db,"SELECT created_at FROM growth_events WHERE item_id=? AND event='facebook_publish_started' ORDER BY id DESC LIMIT 1",(item_id,)).fetchone()
+            if not started or datetime.fromisoformat(started["created_at"]) > datetime.now(timezone.utc)-timedelta(minutes=5):
+                raise ValueError("A publishing request may still be running. Wait five minutes, then check the Page.")
+        run(db,"UPDATE content_workflow SET publish_state='',publish_error='' WHERE item_id=?",(item_id,))
+        event(db,run,item["service"],item_id,None,"facebook_retry_authorized",{"confirmed_unposted":payload.get("confirmed_unposted") is True})
+        return item
+    if action == "approve-idea":
+        import content_rhythm
+        return content_rhythm.approve(db, run, item_id, payload)
+    if action == "approve-final":
+        rhythm = run(db, "SELECT idea_approved, preparation FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
+        if not rhythm or not rhythm["idea_approved"] or rhythm["preparation"] != "ready":
+            raise ValueError("Approve the idea and prepare the final graphic first.")
+        if is_paused(db, run, item["service"]) or item["state"] != "pending" or not item["body"].strip():
+            raise ValueError("Only a prepared pending post in an active workspace can be approved.")
+        run(db, "UPDATE content_workflow SET reviewed=1 WHERE item_id=?", (item_id,))
+        return save_item(db, run, item_id, {"action": "approve", "revision": item["revision"]})
     if action not in ("review", "schedule", "unschedule", "record-post", "results"):
         raise ValueError("Choose a content workflow action.")
     if is_paused(db, run, item["service"]) and action != "results":
@@ -447,6 +494,9 @@ def tick_rhythms(db, run, instant=None):
 
 def mutate(db, run, method, parts, payload, log_lead_event):
     """Writes below /api/growth; callers enforce session and same-origin checks."""
+    if len(parts) == 3 and parts[:2] == ["content", "rhythm-settings"] and method == "PUT":
+        import content_rhythm
+        return content_rhythm.save_rhythm(db, run, parts[2], payload)
     if len(parts) == 2 and parts[0] == "rhythm" and parts[1] in SERVICES:
         if method == "POST":
             return generate_rhythm(db, run, parts[1])

@@ -1,0 +1,234 @@
+"""AI daily content, two approvals, custom graphics and opt-in scheduled delivery."""
+import json
+import base64
+import os
+from contextlib import closing
+from datetime import datetime, timezone, timedelta
+
+import draft_outputs
+import growth
+import social_publish
+import content_images
+
+DEFAULT_RHYTHM = {"ideas": "09:00", "graphics": "10:00", "publish": "16:00", "results": "17:00"}
+
+
+def automation_enabled():
+    return os.environ.get("VOXEL1_CONTENT_AUTOMATION") == "1"
+
+
+def save_rhythm(db, run, service, payload):
+    if service not in growth.SERVICES:
+        raise ValueError("Choose an offering.")
+    current = run(db, "SELECT revision FROM content_rhythm_config WHERE service=?", (service,)).fetchone()
+    if type(payload.get("revision")) is not int or payload["revision"] != current["revision"]:
+        raise growth.Conflict("The rhythm changed. Reload before saving.")
+    config = {}
+    for key in DEFAULT_RHYTHM:
+        value = payload.get(key)
+        if not isinstance(value, str) or datetime.strptime(value, "%H:%M").strftime("%H:%M") != value:
+            raise ValueError("Use a valid HH:MM time for every activity.")
+        config[key] = value
+    if list(config.values()) != sorted(set(config.values())):
+        raise ValueError("Use distinct times in order: ideas, graphics, publishing, results.")
+    config["graphic_style"] = payload.get("graphic_style", "Architectural diagram")
+    config["image_quality"] = payload.get("image_quality", "1K")
+    config["graphic_direction"] = growth.text(payload, "graphic_direction", 1000)
+    if config["graphic_style"] not in ("Architectural diagram", "Editorial illustration", "Photorealistic concept") or config["image_quality"] not in ("1K", "2K"):
+        raise ValueError("Choose a supported graphic style and resolution.")
+    updated = run(db, "UPDATE content_rhythm_config SET config=?, revision=revision+1 WHERE service=? AND revision=?", (json.dumps(config), service, current["revision"]))
+    if updated.rowcount != 1:
+        raise growth.Conflict("The rhythm changed. Reload before saving.")
+    growth.event(db, run, service, None, None, "content_rhythm_edited", config)
+    return {"service": service, "revision": current["revision"] + 1, **config}
+
+
+def init(db, run):
+    run(db, """CREATE TABLE IF NOT EXISTS content_rhythm_config (
+        service TEXT PRIMARY KEY, config TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1)""")
+    for service in growth.SERVICES:
+        run(db, "INSERT INTO content_rhythm_config(service,config) VALUES (?,?) ON CONFLICT(service) DO NOTHING", (service, json.dumps(DEFAULT_RHYTHM)))
+    run(db, """CREATE TABLE IF NOT EXISTS content_rhythm_days (
+        service TEXT NOT NULL, day TEXT NOT NULL, state TEXT NOT NULL,
+        error TEXT NOT NULL DEFAULT '', PRIMARY KEY(service, day))""")
+    run(db, """CREATE TABLE IF NOT EXISTS content_rhythm_posts (
+        item_id BIGINT PRIMARY KEY, idea_approved INTEGER NOT NULL DEFAULT 0,
+        preparation TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '')""")
+    columns = [c[0] for c in run(db, "SELECT * FROM content_rhythm_posts LIMIT 0").description]
+    if "approved_png" not in columns:
+        run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN approved_png TEXT NOT NULL DEFAULT ''")
+        run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN approved_revision INTEGER NOT NULL DEFAULT 0")
+    if "image_data" not in columns:
+        run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN image_data TEXT NOT NULL DEFAULT ''")
+    if "started_at" not in columns:
+        run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN started_at TEXT NOT NULL DEFAULT ''")
+    day_columns = [c[0] for c in run(db, "SELECT * FROM content_rhythm_days LIMIT 0").description]
+    if "started_at" not in day_columns:
+        run(db, "ALTER TABLE content_rhythm_days ADD COLUMN started_at TEXT NOT NULL DEFAULT ''")
+    recover_interrupted(db, run)
+
+
+def recover_interrupted(db, run):
+    # Do not invalidate an active request owned by another server during startup.
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat(timespec="seconds")
+    run(db, "UPDATE content_rhythm_days SET state='failed',error='Preparation was interrupted. Retry today’s rhythm.' WHERE state='generating' AND (started_at='' OR started_at<?)", (cutoff,))
+    run(db, "UPDATE content_rhythm_posts SET preparation='failed',error='Preparation was interrupted. Request changes and reapprove to retry.' WHERE preparation='generating' AND (started_at='' OR started_at<?)", (cutoff,))
+
+
+def snapshot(db, run):
+    return {"posts": [dict(r) for r in run(db, "SELECT item_id,idea_approved,preparation,error,approved_revision,CASE WHEN image_data<>'' THEN 1 ELSE 0 END AS custom_graphic FROM content_rhythm_posts")],
+            "config": [{"service": r["service"], "revision": r["revision"], **json.loads(r["config"])} for r in run(db, "SELECT * FROM content_rhythm_config")],
+            "days": [dict(r) for r in run(db, "SELECT * FROM content_rhythm_days ORDER BY day DESC LIMIT 60")],
+            "delivery_enabled": automation_enabled() and social_publish.status()["configured"],
+            "automation_enabled": automation_enabled(), "ai_images": content_images.configured()}
+
+
+def approve_final(db, run, item_id, revision, png):
+    social_publish.check_png(png)
+    image = run(db, "SELECT image_data FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
+    if image and image["image_data"]:
+        # For a custom image, the server-owned original is the approved artifact.
+        png = base64.b64decode(image["image_data"])
+    approved = growth.content_action(db, run, item_id, {"action": "approve-final", "revision": revision})
+    run(db, "UPDATE content_rhythm_posts SET approved_png=?,approved_revision=? WHERE item_id=?",
+        (base64.b64encode(png).decode("ascii"), approved["revision"], item_id))
+    return approved
+
+
+def proposals(api, service):
+    if service not in growth.SERVICES:
+        raise ValueError("Choose an offering.")
+    day = datetime.now(growth.IST).date().isoformat()
+    with closing(api.connect()) as db, db:
+        if growth.is_paused(db, api.run, service):
+            raise ValueError("Resume this workspace before generating content.")
+        # Claim before the paid request: simultaneous clicks cannot spend twice.
+        claim = api.run(db, "INSERT INTO content_rhythm_days(service, day, state, started_at) VALUES (?, ?, 'generating', ?) ON CONFLICT(service, day) DO NOTHING RETURNING day", (service, day, growth.stamp())).fetchone()
+        if not claim:
+            raise ValueError("Today's rhythm already exists or is being prepared. Retry a failed rhythm explicitly.")
+        campaign = api.run(db, "SELECT config FROM agent_campaigns WHERE service=?", (service,)).fetchone()
+        config = json.loads(campaign["config"]) if campaign else {}
+        strategy = api.run(db, "SELECT strategy FROM growth_settings WHERE service=?", (service,)).fetchone()["strategy"]
+        topics = [r["title"] for r in api.run(db, "SELECT title FROM growth_items WHERE service=? AND kind='content' ORDER BY id DESC LIMIT 12", (service,))]
+        rhythm = json.loads(api.run(db, "SELECT config FROM content_rhythm_config WHERE service=?", (service,)).fetchone()["config"])
+    try:
+        api.reserve_ai_draft(operation="content_rhythm")
+        result = draft_outputs.generate("content_rhythm", service,
+            {"day": day, "timezone": "Asia/Kolkata", "strategy": strategy,
+             "objective": config.get("objective", ""), "content_targets": config.get("content_targets", {}),
+             "recent_topics": topics, "daily_rhythm_IST": rhythm}, "Suggest a useful daily content rhythm; select topics, channels and publication times. Use the saved publishing time as the preferred slot.")
+        rows = json.loads(result["body"])
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 6:
+            raise ValueError("AI must propose between one and six posts.")
+        targets = {k:v for k,v in config.get("content_targets",{}).items() if v > 0}
+        if targets:
+            used = {}
+            for row in rows:
+                channel = row.get("channel") if isinstance(row,dict) else None
+                used[channel] = used.get(channel,0) + 1
+                if channel not in targets or used[channel] > targets[channel]:
+                    raise ValueError("AI proposals exceeded the saved channel targets; no proposals were saved.")
+        with closing(api.connect()) as db, db:
+            if growth.is_paused(db, api.run, service):
+                raise ValueError("Workspace paused during generation. No proposals saved.")
+            for row in rows:
+                if not isinstance(row, dict) or row.get("channel") not in ("Facebook", "LinkedIn", "Instagram"):
+                    raise ValueError("AI returned an unsupported channel.")
+                growth.text(row, "title", 100, True)
+                growth.text(row, "brief", 3000, True)
+                time = row.get("time", "")
+                if not isinstance(time, str) or datetime.strptime(time, "%H:%M").strftime("%H:%M") != time:
+                    raise ValueError("AI returned an invalid publication time.")
+                item = growth.save_item(db, api.run, None, {"service": service, "kind": "content", "title": row.get("title"),
+                    "brief": row.get("brief"), "channel": row["channel"], "label": "Education", "due": day, "due_time": time})
+                api.run(db, "INSERT INTO content_rhythm_posts(item_id) VALUES (?)", (item["id"],))
+            api.run(db, "UPDATE content_rhythm_days SET state='ready', error='' WHERE service=? AND day=?", (service, day))
+        return {"created": len(rows)}
+    except Exception as exc:
+        reason = str(exc) if str(exc).startswith(("Gemini draft failed:", "Gemini:")) else "Could not prepare today's rhythm. Check AI configuration and monthly allowance, then retry."
+        with closing(api.connect()) as db, db:
+            api.run(db, "UPDATE content_rhythm_days SET state='failed', error=? WHERE service=? AND day=?",
+                    (reason[:500], service, day))
+        raise
+
+
+def approve(db, run, item_id, payload):
+    item = run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone()
+    meta = run(db, "SELECT * FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
+    if not item or not meta:
+        raise ValueError("Content rhythm post not found.")
+    if type(payload.get("revision")) is not int or payload["revision"] != item["revision"]:
+        raise growth.Conflict("This post changed. Reload and review it again.")
+    if growth.is_paused(db, run, item["service"]) or item["state"] != "pending":
+        raise ValueError("Only pending posts in an active workspace can be approved.")
+    if meta["idea_approved"]:
+        raise ValueError("This idea is already approved.")
+    changed = run(db, "UPDATE growth_items SET revision=revision+1, updated_at=? WHERE id=? AND revision=?", (growth.stamp(), item_id, item["revision"]))
+    if changed.rowcount != 1:
+        raise growth.Conflict("This post changed. Reload before approving.")
+    run(db, "UPDATE content_rhythm_posts SET idea_approved=1, preparation='', error='' WHERE item_id=?", (item_id,))
+    growth.event(db, run, item["service"], item_id, None, "content_idea_approved", {})
+    return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone())
+
+
+def prepare_approved(api):
+    """Prepare only explicitly approved ideas; no publication or automatic paid retry."""
+    with closing(api.connect()) as db,db:
+        recover_interrupted(db,api.run)
+    if automation_enabled() and not api.PUBLIC_NO_AUTH:
+        local = datetime.now(growth.IST)
+        with closing(api.connect()) as db:
+            configs = [dict(r) for r in api.run(db, "SELECT service,config FROM content_rhythm_config")]
+        for row in configs:
+            c = json.loads(row["config"])
+            # Content targets are the offering's explicit on/off switch.
+            with closing(api.connect()) as db:
+                campaign = api.run(db, "SELECT config FROM agent_campaigns WHERE service=?", (row["service"],)).fetchone()
+                enabled = campaign and any(v > 0 for v in json.loads(campaign["config"]).get("content_targets", {}).values())
+            if enabled and local.strftime("%H:%M") >= c["ideas"]:
+                try:
+                    proposals(api, row["service"])
+                except Exception:
+                    pass  # Daily claims prevent repeated paid attempts; errors are persisted.
+    with closing(api.connect()) as db:
+        posts = [dict(r) for r in api.run(db, "SELECT i.* FROM growth_items i JOIN content_rhythm_posts p ON p.item_id=i.id WHERE p.idea_approved=1 AND p.preparation='' AND i.state='pending'")]
+    for item in posts:
+        with closing(api.connect()) as db, db:
+            if growth.is_paused(db, api.run, item["service"]):
+                continue
+            claim = api.run(db, "UPDATE content_rhythm_posts SET preparation='generating',started_at=? WHERE item_id=? AND preparation='' AND idea_approved=1", (growth.stamp(),item["id"]))
+            if claim.rowcount != 1:
+                continue
+        try:
+            output = draft_outputs.create(api, item["service"], item["channel"].lower(), item_id=item["id"], revision=item["revision"])
+            if content_images.configured():
+                with closing(api.connect()) as db:
+                    brief = api.run(db, "SELECT brief FROM content_workflow WHERE item_id=?", (item["id"],)).fetchone()["brief"]
+                    config = json.loads(api.run(db, "SELECT config FROM content_rhythm_config WHERE service=?", (item["service"],)).fetchone()["config"])
+                image = content_images.generate(api, output, brief, config)
+                with closing(api.connect()) as db, db:
+                    if growth.is_paused(db, api.run, item["service"]):
+                        raise ValueError("Workspace paused during graphic generation.")
+                    updated = api.run(db, "UPDATE growth_items SET revision=revision+1,updated_at=? WHERE id=? AND revision=? AND state='pending'", (growth.stamp(),item["id"],output["revision"]))
+                    if updated.rowcount != 1:
+                        raise growth.Conflict("Post changed during graphic generation; output discarded.")
+                    api.run(db, "UPDATE content_rhythm_posts SET image_data=?,preparation='ready',error='' WHERE item_id=? AND idea_approved=1", (image,item["id"]))
+        except Exception as exc:
+            with closing(api.connect()) as db, db:
+                reason = str(exc) if isinstance(exc,RuntimeError) and str(exc).startswith(("Google image generation returned HTTP", "Custom graphic generation failed", "The image model returned no graphic")) else "Could not prepare the graphic. Check configuration and monthly budget."
+                api.run(db, "UPDATE content_rhythm_posts SET preparation='failed', error=? WHERE item_id=? AND preparation='generating'", (reason + " Request changes and reapprove the idea to retry.", item["id"]))
+    if not automation_enabled() or api.PUBLIC_NO_AUTH or not social_publish.status()["configured"]:
+        return
+    with closing(api.connect()) as db:
+        due = [dict(r) for r in api.run(db, """SELECT i.*,p.approved_png,w.scheduled_at FROM growth_items i
+            JOIN content_rhythm_posts p ON p.item_id=i.id JOIN content_workflow w ON w.item_id=i.id
+            WHERE i.state='approved' AND i.channel='Facebook' AND p.idea_approved=1
+            AND p.approved_revision=i.revision AND p.approved_png<>'' AND w.scheduled_at<>''
+            AND w.publish_state NOT IN ('sending','uncertain','failed','sent')""")]
+    for item in due:
+        if datetime.fromisoformat(item["scheduled_at"]) > datetime.now(timezone.utc):
+            continue
+        try:
+            social_publish.publish_facebook(api, item["id"], item["revision"], base64.b64decode(item["approved_png"]))
+        except (ValueError, RuntimeError):
+            pass  # Unknown outcomes are never retried automatically.

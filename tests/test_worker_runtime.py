@@ -1,12 +1,20 @@
 """A busy worker is distinct from a missing completed heartbeat."""
 import threading
+import os
 import unittest
 from unittest.mock import patch
 
 import server
+import content_rhythm
 
 
 class WorkerRuntimeTest(unittest.TestCase):
+    def test_content_only_mode_does_not_start_other_sales_workers(self):
+        with patch.dict(os.environ,{"VOXEL1_CONTENT_ONLY_WORKER":"1"}), patch.object(server,"_tick_rhythms") as tasks, patch.object(server.automation,"tick") as sales, patch.object(content_rhythm,"prepare_approved") as content, patch.object(server,"record_heartbeat"):
+            server.worker_tick()
+            content.assert_called_once_with(server)
+            tasks.assert_not_called()
+            sales.assert_not_called()
     def test_runtime_reports_busy_during_tick_and_stopped_after_shutdown(self):
         entered, release, stop = threading.Event(), threading.Event(), threading.Event()
 

@@ -83,7 +83,7 @@ const lead = (leadId) => SERVICES.flatMap((s) => allLeads(s.id)).find((l) => l.i
 const detail = (leadId) => S.growth.lead_details.find((d) => d.lead_id === leadId) || { stage: "new", owner: "", room_notes: "" };
 const wonCount = (id) => S.growth.sales_progress?.[id]?.quarter ? S.growth.sales_progress[id].quarter_won : activeLeads(id).filter((l) => detail(l.id).stage === "won").length;
 // A content plan without a caption is still being prepared, so it is not waiting for approval.
-const pendingDrafts = (id) => S.growth.items.filter((i) => i.kind !== "task" && i.state === "pending" && i.body.trim() && (!id || i.service === id));
+const pendingDrafts = (id) => S.growth.items.filter((i) => i.kind !== "task" && i.state === "pending" && (contentRhythmPost(i.id) ? !contentRhythmPost(i.id).idea_approved || contentRhythmPost(i.id).preparation === "ready" : i.body.trim()) && (!id || i.service === id));
 const reasonLabel = (id, code) => S.icp[id]?.review_reasons?.[code] || code || "No reason recorded";
 
 /* ---------- UI helpers ---------- */
@@ -138,6 +138,7 @@ const interestBadge = (l) => (l.review_decision || "active") !== "active"
 const sbar = (stage) => `<span class="sbar">${STAGES.map((s, i) => `<i class="${i <= STAGES.indexOf(stage) ? (stage === "won" ? "won" : "on") : ""}"></i>`).join("")}</span>`;
 
 function itemButtons(i) {
+  if (i.kind === "content" && contentRhythmPost(i.id)) return `<div class="actions"><button class="btn pri" data-item="open-content" data-id="${i.id}">Review in Content</button></div>`;
   const b = [];
   const id = i.id;
   if (i.kind !== "task" && i.body) b.push(`<button class="btn" data-item="toggle" data-id="${id}">${S.open[id] ? "Hide text" : "View text"}</button>`);
@@ -216,7 +217,7 @@ function header(s) {
   const now = paused(s.id)
     ? `<b>Paused.</b> New searches, approvals and task completion are blocked until you resume. A search already running is not cancelled.`
     : next ? `<b>Next:</b> ${esc(next.title)} <span class="muted">· ${esc(fmtWhen(next))}${next.owner ? " · " + esc(next.owner) : ""}</span>`
-      : `<b>No open tasks.</b> View live agent jobs or add today’s task plan from Daily rhythm.`;
+      : `<b>No open tasks.</b> View the daily rhythm below or add today’s task plan.`;
   return `<div class="crumb">Growth Engine <span>/</span> ${S.lead ? `<button type="button" data-act="back">${esc(s.name)}</button> <span>/</span> Lead room` : esc(s.name)}</div>
   <div class="ph">
     <div class="ph-l"><span class="av lg av-${s.id === "training" ? "train" : s.id}">${s.code}</span><div style="min-width:0"><div class="title-row"><h1>${esc(s.name)}</h1>${badge}</div><p>${esc(st.strategy || "No strategy written yet.")}</p></div></div>
@@ -325,6 +326,30 @@ function rhythmResult(s, index, scheduled) {
   return `<td><b>${esc(state)}</b></td><td><span class="sub">${esc(result.message || "Job is running.")}</span>${(result.issues || []).map((v) => `<span class="sub">${esc(v)}</span>`).join("")}${outputs.map((i) => `<button class="linkish" data-act="review-output" data-output="${i.id}">${esc(i.title)}</button>`).join("<br>")}</td>`;
 }
 
+function rhythmTimeline(s) {
+  const parts = new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hourCycle:"h23"}).formatToParts(new Date());
+  const value = (key) => parts.find((p) => p.type === key).value;
+  const day = `${value("year")}-${value("month")}-${value("day")}`;
+  const now = `${value("hour")}:${value("minute")}`;
+  const templates = S.growth.rhythm_templates[s.id];
+  const jobs = S.growth.jobs.filter((j) => j.service === s.id && j.day === day);
+  const done = templates.filter((_, index) => jobs.find((j) => j.job === `rhythm:${index}`)?.state === "done").length;
+  const marker = `<div class="rhythm-now"><time>${now}</time><span class="rhythm-node"></span><span>NOW</span><i></i></div>`;
+  let inserted = false;
+  let entries = templates.map(([time, label, title, purpose], index) => {
+    const job = jobs.find((j) => j.job === `rhythm:${index}`);
+    const state = job?.state || (paused(s.id) ? "paused" : "not_started");
+    const names = {done:"Done", running:"Running", needs_you:"Needs you", needs_input:"Needs input", needs_budget:"Needs budget", failed:"Failed", paused:"Paused", not_started:"Not started"};
+    const status = names[state] || state.replaceAll("_", " ");
+    let prefix = "";
+    if (!inserted && now < time) { prefix = marker; inserted = true; }
+    const details = rhythmResult(s,index,time).replace(/<td(?: class="[^"]*")?>/g, '<div>').replaceAll('</td>', '</div>');
+    return prefix + `<details class="rhythm-activity ${state === "done" ? "is-done" : ""}"><summary><time>${esc(time)}</time><span class="rhythm-node"></span><span class="rhythm-copy"><span class="rhythm-title"><span class="ty ${esc(label)}">${esc(label)}</span><strong>${esc(title)}</strong></span><span class="rhythm-purpose">${esc(purpose)}</span></span><span class="rhythm-status ${["needs_you","needs_input","needs_budget","failed"].includes(state) ? "attention" : ""}"><i></i>${esc(status)}</span></summary><div class="rhythm-detail">${details}</div></details>`;
+  }).join("");
+  if (!inserted) entries += marker;
+  return `<section class="panel rhythm-timeline"><div class="panel-h"><div><h2>${esc(s.name)} daily rhythm</h2><p class="note">${done} of ${templates.length} done today. Click an activity to see what happened and read its drafts. Times IST.</p></div><button class="btn" data-act="edit-goal">Edit rhythm</button></div>${S.growth.automation_missing?.length ? `<p class="rhythm-setup"><b>Automation setup required:</b> ${S.growth.automation_missing.map(esc).join(" · ")}. Configure these on the hosting server.</p>` : ""}<div class="rhythm-track">${entries}</div></section>`;
+}
+
 function rhythm(s) {
   const schedule = S.growth.rhythm_settings.find((r) => r.service === s.id);
   const full = S.growth.campaigns.find((c) => c.service === s.id)?.full_rhythm;
@@ -335,7 +360,8 @@ function rhythm(s) {
   const phases = groups.map(([name, labels]) => {
     const it = tasks.filter((r) => labels.includes(r.label));
     const d = it.filter((r) => r.state === "done").length;
-    return `<div class="phs"><div class="h"><span class="ty ${name}">${name === "Sales" ? "Sales &amp; account" : name}</span><span class="num">${d}/${it.length}</span></div><div class="mbar"><i style="width:${it.length ? (d / it.length) * 100 : 0}%"></i></div></div>`;
+    const inner = `<span class="h"><span class="ty ${name}">${name === "Sales" ? "Sales &amp; account" : name}</span><span class="num">${d}/${it.length}</span></span><span class="mbar"><i style="width:${it.length ? (d / it.length) * 100 : 0}%"></i></span>`;
+    return name === "Content" ? `<button class="phs content-entry" type="button" data-view="content" aria-label="Open Content workspace">${inner}</button>` : `<div class="phs">${inner}</div>`;
   }).join("");
   const row = (i) => {
     const l = i.lead_id ? lead(i.lead_id) : null;
@@ -344,17 +370,10 @@ function rhythm(s) {
       <td><b class="strong">${esc(i.title)}</b>${l ? `<span class="sub">Lead: <button class="linkish" type="button" data-lead="${l.id}">${esc(l.company)}</button></span>` : ""}${i.kind !== "task" ? `<span class="sub">${esc(i.channel)} draft${i.label ? " · " + esc(i.label) : ""}</span>` : ""}${draftText(i)}${itemButtons(i)}</td>
       <td>${who(i.owner)}</td><td>${itemStatus(i)}</td></tr>`;
   };
-  return `${agentPanel(s)}<section class="panel">
-    <div class="panel-h"><div><h2>${esc(s.name)} daily rhythm</h2><span class="note">${full ? "Runs daily during campaign dates, through review drafts. Sending and publishing are separate." : "Reference schedule; enable Complete draft rhythm in Sales Goal for execution."} All times IST (Asia/Kolkata).</span></div>
-      <div class="actions">${full ? '<button class="btn" type="button" data-act="edit-goal">Edit Sales Goal</button>' : `<button class="btn" type="button" data-act="auto-rhythm">${schedule.enabled ? "Disable daily planning" : "Enable daily planning"}</button><button class="btn pri" type="button" data-act="routine">Add rhythm to today’s plan</button>`}</div></div>
-    <div class="tw"><table><thead><tr><th>Time (IST)</th><th>Type</th><th>Activity and purpose</th><th>Draft workflow status</th><th>Outputs / next action</th></tr></thead>
-      <tbody>${S.growth.rhythm_templates[s.id].map(([time, label, title, purpose], index) => `<tr><td class="t">${esc(time)}</td><td><span class="ty ${esc(label)}">${esc(label)}</span></td><td><b class="strong">${esc(title)}</b><span class="sub">${esc(purpose)}</span></td>${rhythmResult(s, index, time)}</tr>`).join("")}</tbody>
-    </table></div><div class="panel-f"><span class="note">${full ? "Each activity shows saved drafts, research coverage, or missing input/budget. Review outputs before use. The worker stays available while the server runs and respects pause." : (schedule.enabled ? "Manual task planning enabled for weekdays." : "Manual task planning is disabled.")} Missed days are not backfilled. <a href="/draft-rhythm-guide" target="_blank" rel="noopener">Workflow setup and limits</a></span></div>
-  </section>
+  return `<section class="panel activity-summary" aria-label="Today's activity summary"><div class="phases">${phases}</div></section>${rhythmTimeline(s)}
   <section class="panel">
     <div class="panel-h"><div><h2>Today’s plan</h2><span class="note">Saved tasks and generated drafts awaiting your review.</span></div>
       <div class="actions"><button class="btn" type="button" data-act="routine">Add rhythm to today’s plan</button><button class="btn pri" type="button" data-act="new-task">New task</button></div></div>
-    <div class="phases">${phases}</div>
     <div class="tw"><table>
       <thead><tr><th>When</th><th>Type</th><th>Activity</th><th>Owner</th><th>Status</th></tr></thead>
       <tbody>${rows.length ? rows.map(row).join("") : `<tr><td colspan="5" class="empty-cell">Nothing planned for today. Use <b>New task</b>, or <b>Add rhythm to today’s plan</b> to create the reference rhythm tasks for ${esc(s.name)}.</td></tr>`}</tbody>
@@ -479,26 +498,55 @@ function contentCard(i) {
     ${i.state === "done" ? `<div class="content-result">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open published post ↗</a>` : '<span class="note">No published post link recorded.</span>'}${m.published_at ? `<p class="note">Recorded ${esc(contentTime(m.published_at))}</p>` : ""}${m.result_notes ? `<p class="draft">${esc(m.result_notes)}</p>` : '<p class="note">Add observed results. Platform analytics are not connected.</p>'}</div>` : ""}
     <div class="actions">${actions}</div></article>`;
 }
+const contentRhythmPost = (id) => S.growth.content_rhythm?.posts?.find((p) => p.item_id === id);
+const contentRhythmConfig = (service) => S.growth.content_rhythm?.config?.find((c) => c.service === service) || {ideas:"09:00", graphics:"10:00", publish:"16:00", results:"17:00", revision:0};
+function contentDecisionCard(i) {
+  const r = contentRhythmPost(i.id), m = contentMeta(i.id);
+  if (!r) return contentCard(i);
+  const btn = (a,t,pri=false) => `<button class="btn${pri ? " pri" : ""}" data-item="${a}" data-id="${i.id}" ${paused(i.service) ? "disabled" : ""}>${t}</button>`;
+  const ready = r.idea_approved && r.preparation === "ready" && i.body.trim();
+  const status = i.state === "done" ? "Published" : i.state === "approved" ? (i.channel === "Facebook" && S.growth.content_rhythm?.delivery_enabled ? "Scheduled for Facebook" : "Approved · awaiting delivery") : i.state === "rejected" ? "Rejected" : !r.idea_approved ? "Approve idea" : ready ? "Approve final graphic" : r.preparation === "failed" ? "Needs attention" : "Preparing caption and graphic";
+  let actions = "";
+  if (i.state === "pending") {
+    if (!r.idea_approved) actions += btn("approve-idea","Approve idea",true);
+    else if (ready) actions += btn("approve-final","Approve caption + graphic",true);
+    actions += btn("edit","Request changes") + btn("reject","Reject");
+  } else if (i.state === "approved") {
+    if (["failed","uncertain","sending"].includes(m.publish_state)) actions += btn("retry-publishing","Retry Facebook publishing",true);
+    actions += btn("edit","Request changes");
+  }
+  else if (i.state === "rejected") actions += btn("reopen","Reopen idea");
+  else actions += btn("content-results","Update results");
+  return `<article class="content-card"><div class="content-card-head"><div><span class="lbl">${esc(fmtWhen(i))} IST</span><h3>${esc(i.title)}</h3>${chanCell(i.channel)}</div><span class="badge ${i.state === "pending" ? "warn" : "cold"}">${status}</span></div><p class="content-brief">${esc(m.brief)}</p>
+    <div class="content-approval-pair"><span class="${r.idea_approved ? "approved" : ""}">1 · Idea approval</span><span class="${["approved","done"].includes(i.state) ? "approved" : ""}">2 · Final caption + graphic approval</span></div>
+    ${ready || ["approved","done"].includes(i.state) ? `<div class="content-preview"><div><span class="lbl">Caption</span><div class="draft">${esc(i.body)}</div></div><figure><img width="320" height="320" loading="lazy" src="/api/growth/graphics/${i.id}.${r.custom_graphic ? "png" : "svg"}?revision=${i.revision}" alt="Graphic for ${esc(i.title)}"><figcaption class="note">${r.custom_graphic ? "Custom AI-generated graphic. Request changes to revise the caption or creative brief and generate a new image." : "Template graphic. Enable custom image generation to prepare original artwork."}</figcaption></figure></div>` : r.idea_approved ? '<p class="note">The assistant prepares the approved idea while the server is running. This page refreshes automatically.</p>' : ""}
+    ${r.error ? `<p class="note warn-note" role="alert">${esc(r.error)}</p>` : ""}
+    ${m.publish_error || ["sending","uncertain"].includes(m.publish_state) ? `<p class="note warn-note" role="alert">${esc(m.publish_error || "A publishing attempt is in progress or was interrupted. Check the Page before retrying.")}</p>` : ""}
+    ${i.state === "approved" ? `<p class="note">Planned for ${esc(contentTime(m.scheduled_at))}. ${S.growth.content_rhythm?.delivery_enabled && i.channel === "Facebook" ? "The approved graphic will publish automatically to Facebook at this time (or on the next worker pass if overdue)." : i.channel !== "Facebook" ? "Publishing for this channel is deferred; the post remains queued." : "Enable the content worker and connect Facebook to publish automatically."}</p>` : ""}
+    ${i.state === "done" && safeUrl(m.posted_url) ? `<a href="${esc(safeUrl(m.posted_url))}" target="_blank" rel="noopener noreferrer">Open published post</a>` : ""}<div class="actions">${actions}</div></article>`;
+}
 function content(s) {
-  const list = items(s.id, "content").sort(byDue);
-  const selected = S.contentStep;
-  const stageOf = (key) => key === "generate" ? "plan" : key;
-  const count = (key) => list.filter((i) => contentStage(i) === stageOf(key)).length;
-  const filtered = selected === "all" ? list : list.filter((i) => contentStage(i) === stageOf(selected));
-  const step = CONTENT_STEPS.find(([key]) => key === selected);
-  // Bulk actions act on exactly the posts listed in that step, and say how many.
-  const toGenerate = list.filter((i) => contentStage(i) === "plan" && SOCIAL.includes(i.channel)).length;
-  const toApprove = count("approve");
-  const bulk = (selected === "plan" || selected === "generate") && toGenerate ? `<button class="btn pri" data-act="generate-all">Generate all ${toGenerate} · ${toGenerate} Gemini ${toGenerate === 1 ? "request" : "requests"}</button>`
-    : selected === "approve" && toApprove ? `<button class="btn pri" data-act="approve-all">Approve all ${toApprove} reviewed</button>` : "";
-  return `<section class="panel content-workspace"><div class="panel-h"><div><span class="lbl">${esc(s.name)} · Content workspace</span><h2>From idea to published post</h2><p class="note">Prepare, review and approve here. Scheduling saves reminders; social publishing is manual.</p></div><div class="actions"><button class="btn" data-act="ai-social">Quick AI draft</button><button class="btn" data-act="plan-week">Plan a week</button><button class="btn pri" data-act="new-content">Plan a post</button></div></div>
-    <nav class="content-steps" aria-label="Content workflow">${CONTENT_STEPS.map(([key, label, help], index) => `<button type="button" class="content-step ${selected === key ? "selected" : ""}" data-content-step="${key}" aria-pressed="${selected === key}"><span class="step-head"><span class="step-number">${index + 1}</span><span class="step-count ${count(key) ? "has" : ""}">${count(key)}${key === "generate" ? " · same as Plan" : ""}</span></span><strong>${label}</strong><span>${help}</span></button>`).join("")}</nav>
-    <p class="note content-count-note">Each post is counted once by its current step. Plan and Generate show the same caption-less posts.</p>
-    <div class="content-toolbar"><div class="actions"><button class="btn ${selected === "all" ? "pri" : ""}" data-content-step="all" aria-pressed="${selected === "all"}">All content · ${list.length}</button><button class="btn ${selected === "rejected" ? "pri" : ""}" data-content-step="rejected" aria-pressed="${selected === "rejected"}">Rejected · ${list.filter((i) => i.state === "rejected").length}</button>${bulk}</div><span class="note">${filtered.length} ${filtered.length === 1 ? "item" : "items"}${step ? " · " + esc(step[2]) : ""}</span></div>
-    ${selected === "plan" ? '<div class="content-guidance"><b>Start with a clear brief.</b><p>Choose a topic, audience, purpose and channel. Save a plan without a caption, then generate it in the next step.</p><button class="btn pri" data-act="new-content">Plan a post</button></div>' : ""}
-    ${selected === "publish" || selected === "schedule" ? `<div class="content-guidance"><b>Publishing</b><p>${S.growth.facebook?.configured ? "Facebook Page posts can be published from their card with Publish to Facebook Page. Instagram and LinkedIn are still manual: copy the caption, download the graphic, post it, then record the link." : "No social account is connected. Copy the approved caption, download the graphic and publish through your company account, then record the post link."} Nothing posts automatically.</p><button class="btn" data-act="facebook-check">Check Facebook connection</button></div>` : ""}
-    <div class="content-list">${filtered.length ? filtered.map(contentCard).join("") : `<div class="content-empty"><h3>${selected === "all" ? "Plan your first post" : "No content in this step yet"}</h3><p>${selected === "all" ? "Start with a topic and brief, or prepare a quick AI draft." : "Move a post through the earlier steps to see it here."}</p><button class="btn" data-act="new-content">Plan a post</button></div>`}</div>
-    <div class="panel-f"><span class="note">${CONTENT_RULES.map(esc).join(" · ")}</span></div></section>`;
+  const dayParts = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const part = (key) => dayParts.find((p) => p.type === key).value;
+  const day = `${part("year")}-${part("month")}-${part("day")}`;
+  const c = contentRhythmConfig(s.id);
+  const all = items(s.id,"content").sort(byDue);
+  const managed = all.filter((i) => contentRhythmPost(i.id));
+  const active = managed.filter((i) => i.due === day || !["done","rejected"].includes(i.state));
+  const legacy = all.filter((i) => !active.includes(i));
+  const pending = active.filter((i) => i.state === "pending");
+  const approved = active.filter((i) => ["approved","done"].includes(i.state));
+  const daily = S.growth.content_rhythm?.days?.find((d) => d.service === s.id && d.day === day);
+  const stages = [["ideas","Content ideas","AI proposes the topic, audience, channels and publication time.",daily?.state === "failed" ? "Needs attention" : pending.some((i)=>!contentRhythmPost(i.id).idea_approved) ? "Needs idea approval" : managed.length ? "Ideas prepared" : "Not started"],
+    ["graphics","Caption and graphic","Approve the idea; the assistant prepares the creative for your final approval.",pending.some((i)=>contentRhythmPost(i.id).preparation === "ready") ? "Needs final approval" : pending.some((i)=>contentRhythmPost(i.id).idea_approved) ? "Preparing / needs attention" : "Waiting for idea approval"],
+    ["publish","Publishing","The system keeps the proposed channel and time with the approved post.",approved.length ? (S.growth.content_rhythm?.delivery_enabled ? "Scheduled delivery" : "Awaiting publishing setup") : "Waiting for final approval"],
+    ["results","Results and status","Track publication links and recorded results. Platform analytics are not connected.",managed.some((i)=>i.state === "done") ? "Results available" : "No published results yet"]];
+  return `<section class="panel rhythm-timeline content-rhythm"><div class="panel-h"><div><h2>${esc(s.name)} content rhythm</h2><p class="note">Today's rhythm · ${esc(fmtDate(day))} · IST. Approve the idea, then approve the final caption and graphic.</p></div><button class="btn" data-act="edit-content-rhythm" ${c.revision ? "" : "disabled"}>Edit rhythm</button></div><div class="rhythm-track">${stages.map(([key,title,description,status])=>`<details class="rhythm-activity"><summary><time>${esc(c[key])}</time><span class="rhythm-node"></span><span class="rhythm-copy"><span class="rhythm-title"><span class="ty Content">Content</span><strong>${title}</strong></span><span class="rhythm-purpose">${description}</span></span><span class="rhythm-status"><i></i>${status}</span></summary><div class="rhythm-detail">${key === "publish" ? "Scheduled Facebook delivery uses the exact PNG captured at final approval. LinkedIn and Instagram publishing are deferred. Server automation and Facebook credentials must be configured." : key === "results" ? "Existing post links and notes appear in content history below." : "Review proposals and their current status below. You can request changes before approval."}</div></details>`).join("")}</div><div class="panel-f"><span class="note">Edit this rhythm whenever needed. Changes guide future proposals; existing post times and approvals stay unchanged.</span></div></section>
+    <section class="panel content-workspace"><div class="panel-h"><div><h2>Content decisions</h2><p class="note">AI decides what to create. You review two approvals per post.</p></div>${!daily || daily.state === "failed" ? `<button class="btn pri" data-act="generate-content-rhythm" ${paused(s.id) ? "disabled" : ""}>${daily ? "Retry today's ideas" : "Prepare today's ideas"}</button>` : ""}</div>
+    ${daily?.error ? `<p class="content-guidance" role="alert">${esc(daily.error)}</p>` : ""}
+    <div class="content-list">${active.length ? active.map(contentDecisionCard).join("") : `<div class="content-empty"><h3>${daily?.state === "generating" ? "Preparing today's ideas…" : daily?.state === "failed" ? "Today's ideas need attention" : "Ready for your first content rhythm"}</h3><p>Use Prepare today's ideas to let AI choose the posts, graphics direction, channels and times from your saved goal and rhythm.</p></div>`}</div>
+    <div class="panel-f"><span class="note">Preparing ideas uses one budgeted AI request. Approving an idea authorizes a caption request and, when configured, a separate paid image request within your monthly allowance. ${S.growth.content_rhythm?.automation_enabled ? "Daily ideas run automatically at the saved rhythm time when the offering has positive daily content targets." : "Automatic daily planning and Facebook delivery need server setup."} LinkedIn and Instagram delivery are deferred.</span></div></section>
+    ${legacy.length ? `<details class="panel content-history"><summary>Existing drafts and published history · ${legacy.length}</summary><div class="content-list">${legacy.map(contentDecisionCard).join("")}</div></details>` : ""}`;
 }
 
 /* ---------- lead room ---------- */
@@ -577,7 +625,7 @@ function room(s, l) {
 
 /* ---------- approvals ---------- */
 function approvalRows() {
-  return S.growth.items.filter((i) => i.kind !== "task" && i.body.trim() && (i.state === "pending" || i.state === "approved")).map((i) => {
+  return S.growth.items.filter((i) => i.kind !== "task" && (i.body.trim() || contentRhythmPost(i.id)) && (i.state === "pending" || i.state === "approved")).map((i) => {
     const l = i.lead_id ? lead(i.lead_id) : null;
     const stage = l ? detail(l.id).stage : "";
     const pri = i.kind !== "content" ? (["proposal", "negotiation"].includes(stage) || l?.status === "interested" ? "High" : "Medium") : "Low";
@@ -644,7 +692,6 @@ function main() {
   h += `<div class="tabs" role="tablist">
     <button class="tab" role="tab" type="button" data-view="today" aria-selected="${S.view === "today"}">Daily rhythm</button>
     <button class="tab" role="tab" type="button" data-view="leads" aria-selected="${S.view === "leads"}">Leads <span class="cnt">${activeLeads(s.id).length}</span></button>
-    <button class="tab" role="tab" type="button" data-view="content" aria-selected="${S.view === "content"}">Content <span class="cnt${n ? " warn" : ""}">${items(s.id, "content").length}</span></button>
   </div>`;
   h += S.view === "today" ? rhythm(s) : S.view === "leads" ? leads(s) : content(s);
   $("main").innerHTML = h;
@@ -693,6 +740,7 @@ function itemEditor(kind, service, existing = null, leadId = null) {
   if (kind !== "task") fields.push({ name: "body", label: kind === "content" ? "Caption (leave blank to generate later)" : "Draft text", type: "textarea", value: v.body, rows: 7, max: 10000 });
   if (kind === "content") {
     const g = contentGraphic(existing);
+    fields.push({name:"graphic_layout",label:"Graphic layout",type:"select",options:[["Checklist","Clean checklist"],["Editorial","Editorial composition"],["Blueprint","Architectural blueprint"]],value:g.layout || "Checklist"});
     fields.push({ name: "graphic_headline", label: "Graphic headline (blank uses the piece title)", value: g.headline || "", max: 120, optional: true, full: true },
       { name: "graphic_points", label: "Graphic key points, one per line (up to 3; blank uses the caption's first sentences)", type: "textarea", rows: 3, max: 600, value: (g.points || []).join("\n"), optional: true });
   }
@@ -707,7 +755,7 @@ function itemEditor(kind, service, existing = null, leadId = null) {
   if (kind === "task") fields.push({ name: "body", label: "Notes", type: "textarea", value: v.body, rows: 3, max: 10000, optional: true });
   openEditor({
     title: existing ? `Edit ${name}` : kind === "content" ? "Plan a post" : `New ${name}`,
-    help: kind === "task" ? "" : existing && existing.state !== "pending" ? "Saving changes returns this draft to “Needs approval”." : "Save a plan or draft for review. Social posts are published manually; approved email can be queued with Outlook.",
+    help: kind === "task" ? "" : existing && existing.state !== "pending" ? "Saving changes returns this draft to “Needs approval”." : "Save a plan or draft for review. Content rhythm posts use two approvals; scheduled Facebook delivery depends on your connection. Approved email can be queued with Outlook.",
     fields,
     submitLabel: existing ? "Save changes" : `Add ${name}`,
     submit: (values) => {
@@ -722,8 +770,10 @@ function itemEditor(kind, service, existing = null, leadId = null) {
 /* ---------- actions ---------- */
 // The reviewed card as a 1080 × 1080 PNG, rendered from the server's SVG for this exact revision.
 async function cardPng(i) {
-  const response = await fetch(`/api/growth/graphics/${i.id}.svg?revision=${i.revision}`);
+  const custom = Boolean(contentRhythmPost(i.id)?.custom_graphic);
+  const response = await fetch(`/api/growth/graphics/${i.id}.${custom ? "png" : "svg"}?revision=${i.revision}`);
   if (!response.ok) throw new Error("Could not load the graphic. Refresh and sign in again if necessary.");
+  if (custom) return response.blob();
   const source = URL.createObjectURL(await response.blob());
   try {
     const picture = new Image(); picture.src = source; await picture.decode();
@@ -738,7 +788,18 @@ async function cardPng(i) {
 async function itemAction(action, id) {
   const i = item(id);
   if (!i) return;
+  if (action === "open-content") { S.page = "service"; S.sel = i.service; S.lead = null; S.view = "content"; render(); return; }
   const workflow = (name, values = {}) => api(`/api/growth/content/${id}`, { method: "PATCH", body: JSON.stringify({ action: name, revision: i.revision, ...values }) });
+  if (action === "retry-publishing") {
+    const unsure = ["sending","uncertain"].includes(contentMeta(i.id).publish_state);
+    if (!confirm(unsure ? "Check the Facebook Page first. Have you confirmed this post is NOT already published? Confirming allows one new scheduled publishing attempt." : "Retry publishing this approved post to the connected Facebook Page?")) return;
+    await run(()=>workflow(action,{confirmed_unposted:unsure}),"A new publishing attempt is queued; the worker must be enabled.").catch(()=>{});
+    return;
+  }
+  if (["approve-idea","approve-final"].includes(action)) {
+    await run(async () => action === "approve-final" ? api(`/api/growth/content/${i.id}/approve-final?revision=${i.revision}`, {method:"POST",headers:{"Content-Type":"image/png"},body:await cardPng(i)}) : workflow(action), action === "approve-idea" ? "Idea approved. The assistant will prepare the caption and graphic." : "Final content and reviewed graphic saved for scheduled delivery.").catch(() => {});
+    return;
+  }
   if (action === "generate-content") {
     if (!confirm("Generate a caption and graphic card? This uses one Gemini request within the monthly cap and replaces the current caption. Nothing is published.")) return;
     await run(async () => {
@@ -1031,6 +1092,24 @@ async function act(el) {
       }); return;
     }
     case "new-task": itemEditor("task", s.id); return;
+    case "generate-content-rhythm": {
+      const failed = S.growth.content_rhythm?.days?.some((v)=>v.service === s.id && v.state === "failed");
+      await run(()=>api("/api/growth/content/rhythm",{method:"POST",body:JSON.stringify({service:s.id,retry:failed})}),"Today's ideas are ready for approval.").catch(()=>{});
+      return;
+    }
+    case "edit-content-rhythm": {
+      const c = contentRhythmConfig(s.id);
+      openEditor({title:"Edit content rhythm",help:"All times IST. This guides future AI proposals. Existing posts keep their saved times and approvals.",fields:[
+        {name:"ideas",label:"Ideas and first approval",type:"time",value:c.ideas,required:true},
+        {name:"graphics",label:"Caption and graphic approval",type:"time",value:c.graphics,required:true},
+        {name:"publish",label:"Preferred publishing time",type:"time",value:c.publish,required:true},
+        {name:"results",label:"Results review",type:"time",value:c.results,required:true},
+        {name:"graphic_style",label:"AI graphic style",type:"select",options:[["Architectural diagram","Architectural diagram"],["Editorial illustration","Editorial illustration"],["Photorealistic concept","Photorealistic concept"]],value:c.graphic_style || "Architectural diagram"},
+        {name:"image_quality",label:"Image resolution",type:"select",options:[["1K","1K"],["2K","2K — higher image cost"]],value:c.image_quality || "1K"},
+        {name:"graphic_direction",label:"Visual direction and quality requirements",type:"textarea",max:1000,rows:3,value:c.graphic_direction || "",optional:true}
+      ],submitLabel:"Save rhythm",submit:(v)=>api(`/api/growth/content/rhythm-settings/${s.id}`,{method:"PUT",body:JSON.stringify({...v,revision:c.revision})})});
+      return;
+    }
     case "ai-social": {
       openEditor({ title: "Prepare a social draft", help: "Uses one Gemini request within the monthly cap. Instagram and Facebook include an editable graphic-card layout. Nothing is published.",
         fields: [{ name: "kind", label: "Channel", type: "select", options: [["linkedin", "LinkedIn text"], ["instagram", "Instagram caption + graphic card"], ["facebook", "Facebook caption + graphic card"]], value: "linkedin" }],

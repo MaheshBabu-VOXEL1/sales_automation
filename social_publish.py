@@ -89,7 +89,7 @@ def publish_facebook(api, item_id, revision, png, confirm_unposted=False):
     check_png(png)
     # 1. Claim the post in its own transaction so a second click or tab cannot publish it again.
     with closing(api.connect()) as db, db:
-        row = api.run(db, "SELECT * FROM growth_items WHERE id=? AND kind='content'", (item_id,)).fetchone()
+        row = api.run(db, "SELECT * FROM growth_items WHERE id=? AND kind='content'" + (" FOR UPDATE" if hasattr(db,"info") else ""), (item_id,)).fetchone()
         if not row:
             raise ValueError("Content item not found.")
         item = dict(row)
@@ -106,7 +106,9 @@ def publish_facebook(api, item_id, revision, png, confirm_unposted=False):
             raise ValueError("This post is already being published. If that was more than a few minutes ago, check the Facebook Page, then confirm it is not there.")
         if meta["publish_state"] == "uncertain" and not confirm_unposted:
             raise ValueError("The last attempt may have been posted. Check the Facebook Page first, then confirm it is not there.")
-        api.run(db, "UPDATE content_workflow SET publish_state='sending', publish_error='' WHERE item_id=?", (item_id,))
+        claimed = api.run(db, "UPDATE content_workflow SET publish_state='sending', publish_error='' WHERE item_id=? AND publish_state=? AND EXISTS (SELECT 1 FROM growth_items WHERE id=? AND revision=? AND state='approved')", (item_id, meta["publish_state"],item_id,revision))
+        if claimed.rowcount != 1:
+            raise growth.Conflict("Another worker already claimed this post. Reload before retrying.")
         growth.event(db, api.run, item["service"], item_id, None, "facebook_publish_started", {"title": item["title"]})
     # 2. One request to the Graph API; the token goes in the form body, never in the URL.
     body, boundary = multipart({"caption": item["body"], "published": "true", "access_token": c["token"]}, png)

@@ -114,7 +114,16 @@ def generate(kind, service, facts, guidance):
         "No discounts, free trials or pilots, testimonials, case studies, or unsupported performance claims. "
         "Simple professional language. Return JSON with title and body as plain text strings. "
     )
-    if kind == "room":
+    if kind == "content_rhythm":
+        instruction += (
+            'Propose 1 to 6 educational social posts for today. Return title="Daily content rhythm". '
+            'body must be a JSON-encoded array of objects with title, brief, channel, time. '
+            'channel must be LinkedIn, Facebook or Instagram; time must be HH:MM in Asia/Kolkata. '
+            'Choose sensible future publication times today where possible, and respect supplied content_targets. '
+            'Each title must be under 100 characters. Each brief explains the post idea, audience and graphic direction for approval. '
+            'Avoid recent topics. No full captions yet. Do not invent client projects or results. '
+        )
+    elif kind == "room":
         instruction += (
             "Prepare an INTERNAL company-specific lead-room draft, not a message or public page. "
             "Separate: Known company facts; Unverified fit assessment; Proposed service scope; "
@@ -259,6 +268,7 @@ def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, rev
     day = day or datetime.now(timezone.utc).astimezone(growth.IST).date().isoformat()
     with LOCK:
         planned = None
+        planned_layout = "Checklist"
         with closing(api.connect()) as db:
             if growth.is_paused(db, api.run, service):
                 raise ValueError("This workspace is paused. Resume before drafting.")
@@ -271,7 +281,14 @@ def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, rev
                 if type(revision) is not int or row["revision"] != revision:
                     raise growth.Conflict("The plan changed. Reload before generating.")
                 planned = dict(row)
-                meta = api.run(db, "SELECT brief FROM content_workflow WHERE item_id=?", (item_id,)).fetchone()
+                meta = api.run(db, "SELECT brief,graphic FROM content_workflow WHERE item_id=?", (item_id,)).fetchone()
+                if meta and meta["graphic"]:
+                    planned_layout = json.loads(meta["graphic"]).get("layout", planned_layout)
+                rhythm = api.run(db, "SELECT idea_approved FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
+                if rhythm and not rhythm["idea_approved"]:
+                    raise ValueError("Approve the post idea before generating its caption and graphic.")
+                if rhythm and not (meta and meta["graphic"]):
+                    planned_layout = ("Checklist", "Editorial", "Blueprint")[date.fromisoformat(day).toordinal() % 3]
                 facts_brief = {"planned_topic": planned["title"], "team_brief": meta["brief"] if meta else ""}
             if kind == "room":
                 lead = api.run(db, "SELECT * FROM leads WHERE id=? AND service=?", (lead_id, service)).fetchone()
@@ -318,8 +335,11 @@ def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, rev
                 "channel": "Internal" if kind == "room" else {"linkedin": "LinkedIn", "instagram": "Instagram", "facebook": "Facebook"}[kind], "label": planned["label"] if planned else "Outline" if kind == "room" else "Education",
                 "due": planned["due"] if planned else day, "due_time": planned["due_time"] if planned else "07:30" if kind == "room" else "16:00",
                 # A planned topic stays the card headline, as it stays the title; Gemini supplies the points.
-                **({} if kind == "room" else {"graphic_headline": (planned["title"] if planned and output.get("graphic") else (output.get("graphic") or {}).get("headline", "")),
+                **({} if kind == "room" else {"graphic_layout": planned_layout, "graphic_headline": (planned["title"] if planned and output.get("graphic") else (output.get("graphic") or {}).get("headline", "")),
                                               "graphic_points": "\n".join((output.get("graphic") or {}).get("points", []))})})
+            if planned and rhythm:
+                import content_images
+                api.run(db, "UPDATE content_rhythm_posts SET idea_approved=1, preparation=?, error='' WHERE item_id=?", ("generating" if content_images.configured() else "ready", item["id"]))
             growth.event(db, api.run, service, item["id"], lead_id if kind == "room" else None, "ai_output_drafted",
                 {"kind": kind, "title": output["title"], "model": output["model"], "knowledge_pack": output.get("knowledge_pack", ""), "context_digest": context_digest if kind == "room" else None,
                  **({"fingerprint": FINGERPRINT_VERSION, "signal_urls": signal_urls, "day": day} if kind == "room" else {"post_format": post_format[0]})})
@@ -394,7 +414,10 @@ def graphic_svg(title, body, graphic=None, service="bim"):
     graphic is the saved plan ({"headline", "points"}) that matches the caption; without one, the
     title and the caption's first sentences are used so manual captions still get a card."""
     graphic = graphic or {}
-    c, font = BRAND["colors"], escape(BRAND["font"]) + ", Arial, sans-serif"
+    c, font = dict(BRAND["colors"]), escape(BRAND["font"]) + ", Arial, sans-serif"
+    layout = graphic.get("layout", "Checklist")
+    if layout == "Blueprint":
+        c.update(paper="#0B2545", primary="#FFFFFF", secondary="#B8D5F1", ink="#FFFFFF", light="#193C62", accent="#71C4EF")
     headline = (graphic.get("headline") or title).strip()
     points = [p.strip() for p in (graphic.get("points") or graphic_points(body)) if p.strip()][:3]
     def text(x, y, size, weight, color, value, extra=""):
@@ -402,6 +425,10 @@ def graphic_svg(title, body, graphic=None, service="bim"):
     parts = [text(TEXT_LEFT, 132, 40, "700", c["primary"], BRAND["wordmark"], ' letter-spacing="3"'),
              text(TEXT_LEFT, 176, 22, "700", c["secondary"], BRAND["offering_labels"].get(service, ""), ' letter-spacing="2"'),
              f'<rect x="{TEXT_LEFT}" y="214" width="120" height="8" rx="4" fill="{c["accent"]}"/>']
+    if layout == "Blueprint":
+        parts.insert(0, '<defs><pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M 48 0 L 0 0 0 48" fill="none" stroke="#71C4EF" stroke-opacity=".12"/></pattern></defs><rect width="1080" height="1080" fill="url(#grid)"/>')
+    elif layout == "Editorial":
+        parts.insert(0, f'<circle cx="990" cy="80" r="260" fill="{c["accent"]}" opacity=".12"/><path d="M0 280H1080" stroke="{c["accent"]}" opacity=".35"/>')
     headline = headline[:150] + ("…" if len(headline) > 150 else "")
     cut = lambda rows, source: rows[-1].endswith("…") and not source.endswith("…")
     for head_size, head_lh, head_max, pt_size, pt_lh in TIERS:
