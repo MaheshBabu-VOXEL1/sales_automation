@@ -1,4 +1,4 @@
-"""Publish one approved, reviewed post to the company Facebook Page, only when a person asks.
+"""Publish one approved, reviewed post (one graphic, or a carousel of slides) to the company Facebook Page.
 
 Configuration (server environment, never sent to the browser):
   FACEBOOK_PAGE_ID, FACEBOOK_PAGE_ACCESS_TOKEN (needs pages_manage_posts), optional FACEBOOK_GRAPH_VERSION.
@@ -7,11 +7,13 @@ Safety: one post per click; no automatic retry. A post is claimed ('sending') be
 second click cannot post twice. If the outcome is unknown (timeout), the post is marked 'uncertain' and
 can only be retried after the person confirms they checked the Page.
 """
+import base64
 import json
 import os
 import re
 import struct
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from contextlib import closing
@@ -109,21 +111,40 @@ def publish_facebook(api, item_id, revision, png, confirm_unposted=False):
         claimed = api.run(db, "UPDATE content_workflow SET publish_state='sending', publish_error='' WHERE item_id=? AND publish_state=? AND EXISTS (SELECT 1 FROM growth_items WHERE id=? AND revision=? AND state='approved')", (item_id, meta["publish_state"],item_id,revision))
         if claimed.rowcount != 1:
             raise growth.Conflict("Another worker already claimed this post. Reload before retrying.")
-        growth.event(db, api.run, item["service"], item_id, None, "facebook_publish_started", {"title": item["title"]})
-    # 2. One request to the Graph API; the token goes in the form body, never in the URL.
-    body, boundary = multipart({"caption": item["body"], "published": "true", "access_token": c["token"]}, png)
-    request = urllib.request.Request(f"{GRAPH}{c['version']}/{c['page']}/photos", data=body, method="POST",
-                                     headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            result = json.load(response)
-        post_id = str(result.get("post_id") or result.get("id") or "")
-        if not re.fullmatch(r"[0-9_]+", post_id):
-            raise ValueError("Facebook did not return a post ID")
-    except urllib.error.HTTPError as exc:
-        return finish_failure(api, item, "failed", safe_error(exc))  # Facebook answered: the post was not created.
-    except (urllib.error.URLError, TimeoutError, ValueError, OSError):
-        return finish_failure(api, item, "uncertain", "No clear answer from Facebook. Check the Page before trying again.")
+        # An approved carousel publishes the exact slides saved at final approval, whatever image the caller sent.
+        slides = api.run(db, "SELECT format, approved_png, approved_slides, approved_revision FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
+        images = [png]
+        if slides and slides["format"] == "carousel" and slides["approved_slides"] and slides["approved_revision"] == item["revision"]:
+            images = [base64.b64decode(slides["approved_png"])] + [base64.b64decode(s) for s in json.loads(slides["approved_slides"])]
+        growth.event(db, api.run, item["service"], item_id, None, "facebook_publish_started", {"title": item["title"], "images": len(images)})
+    # 2. Requests to the Graph API; the token goes in the form body, never in the URL.
+    if len(images) == 1:
+        body, boundary = multipart({"caption": item["body"], "published": "true", "access_token": c["token"]}, images[0])
+        try:
+            post_id = graph_post(c, "photos", body, f"multipart/form-data; boundary={boundary}", ("post_id", "id"))
+        except urllib.error.HTTPError as exc:
+            return finish_failure(api, item, "failed", safe_error(exc))  # Facebook answered: the post was not created.
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+            return finish_failure(api, item, "uncertain", "No clear answer from Facebook. Check the Page before trying again.")
+    else:
+        # Carousel: upload each slide unpublished (never shown on the Page), then create one post attaching them all.
+        media = []
+        for image in images:
+            body, boundary = multipart({"published": "false", "access_token": c["token"]}, image)
+            try:
+                media.append(graph_post(c, "photos", body, f"multipart/form-data; boundary={boundary}", ("id",)))
+            except urllib.error.HTTPError as exc:
+                return finish_failure(api, item, "failed", safe_error(exc) + " (while uploading slides; nothing was posted)")
+            except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+                return finish_failure(api, item, "failed", "Facebook could not be reached while uploading slides; nothing was posted.")
+        fields = {"message": item["body"], "access_token": c["token"],
+                  **{f"attached_media[{n}]": json.dumps({"media_fbid": fbid}) for n, fbid in enumerate(media)}}
+        try:
+            post_id = graph_post(c, "feed", urllib.parse.urlencode(fields).encode(), "application/x-www-form-urlencoded", ("id",))
+        except urllib.error.HTTPError as exc:
+            return finish_failure(api, item, "failed", safe_error(exc))
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+            return finish_failure(api, item, "uncertain", "No clear answer from Facebook. Check the Page before trying again.")
     # 3. Record the real post: link, time and locked caption, exactly like a manually recorded post.
     url = "https://www.facebook.com/" + post_id
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -133,6 +154,17 @@ def publish_facebook(api, item_id, revision, png, confirm_unposted=False):
                 (url, stamp, item_id))
         growth.event(db, api.run, item["service"], item_id, None, "facebook_published", {"title": item["title"], "posted_url": url})
     return {"message": "Published to the Facebook Page.", "posted_url": url}
+
+
+def graph_post(c, edge, body, content_type, id_fields):
+    """One POST to the Page's Graph edge; returns the created object's ID or raises."""
+    request = urllib.request.Request(f"{GRAPH}{c['version']}/{c['page']}/{edge}", data=body, method="POST", headers={"Content-Type": content_type})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        result = json.load(response)
+    found = next((str(result[k]) for k in id_fields if result.get(k)), "")
+    if not re.fullmatch(r"[0-9_]+", found):
+        raise ValueError("Facebook did not return an ID")
+    return found
 
 
 def finish_failure(api, item, state, reason):

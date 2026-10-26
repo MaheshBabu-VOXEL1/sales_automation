@@ -5,6 +5,7 @@ import struct
 import tempfile
 import unittest
 import urllib.error
+import urllib.parse
 from pathlib import Path
 from unittest.mock import patch
 
@@ -139,6 +140,64 @@ class FacebookPublishTest(unittest.TestCase):
         sent = call.call_args.args[0]
         self.assertIsNone(sent.data)  # A read, not a post.
         self.assertNotIn("TOKEN", sent.full_url)
+
+
+class CarouselTest(unittest.TestCase):
+    """A carousel is a cover plus one slide per key point, approved together and published as one post."""
+    setUp, tearDown = FacebookPublishTest.setUp, FacebookPublishTest.tearDown
+    request, state, publish = FacebookPublishTest.request, FacebookPublishTest.state, FacebookPublishTest.publish
+
+    def carousel(self, approved=True):
+        from contextlib import closing
+        import content_rhythm
+        code, item = self.request("POST", "/api/growth/items", {"service": "bim", "kind": "content", "title": "Three checks",
+            "body": "Federate weekly. Assign every clash. Re-run after each freeze.", "channel": "Facebook", "due": "2026-10-27", "due_time": "10:00"})
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO content_rhythm_posts(item_id, idea_approved, preparation, format) VALUES (?, 1, 'ready', 'carousel')", (item["id"],))
+            if approved:  # the real final-approval path, with a distinct image per slide
+                item = content_rhythm.approve_final(db, server.run, item["id"], item["revision"], [PNG, PNG + b"slide2", PNG + b"slide3", PNG + b"slide4"])
+        return item
+
+    def test_carousel_publishes_every_slide_as_one_post(self):
+        post = self.carousel()
+        replies = [Reply(b'{"id": "701"}'), Reply(b'{"id": "702"}'), Reply(b'{"id": "703"}'), Reply(b'{"id": "704"}'), Reply(b'{"id": "1234567890_88"}')]
+        with patch.dict(os.environ, FB), patch.object(social_publish.urllib.request, "urlopen", side_effect=replies) as call:
+            code, body = self.publish(post)
+        self.assertEqual((code, body["posted_url"]), (200, "https://www.facebook.com/1234567890_88"))
+        sent = [c.args[0] for c in call.call_args_list]
+        self.assertEqual([r.full_url.rsplit("/", 1)[1] for r in sent], ["photos"] * 4 + ["feed"])
+        self.assertTrue(all(b'name="published"\r\n\r\nfalse' in r.data for r in sent[:4]))
+        self.assertIn(b"slide4", sent[3].data)
+        feed = urllib.parse.parse_qs(sent[4].data.decode())
+        self.assertEqual([json.loads(feed[f"attached_media[{n}]"][0])["media_fbid"] for n in range(4)], ["701", "702", "703", "704"])
+        self.assertEqual(feed["message"][0], post["body"])
+        self.assertTrue(all("TOKEN" not in r.full_url for r in sent))
+        self.assertEqual(self.state(post["id"])[1]["publish_state"], "sent")
+
+    def test_slide_upload_failure_posts_nothing_and_stays_retryable(self):
+        post = self.carousel()
+        with patch.dict(os.environ, FB), patch.object(social_publish.urllib.request, "urlopen", side_effect=[Reply(b'{"id": "701"}'), TimeoutError()]) as call:
+            code, _ = self.publish(post)
+        self.assertEqual((code, call.call_count), (502, 2))  # no feed post was attempted
+        self.assertEqual(self.state(post["id"])[1]["publish_state"], "failed")
+
+    def test_final_approval_needs_every_slide_and_format_switches_only_before_idea_approval(self):
+        from contextlib import closing
+        import content_rhythm
+        import draft_outputs
+        post = self.carousel(approved=False)
+        self.assertEqual(len(draft_outputs.carousel_points({}, post["body"])), 3)
+        self.assertIn("2 / 4", draft_outputs.slide_svg(post["title"], post["body"], None, "bim", 2))
+        with self.assertRaises(ValueError):
+            draft_outputs.slide_svg(post["title"], post["body"], None, "bim", 5)
+        with closing(server.connect()) as db, db:
+            with self.assertRaises(ValueError):
+                content_rhythm.approve_final(db, server.run, post["id"], post["revision"], [PNG])
+            approved = content_rhythm.approve_final(db, server.run, post["id"], post["revision"], [PNG] * 4)
+            saved = server.run(db, "SELECT approved_slides FROM content_rhythm_posts WHERE item_id=?", (post["id"],)).fetchone()
+            self.assertEqual((approved["state"], len(json.loads(saved["approved_slides"]))), ("approved", 3))
+            with self.assertRaises(ValueError):  # the idea is already approved
+                content_rhythm.set_format(db, server.run, post["id"], {"format": "single", "revision": approved["revision"]})
 
 
 if __name__ == "__main__":

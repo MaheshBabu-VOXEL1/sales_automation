@@ -284,7 +284,7 @@ def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, rev
                 meta = api.run(db, "SELECT brief,graphic FROM content_workflow WHERE item_id=?", (item_id,)).fetchone()
                 if meta and meta["graphic"]:
                     planned_layout = json.loads(meta["graphic"]).get("layout", planned_layout)
-                rhythm = api.run(db, "SELECT idea_approved FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
+                rhythm = api.run(db, "SELECT idea_approved, format FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
                 if rhythm and not rhythm["idea_approved"]:
                     raise ValueError("Approve the post idea before generating its caption and graphic.")
                 if rhythm and not (meta and meta["graphic"]):
@@ -321,6 +321,8 @@ def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, rev
         if kind != "room":
             post_format = pick_format((planned or {}).get("due") or day, slot)
             guidance += f"\nPost format ({post_format[0]}): {post_format[1]}"
+            if planned and rhythm and rhythm["format"] == "carousel":
+                guidance += "\nCarousel: the graphic plan must have exactly three short points; each becomes its own slide after the cover."
         api.reserve_ai_draft(operation=kind + "_draft")
         output = generate(kind, service, facts, guidance)
         with closing(api.connect()) as db, db:
@@ -455,6 +457,46 @@ def graphic_svg(title, body, graphic=None, service="bim"):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080"><title>{escape(headline)}</title>'
             f'<rect width="1080" height="1080" fill="{c["paper"]}"/>'
             + "".join(parts) + "</svg>")
+
+
+def carousel_points(graphic, body):
+    """The points a carousel spends one slide each on: the saved plan's points, else the caption's first sentences."""
+    points = [p.strip() for p in ((graphic or {}).get("points") or []) if p.strip()][:3]
+    if len(points) < 2:
+        points = graphic_points(body)[:3] or points
+    return points
+
+
+def slide_svg(title, body, graphic=None, service="bim", n=2):
+    """Carousel slide n (2 onwards): one key point, large, in the cover's brand style, numbered n / total."""
+    graphic = graphic or {}
+    points = carousel_points(graphic, body)
+    if not 2 <= n <= len(points) + 1:
+        raise ValueError("No such slide.")
+    c, font = dict(BRAND["colors"]), escape(BRAND["font"]) + ", Arial, sans-serif"
+    if graphic.get("layout") == "Blueprint":
+        c.update(paper="#0B2545", primary="#FFFFFF", secondary="#B8D5F1", ink="#FFFFFF", light="#193C62", accent="#71C4EF")
+    def text(x, y, size, weight, color, value, extra=""):
+        return f'<text x="{x}" y="{y}" font-family="{font}" font-size="{size}" font-weight="{weight}" fill="{color}"{extra}>{escape(value)}</text>'
+    headline = (graphic.get("headline") or title).strip()
+    point = points[n - 2]
+    parts = [text(TEXT_LEFT, 132, 40, "700", c["primary"], BRAND["wordmark"], ' letter-spacing="3"'),
+             text(TEXT_LEFT, 176, 22, "700", c["secondary"], fit_lines(headline, 22, 1)[0].upper(), ' letter-spacing="2"'),
+             f'<rect x="{TEXT_LEFT}" y="214" width="120" height="8" rx="4" fill="{c["accent"]}"/>']
+    for size, lh, rows in ((64, 80, 6), (52, 66, 7)):
+        lines = fit_lines(point, size, rows, bold=True)
+        if not (lines[-1].endswith("…") and not point.endswith("…")):
+            break
+    # Number and point form one block, centred between the header and the footer band.
+    block = 150 + 40 + (len(lines) - 1) * lh + size
+    top = 262 + max(0, (BAND_TOP - 48 - 262 - block) // 2)
+    parts.append(text(TEXT_LEFT, top + 130, 160, "700", c["accent"], str(n - 1).zfill(2)))
+    parts += [text(TEXT_LEFT, top + 190 + int(size * 0.8) + n_ * lh, size, "700", c["primary"], line) for n_, line in enumerate(lines)]
+    parts.append(f'<rect y="{BAND_TOP}" width="1080" height="{1080 - BAND_TOP}" fill="{c["primary"]}"/>')
+    parts.append(text(TEXT_LEFT, BAND_TOP + 84, 30, "600", c["paper"], BRAND["website"] + " · India"))
+    parts.append(text(TEXT_RIGHT, BAND_TOP + 84, 30, "600", c["paper"], f"{n} / {len(points) + 1}", ' text-anchor="end"'))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080"><title>{escape(point)}</title>'
+            f'<rect width="1080" height="1080" fill="{c["paper"]}"/>' + "".join(parts) + "</svg>")
 
 
 def apply_room(db, run, payload):

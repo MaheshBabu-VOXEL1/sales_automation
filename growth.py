@@ -262,7 +262,7 @@ def save_item(db, run, item_id, payload):
             raise Conflict("This item changed since you opened it. Reload and try again.")
         if kind == "content" and action in ("reopen", "reject"):
             run(db, "UPDATE content_workflow SET reviewed=0, scheduled_at='',publish_state='',publish_error='' WHERE item_id=?", (current["id"],))
-            run(db, "UPDATE content_rhythm_posts SET idea_approved=0, preparation='', error='',image_data='',approved_png='',approved_revision=0 WHERE item_id=?", (current["id"],))
+            run(db, "UPDATE content_rhythm_posts SET idea_approved=0, preparation='', error='',image_data='',approved_png='',approved_slides='',approved_revision=0 WHERE item_id=?", (current["id"],))
         if kind == "content" and action == "approve":
             rhythm = run(db, "SELECT item_id FROM content_rhythm_posts WHERE item_id=?", (current["id"],)).fetchone()
             if rhythm:
@@ -296,7 +296,7 @@ def save_item(db, run, item_id, payload):
         if changed.rowcount != 1:
             raise Conflict("This item changed since you opened it. Reload and try again.")
     if kind == "content":
-        run(db, "UPDATE content_rhythm_posts SET idea_approved=0, preparation='', error='',image_data='',approved_png='',approved_revision=0 WHERE item_id=?", (item_id,))
+        run(db, "UPDATE content_rhythm_posts SET idea_approved=0, preparation='', error='',image_data='',approved_png='',approved_slides='',approved_revision=0 WHERE item_id=?", (item_id,))
         run(db, "INSERT INTO content_workflow (item_id) VALUES (?) ON CONFLICT(item_id) DO NOTHING", (item_id,))
         run(db, "UPDATE content_workflow SET reviewed=0, scheduled_at='',publish_state='',publish_error='' WHERE item_id=?", (item_id,))
         if brief is not None:
@@ -406,6 +406,9 @@ def content_action(db, run, item_id, payload):
     if action == "approve-idea":
         import content_rhythm
         return content_rhythm.approve(db, run, item_id, payload)
+    if action == "set-format":
+        import content_rhythm
+        return content_rhythm.set_format(db, run, item_id, payload)
     if action == "approve-final":
         rhythm = run(db, "SELECT idea_approved, preparation FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
         if not rhythm or not rhythm["idea_approved"] or rhythm["preparation"] != "ready":

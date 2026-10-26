@@ -736,7 +736,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
             graphic = json.loads(meta["graphic"]) if meta and meta["graphic"] else None
-            if custom and custom["image_data"]:
+            slide = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("slide", [""])[0]
+            if slide.isdigit() and int(slide) >= 2:  # carousel slides after the cover
+                try:
+                    body = draft_outputs.slide_svg(item["title"], item["body"], graphic, item["service"], int(slide)).encode()
+                except ValueError:
+                    return self.respond(404, {"error": "No such slide."})
+            elif custom and custom["image_data"]:
                 body = ('<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080"><image width="1080" height="1080" href="data:image/png;base64,' + custom["image_data"] + '"/></svg>').encode()
             else:
                 body = draft_outputs.graphic_svg(item["title"], item["body"], graphic, item["service"]).encode()
@@ -1017,12 +1023,23 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 5 and parts[2] == "content" and parts[3].isdigit() and parts[4] == "approve-final" and method == "POST":
                 import content_rhythm
                 size = int(self.headers.get("Content-Length", "0") or 0)
-                if self.headers.get("Content-Type") != "image/png" or not 0 < size <= social_publish.MAX_PNG:
+                kind = self.headers.get("Content-Type")
+                # A carousel sends every slide in one body: each PNG preceded by its 4-byte big-endian length.
+                limit = social_publish.MAX_PNG * (4 if kind == "application/x-png-list" else 1)
+                if kind not in ("image/png", "application/x-png-list") or not 0 < size <= limit:
                     raise ValueError("Send the reviewed graphic as a PNG up to 5 MB.")
+                data = self.rfile.read(size)
+                pngs = [data] if kind == "image/png" else []
+                while kind != "image/png" and data:
+                    length = int.from_bytes(data[:4], "big")
+                    if length <= 0 or len(data) < 4 + length or len(pngs) == 4:
+                        raise ValueError("The slides could not be read. Reload and approve again.")
+                    pngs.append(data[4:4 + length])
+                    data = data[4 + length:]
                 query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 revision = query.get("revision", [""])[0]
                 with closing(connect()) as db, db:
-                    result = content_rhythm.approve_final(db, run, int(parts[3]), int(revision) if revision.isdigit() else None, self.rfile.read(size))
+                    result = content_rhythm.approve_final(db, run, int(parts[3]), int(revision) if revision.isdigit() else None, pngs)
                 self.respond(200, result)
                 return True
             if len(parts) == 6 and parts[2] == "content" and parts[3].isdigit() and parts[4:] == ["facebook", "publish"] and method == "POST":

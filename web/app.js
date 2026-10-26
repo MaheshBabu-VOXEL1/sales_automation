@@ -721,6 +721,15 @@ function postStatus(i) {
   if (r.preparation === "ready" && i.body.trim()) return { cls: "you", label: "Approve post", step: 2, you: true };
   return { cls: "run", label: "Preparing post…", step: 2 };
 }
+const isCarousel = (i) => contentRhythmPost(i.id)?.format === "carousel";
+function slideCount(i) {
+  if (!isCarousel(i)) return 1;
+  let points = (contentGraphic(i).points || []).map((v) => v.trim()).filter(Boolean).slice(0, 3);
+  if (points.length < 2) points = (i.body.split("\n\n")[0] || "").split(/(?<=[.!?])\s+/).map((v) => v.trim()).filter(Boolean).slice(0, 3);
+  return 1 + points.length;
+}
+const slideSrc = (i, n) => n === 1 ? `/api/growth/graphics/${i.id}.${contentRhythmPost(i.id)?.custom_graphic ? "png" : "svg"}?revision=${i.revision}` : `/api/growth/graphics/${i.id}.svg?revision=${i.revision}&slide=${n}`;
+const formatLabel = (i) => isCarousel(i) ? `Carousel${i.body.trim() ? ` · ${slideCount(i)} slides` : " · 4 slides"}` : "Single image";
 const waitingPosts = (service) => items(service, "content").filter((i) => contentRhythmPost(i.id) && weekDays().includes(i.due) && postStatus(i).you).sort(byDue);
 const firstLine = (text) => (text || "").split(/\n|(?<=[.!?])\s/).find((v) => v.trim()) || "";
 function postReview(i) {
@@ -728,10 +737,14 @@ function postReview(i) {
   const btn = (a, t, pri = false) => `<button class="btn${pri ? " pri" : ""}" type="button" data-item="${a}" data-id="${i.id}" ${paused(i.service) ? "disabled" : ""}>${t}</button>`;
   const changes = `<button class="linkish" type="button" data-item="edit" data-id="${i.id}">Request changes</button>`;
   const where = `${dayLabel(i.due)} on ${esc(i.channel)}`;
-  const art = `<img class="wk-art" width="300" height="300" src="/api/growth/graphics/${i.id}.${r.custom_graphic ? "png" : "svg"}?revision=${i.revision}" alt="Graphic for ${esc(i.title)}">`;
-  if (st.step === 1) return `<div class="wk-review"><div><span class="lbl">Idea for ${where}</span><p class="wk-idea">${esc(m.brief || i.title)}</p><p class="note">If you approve, the caption and graphic are prepared for your final check. The system picks the posting time.</p></div><div class="actions">${btn("approve-idea", "Approve idea", true)}${btn("reject", "Reject")}${changes}</div></div>`;
-  if (st.label === "Approve post") return `<div class="wk-review wk-final">${art}<div><span class="lbl">Final post for ${where}</span><div class="draft">${esc(i.body)}</div><div class="actions">${btn("approve-final", "Approve post", true)}${btn("reject", "Reject")}${changes}</div></div></div>`;
-  if (st.step === 3 && i.body.trim()) return `<div class="wk-review wk-final">${art}<div><span class="lbl">${esc(st.label)} · ${where}</span><div class="draft">${esc(i.body)}</div>${m.publish_error ? `<p class="note warn-note">${esc(m.publish_error)}</p>` : ""}${i.state === "done" && safeUrl(m.posted_url) ? `<a href="${esc(safeUrl(m.posted_url))}" target="_blank" rel="noopener noreferrer">Open published post</a>` : ""}<div class="actions">${i.state === "approved" ? changes : ""}</div></div></div>`;
+  const art = isCarousel(i) && i.body.trim()
+    ? `<div class="wk-slides" aria-label="${slideCount(i)} carousel slides">${Array.from({ length: slideCount(i) }, (_, n) => `<img width="220" height="220" loading="lazy" src="${slideSrc(i, n + 1)}" alt="Slide ${n + 1} of ${slideCount(i)}">`).join("")}</div>`
+    : `<img class="wk-art" width="300" height="300" src="${slideSrc(i, 1)}" alt="Graphic for ${esc(i.title)}">`;
+  const formatSwitch = `<div class="wk-format" role="group" aria-label="Post format">${[["single", "Single image"], ["carousel", "Carousel"]].map(([f, t]) => `<button type="button" class="${(r.format || "single") === f ? "on" : ""}" aria-pressed="${(r.format || "single") === f}" data-item="set-format" data-format="${f}" data-id="${i.id}" ${paused(i.service) ? "disabled" : ""}>${t}</button>`).join("")}</div>`;
+  if (st.step === 1) return `<div class="wk-review"><div><span class="lbl">Idea for ${where}</span><p class="wk-idea">${esc(m.brief || i.title)}</p>${formatSwitch}<p class="note">If you approve, the caption and ${isCarousel(i) ? "slides are" : "graphic are"} prepared for your final check. The system picks the posting time.</p></div><div class="actions">${btn("approve-idea", "Approve idea", true)}${btn("reject", "Reject")}${changes}</div></div>`;
+  const final = isCarousel(i) ? "wk-review wk-final wk-carousel" : "wk-review wk-final";
+  if (st.label === "Approve post") return `<div class="${final}">${art}<div><span class="lbl">Final post for ${where}</span><div class="draft">${esc(i.body)}</div><div class="actions">${btn("approve-final", "Approve post", true)}${btn("reject", "Reject")}${changes}</div></div></div>`;
+  if (st.step === 3 && i.body.trim()) return `<div class="${final}">${art}<div><span class="lbl">${esc(st.label)} · ${where}</span><div class="draft">${esc(i.body)}</div>${m.publish_error ? `<p class="note warn-note">${esc(m.publish_error)}</p>` : ""}${i.state === "done" && safeUrl(m.posted_url) ? `<a href="${esc(safeUrl(m.posted_url))}" target="_blank" rel="noopener noreferrer">Open published post</a>` : ""}<div class="actions">${i.state === "approved" ? changes : ""}</div></div></div>`;
   return `<div class="wk-review"><div><span class="lbl">${esc(st.label)}</span><p class="wk-idea">${esc(m.brief || i.title)}</p>${r.error ? `<p class="note warn-note" role="alert">${esc(r.error)}</p>` : '<p class="note">The caption and graphic are being prepared. This list refreshes by itself.</p>'}</div><div class="actions">${r.error ? changes : ""}</div></div>`;
 }
 function content(s) {
@@ -750,7 +763,7 @@ function content(s) {
       const r = contentRhythmPost(i.id), st = postStatus(i), open = S.openPost === i.id;
       const showArt = i.body.trim() && (r.preparation === "ready" || ["approved", "done"].includes(i.state));
       return `<tr class="click${open ? " open" : ""}${st.you ? " wk-you" : ""}" data-act="post" data-post="${i.id}" tabindex="0" aria-expanded="${open}">${date}
-        <td><b class="strong">${esc(i.title)}</b><span class="sub">${esc(i.channel)}</span></td>
+        <td><b class="strong">${esc(i.title)}</b><span class="sub">${esc(i.channel)} · ${esc(formatLabel(i))}</span></td>
         <td class="wk-content">${showArt ? `<img class="wk-thumb" width="44" height="44" loading="lazy" src="/api/growth/graphics/${i.id}.${r.custom_graphic ? "png" : "svg"}?revision=${i.revision}" alt="">` : ""}<span>${esc(firstLine(showArt ? i.body : contentMeta(i.id).brief) || "Idea only")}</span></td>
         <td>${stHtml(st.cls, st.label)}</td></tr>${open ? `<tr class="wk-detail"><td colspan="4">${postReview(i)}</td></tr>` : ""}`;
     }).join("");
@@ -1004,11 +1017,43 @@ async function cardPng(i) {
   } finally { URL.revokeObjectURL(source); }
 }
 
-async function itemAction(action, id) {
+// Carousel slide n as a 1080 × 1080 PNG, rendered from the server's SVG for this revision.
+async function slidePng(i, n) {
+  if (n === 1) return cardPng(i);
+  const response = await fetch(slideSrc(i, n));
+  if (!response.ok) throw new Error("Could not load a carousel slide. Refresh and try again.");
+  const source = URL.createObjectURL(await response.blob());
+  try {
+    const picture = new Image(); picture.src = source; await picture.decode();
+    const canvas = document.createElement("canvas"); canvas.width = 1080; canvas.height = 1080;
+    canvas.getContext("2d").drawImage(picture, 0, 0, 1080, 1080);
+    const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!png) throw new Error("Slide export failed.");
+    return png;
+  } finally { URL.revokeObjectURL(source); }
+}
+// Every slide in order, each preceded by its 4-byte length (what the server's approve-final expects for a carousel).
+async function slideList(i) {
+  const parts = [];
+  for (let n = 1; n <= slideCount(i); n++) {
+    const bytes = new Uint8Array(await (await slidePng(i, n)).arrayBuffer());
+    const head = new Uint8Array(4); new DataView(head.buffer).setUint32(0, bytes.length);
+    parts.push(head, bytes);
+  }
+  return new Blob(parts);
+}
+
+async function itemAction(action, id, data = {}) {
   const i = item(id);
   if (!i) return;
   if (action === "open-content") { S.page = "service"; S.sel = i.service; S.lead = null; S.view = "content"; render(); return; }
   const workflow = (name, values = {}) => api(`/api/growth/content/${id}`, { method: "PATCH", body: JSON.stringify({ action: name, revision: i.revision, ...values }) });
+  if (action === "set-format") {
+    const format = data.format;
+    if (!format || format === (contentRhythmPost(i.id)?.format || "single")) return;
+    await run(() => workflow("set-format", { format }), format === "carousel" ? "This post will be a carousel." : "This post will be a single image.").catch(() => {});
+    return;
+  }
   if (action === "retry-publishing") {
     const unsure = ["sending","uncertain"].includes(contentMeta(i.id).publish_state);
     if (!confirm(unsure ? "Check the Facebook Page first. Have you confirmed this post is NOT already published? Confirming allows one new scheduled publishing attempt." : "Retry publishing this approved post to the connected Facebook Page?")) return;
@@ -1016,7 +1061,7 @@ async function itemAction(action, id) {
     return;
   }
   if (["approve-idea","approve-final"].includes(action)) {
-    await run(async () => action === "approve-final" ? api(`/api/growth/content/${i.id}/approve-final?revision=${i.revision}`, {method:"POST",headers:{"Content-Type":"image/png"},body:await cardPng(i)}) : workflow(action), action === "approve-idea" ? "Idea approved. The caption and graphic are being prepared." : "Post approved and scheduled.")
+    await run(async () => action === "approve-final" ? api(`/api/growth/content/${i.id}/approve-final?revision=${i.revision}`, isCarousel(i) ? {method:"POST",headers:{"Content-Type":"application/x-png-list"},body:await slideList(i)} : {method:"POST",headers:{"Content-Type":"image/png"},body:await cardPng(i)}) : workflow(action), action === "approve-idea" ? "Idea approved. The caption and graphic are being prepared." : "Post approved and scheduled.")
       .then(() => { S.openPost = waitingPosts(i.service)[0]?.id ?? null; render(); }).catch(() => {});
     return;
   }
@@ -1227,7 +1272,7 @@ async function act(el) {
   if (d.lead) { openLead(S.sel, Number(d.lead)); return; }
   if (d.lf) { S.lf = d.lf; render(); return; }
   if (d.af) { const [k, v] = d.af.split(":"); S.af[k] = v; render(); return; }
-  if (d.item) { await itemAction(d.item, Number(d.id)); return; }
+  if (d.item) { await itemAction(d.item, Number(d.id), d); return; }
   if (d.stage) {
     const det = detail(S.lead);
     await run(() => api(`/api/growth/leads/${S.lead}`, { method: "PUT", body: JSON.stringify({ service: S.sel, stage: d.stage, owner: det.owner, room_notes: det.room_notes }) }), `Stage set to ${STAGE_NAMES[d.stage]}.`).catch(() => {});

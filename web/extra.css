@@ -243,3 +243,12 @@ dialog.sheet form { padding: 20px 22px; display: flex; flex-direction: column; g
   .wk-art { width: 100%; height: auto; aspect-ratio: 1; }
   .wk-content { max-width: none; }
 }
+/* Carousel: format switch on the idea, slides side by side on the final post */
+.wk-format { display: inline-flex; padding: 3px; gap: 3px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); margin: 2px 0 8px; }
+.wk-format button { height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: none; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
+.wk-format button.on { background: var(--navy); color: var(--navy-fg); font-weight: 600; }
+.wk-format button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.wk-carousel { grid-template-columns: 1fr; }
+.wk-slides { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x mandatory; }
+.wk-slides img { flex: none; width: 220px; height: 220px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); scroll-snap-align: start; }
+@media (max-width: 720px) { .wk-slides img { width: 70vw; height: 70vw; } }

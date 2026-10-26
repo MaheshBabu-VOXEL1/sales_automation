@@ -62,6 +62,10 @@ def init(db, run):
         run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN image_data TEXT NOT NULL DEFAULT ''")
     if "started_at" not in columns:
         run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN started_at TEXT NOT NULL DEFAULT ''")
+    if "format" not in columns:
+        # single = one graphic; carousel = a cover plus one slide per key point (published as one multi-photo post).
+        run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN format TEXT NOT NULL DEFAULT 'single'")
+        run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN approved_slides TEXT NOT NULL DEFAULT ''")
     day_columns = [c[0] for c in run(db, "SELECT * FROM content_rhythm_days LIMIT 0").description]
     if "started_at" not in day_columns:
         run(db, "ALTER TABLE content_rhythm_days ADD COLUMN started_at TEXT NOT NULL DEFAULT ''")
@@ -76,23 +80,57 @@ def recover_interrupted(db, run):
 
 
 def snapshot(db, run):
-    return {"posts": [dict(r) for r in run(db, "SELECT item_id,idea_approved,preparation,error,approved_revision,CASE WHEN image_data<>'' THEN 1 ELSE 0 END AS custom_graphic FROM content_rhythm_posts")],
+    return {"posts": [dict(r) for r in run(db, "SELECT item_id,idea_approved,preparation,error,approved_revision,format,CASE WHEN image_data<>'' THEN 1 ELSE 0 END AS custom_graphic FROM content_rhythm_posts")],
             "config": [{"service": r["service"], "revision": r["revision"], **json.loads(r["config"])} for r in run(db, "SELECT * FROM content_rhythm_config")],
             "days": [dict(r) for r in run(db, "SELECT * FROM content_rhythm_days ORDER BY day DESC LIMIT 60")],
             "delivery_enabled": automation_enabled() and social_publish.status()["configured"],
             "automation_enabled": automation_enabled(), "ai_images": content_images.configured()}
 
 
-def approve_final(db, run, item_id, revision, png):
-    social_publish.check_png(png)
+def slide_count(db, run, item_id):
+    """Images in the approved post: 1, or for a carousel the cover plus one slide per key point."""
+    meta = run(db, "SELECT p.format, w.graphic, i.title, i.body FROM content_rhythm_posts p JOIN growth_items i ON i.id=p.item_id LEFT JOIN content_workflow w ON w.item_id=p.item_id WHERE p.item_id=?", (item_id,)).fetchone()
+    if not meta or meta["format"] != "carousel":
+        return 1
+    return 1 + len(draft_outputs.carousel_points(json.loads(meta["graphic"]) if meta["graphic"] else {}, meta["body"]))
+
+
+def approve_final(db, run, item_id, revision, pngs):
+    """Save exactly the images the person reviewed: one graphic, or every carousel slide in order."""
+    pngs = [pngs] if isinstance(pngs, (bytes, bytearray)) else list(pngs)
+    for png in pngs:
+        social_publish.check_png(png)
+    if len(pngs) != slide_count(db, run, item_id):
+        raise ValueError("Send every slide of this post, in order, then approve again.")
     image = run(db, "SELECT image_data FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
     if image and image["image_data"]:
         # For a custom image, the server-owned original is the approved artifact.
-        png = base64.b64decode(image["image_data"])
+        pngs[0] = base64.b64decode(image["image_data"])
     approved = growth.content_action(db, run, item_id, {"action": "approve-final", "revision": revision})
-    run(db, "UPDATE content_rhythm_posts SET approved_png=?,approved_revision=? WHERE item_id=?",
-        (base64.b64encode(png).decode("ascii"), approved["revision"], item_id))
+    encode = lambda png: base64.b64encode(png).decode("ascii")
+    run(db, "UPDATE content_rhythm_posts SET approved_png=?,approved_slides=?,approved_revision=? WHERE item_id=?",
+        (encode(pngs[0]), json.dumps([encode(p) for p in pngs[1:]]) if len(pngs) > 1 else "", approved["revision"], item_id))
     return approved
+
+
+def set_format(db, run, item_id, payload):
+    """Switch a proposed idea between a single graphic and a carousel, before the idea is approved."""
+    if payload.get("format") not in ("single", "carousel"):
+        raise ValueError("Choose single image or carousel.")
+    item = run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone()
+    meta = run(db, "SELECT idea_approved FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
+    if not item or not meta:
+        raise ValueError("Content rhythm post not found.")
+    if type(payload.get("revision")) is not int or payload["revision"] != item["revision"]:
+        raise growth.Conflict("This post changed. Reload and review it again.")
+    if item["state"] != "pending" or meta["idea_approved"]:
+        raise ValueError("The format can only change before the idea is approved.")
+    changed = run(db, "UPDATE growth_items SET revision=revision+1, updated_at=? WHERE id=? AND revision=?", (growth.stamp(), item_id, item["revision"]))
+    if changed.rowcount != 1:
+        raise growth.Conflict("This post changed. Reload before changing the format.")
+    run(db, "UPDATE content_rhythm_posts SET format=? WHERE item_id=?", (payload["format"], item_id))
+    growth.event(db, run, item["service"], item_id, None, "content_format_set", {"format": payload["format"]})
+    return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone())
 
 
 WEEK_DAYS = 7
@@ -148,7 +186,8 @@ def proposals(api, service, day=None):
         result = draft_outputs.generate("content_rhythm", service,
             {"day": day, "timezone": "Asia/Kolkata", "strategy": strategy,
              "objective": config.get("objective", ""), "content_targets": config.get("content_targets", {}),
-             "recent_topics": topics, "daily_rhythm_IST": rhythm}, "Suggest a useful daily content rhythm; select topics, channels and publication times. Use the saved publishing time as the preferred slot.")
+             "recent_topics": topics, "daily_rhythm_IST": rhythm}, "Suggest a useful daily content rhythm; select topics, channels and publication times. Use the saved publishing time as the preferred slot. "
+             "For each post also choose a format: \"carousel\" (a cover plus three slides, one point each) for steps, lists or comparisons, otherwise \"single\".")
         rows = json.loads(result["body"])
         if not isinstance(rows, list) or not 1 <= len(rows) <= 6:
             raise ValueError("AI must propose between one and six posts.")
@@ -173,7 +212,8 @@ def proposals(api, service, day=None):
                     raise ValueError("AI returned an invalid publication time.")
                 item = growth.save_item(db, api.run, None, {"service": service, "kind": "content", "title": row.get("title"),
                     "brief": row.get("brief"), "channel": row["channel"], "label": "Education", "due": day, "due_time": time})
-                api.run(db, "INSERT INTO content_rhythm_posts(item_id) VALUES (?)", (item["id"],))
+                api.run(db, "INSERT INTO content_rhythm_posts(item_id, format) VALUES (?, ?)",
+                        (item["id"], row.get("format") if row.get("format") in ("single", "carousel") else "single"))
             api.run(db, "UPDATE content_rhythm_days SET state='ready', error='' WHERE service=? AND day=?", (service, day))
         return {"created": len(rows)}
     except Exception as exc:
