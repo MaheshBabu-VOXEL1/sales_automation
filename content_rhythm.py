@@ -95,17 +95,49 @@ def approve_final(db, run, item_id, revision, png):
     return approved
 
 
-def proposals(api, service):
+WEEK_DAYS = 7
+
+
+def week(today=None):
+    """Today and the next six days (IST), the span people approve in one sitting."""
+    start = today or datetime.now(growth.IST).date()
+    return [(start + timedelta(days=n)).isoformat() for n in range(WEEK_DAYS)]
+
+
+def propose_week(api, service, retry=False):
+    """Propose every day of the coming week that has no post yet; one budgeted AI request per day."""
     if service not in growth.SERVICES:
         raise ValueError("Choose an offering.")
-    day = datetime.now(growth.IST).date().isoformat()
+    days = week()
+    if retry:
+        with closing(api.connect()) as db, db:
+            for day in days:
+                api.run(db, "DELETE FROM content_rhythm_days WHERE service=? AND day=? AND state='failed'", (service, day))
+    created, failed = 0, []
+    for day in days:
+        with closing(api.connect()) as db:
+            if api.run(db, "SELECT day FROM content_rhythm_days WHERE service=? AND day=?", (service, day)).fetchone():
+                continue
+        try:
+            created += proposals(api, service, day)["created"]
+        except Exception as exc:  # each day records its own failure; keep preparing the rest
+            failed.append({"day": day, "error": str(exc)[:200]})
+    return {"created": created, "failed": failed}
+
+
+def proposals(api, service, day=None):
+    if service not in growth.SERVICES:
+        raise ValueError("Choose an offering.")
+    day = day or datetime.now(growth.IST).date().isoformat()
+    if day not in week():
+        raise ValueError("Ideas can be prepared for today and the next six days only.")
     with closing(api.connect()) as db, db:
         if growth.is_paused(db, api.run, service):
             raise ValueError("Resume this workspace before generating content.")
         # Claim before the paid request: simultaneous clicks cannot spend twice.
         claim = api.run(db, "INSERT INTO content_rhythm_days(service, day, state, started_at) VALUES (?, ?, 'generating', ?) ON CONFLICT(service, day) DO NOTHING RETURNING day", (service, day, growth.stamp())).fetchone()
         if not claim:
-            raise ValueError("Today's rhythm already exists or is being prepared. Retry a failed rhythm explicitly.")
+            raise ValueError("This day's ideas already exist or are being prepared. Retry a failed day explicitly.")
         campaign = api.run(db, "SELECT config FROM agent_campaigns WHERE service=?", (service,)).fetchone()
         config = json.loads(campaign["config"]) if campaign else {}
         strategy = api.run(db, "SELECT strategy FROM growth_settings WHERE service=?", (service,)).fetchone()["strategy"]
@@ -145,7 +177,7 @@ def proposals(api, service):
             api.run(db, "UPDATE content_rhythm_days SET state='ready', error='' WHERE service=? AND day=?", (service, day))
         return {"created": len(rows)}
     except Exception as exc:
-        reason = str(exc) if str(exc).startswith(("Gemini draft failed:", "Gemini:")) else "Could not prepare today's rhythm. Check AI configuration and monthly allowance, then retry."
+        reason = str(exc) if str(exc).startswith(("Gemini draft failed:", "Gemini:")) else "Could not prepare this day's idea. Check AI configuration and monthly allowance, then retry."
         with closing(api.connect()) as db, db:
             api.run(db, "UPDATE content_rhythm_days SET state='failed', error=? WHERE service=? AND day=?",
                     (reason[:500], service, day))
@@ -187,7 +219,7 @@ def prepare_approved(api):
                 enabled = campaign and any(v > 0 for v in json.loads(campaign["config"]).get("content_targets", {}).values())
             if enabled and local.strftime("%H:%M") >= c["ideas"]:
                 try:
-                    proposals(api, row["service"])
+                    propose_week(api, row["service"])  # keeps the coming week proposed, so it can be approved in one sitting
                 except Exception:
                     pass  # Daily claims prevent repeated paid attempts; errors are persisted.
     with closing(api.connect()) as db:

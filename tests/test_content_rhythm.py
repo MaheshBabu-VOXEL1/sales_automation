@@ -82,12 +82,27 @@ class ContentRhythmTest(DraftOutputsTest):
         with closing(server.connect()) as db,db:
             server.run(db,"UPDATE agent_campaigns SET config=? WHERE service='bim'", (json.dumps({"content_targets":{"Facebook":1}}),))
             server.run(db,"UPDATE content_rhythm_config SET config=? WHERE service='bim'", (json.dumps({**content_rhythm.DEFAULT_RHYTHM,"ideas":"00:00"}),))
-        with patch.dict(os.environ,{"VOXEL1_CONTENT_AUTOMATION":"1"}), patch.object(server,"PUBLIC_NO_AUTH",False), patch.object(content_rhythm,"proposals") as proposals:
+        with patch.dict(os.environ,{"VOXEL1_CONTENT_AUTOMATION":"1"}), patch.object(server,"PUBLIC_NO_AUTH",False), patch.object(content_rhythm,"propose_week") as propose_week:
             content_rhythm.prepare_approved(server)
-            proposals.assert_called_once_with(server,"bim")
-        with patch.dict(os.environ,{"VOXEL1_CONTENT_AUTOMATION":"1"}), patch.object(server,"PUBLIC_NO_AUTH",True), patch.object(content_rhythm,"proposals") as proposals:
+            propose_week.assert_called_once_with(server,"bim")
+        with patch.dict(os.environ,{"VOXEL1_CONTENT_AUTOMATION":"1"}), patch.object(server,"PUBLIC_NO_AUTH",True), patch.object(content_rhythm,"propose_week") as propose_week:
             content_rhythm.prepare_approved(server)
-            proposals.assert_not_called()
+            propose_week.assert_not_called()
+
+    def test_week_proposes_each_missing_day_once_and_skips_existing(self):
+        days = content_rhythm.week()
+        self.assertEqual(len(days), 7)
+        with closing(server.connect()) as db,db:
+            server.run(db,"INSERT INTO content_rhythm_days(service,day,state) VALUES ('bim',?,'ready')", (days[0],))
+            server.run(db,"INSERT INTO content_rhythm_days(service,day,state,error) VALUES ('bim',?,'failed','x')", (days[1],))
+        with patch.object(content_rhythm,"proposals", return_value={"created":1}) as proposals:
+            self.assertEqual(content_rhythm.propose_week(server,"bim")["created"], 5)
+            self.assertEqual([c.args[2] for c in proposals.call_args_list], days[2:])
+        with patch.object(content_rhythm,"proposals", return_value={"created":1}) as proposals:
+            content_rhythm.propose_week(server,"bim", retry=True)  # a failed day is retried only when asked
+            self.assertIn(days[1], [c.args[2] for c in proposals.call_args_list])
+        with self.assertRaises(ValueError):
+            content_rhythm.proposals(server,"bim","2020-01-01")
 
     def test_graphic_layouts_are_distinct_and_do_not_change_caption(self):
         graphic = {"headline":"Review the model", "points":["Define requirements","Check coordination"]}

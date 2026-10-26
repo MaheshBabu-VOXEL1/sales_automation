@@ -1038,11 +1038,7 @@ class Handler(BaseHTTPRequestHandler):
             payload = self.read_json()
             if parts[2:] == ["content", "rhythm"] and method == "POST":
                 import content_rhythm
-                service = payload.get("service")
-                if payload.get("retry") is True:
-                    with closing(connect()) as db, db:
-                        run(db, "DELETE FROM content_rhythm_days WHERE service=? AND day=? AND state='failed'", (service, datetime.now(growth.IST).date().isoformat()))
-                self.respond(200, content_rhythm.proposals(sys.modules[__name__], service))
+                self.respond(200, content_rhythm.propose_week(sys.modules[__name__], payload.get("service"), payload.get("retry") is True))
                 return True
             if parts[2:] == ["retry-draft"] and method == "POST":
                 import job_recovery
