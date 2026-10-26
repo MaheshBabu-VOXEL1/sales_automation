@@ -368,3 +368,143 @@ a, .linkish { color: var(--link); }
 .pv-rec textarea { min-height: 0; height: 78px; }
 .pv-hint { padding: 6px 14px 8px; font-size: 11px; }
 .tw table.wk tr.open td.wk-cell { display: none; }
+
+/* ===== VITALS phone design (from the Vyoma Residences dashboard, /phone/) — last layer, wins everywhere =====
+   iOS-style: system font, black ink with grey ink levels, hairlines, one blue, pastel status pills.
+   Light only, like VITALS. */
+:root, :root:not([data-theme="light"]), :root[data-theme="dark"] {
+  color-scheme: light;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Segoe UI", Roboto, sans-serif;
+  --ink: #000; --ink-2: rgba(60,60,67,.85); --ink-3: rgba(60,60,67,.6); --ink-4: rgba(60,60,67,.3);
+  --hair: rgba(60,60,67,.29); --fill: rgba(118,118,128,.12); --blue: #2f6fd6;
+  --p-blue: #e8f1ff; --p-blue-t: #2f6fd6; --p-green: #e6f6ec; --p-green-t: #2e8b57; --p-amber: #fff3dc; --p-amber-t: #b7791f;
+  --p-red: #fdecec; --p-red-t: #d64545; --p-grey: #f2f2f5; --p-grey-t: #6e6e78;
+  /* the app's own tokens, mapped onto VITALS */
+  --bg: #fff; --surface: #fff; --sub: #f4f4f6; --soft: var(--p-grey); --soft2: #e9e9ee; --tint: var(--p-blue);
+  --fg: #000; --muted: var(--ink-3); --faint: var(--ink-4); --line: rgba(60,60,67,.18); --line2: var(--hair);
+  --navy: var(--blue); --navy-fg: #fff; --brand: var(--blue); --brand-2: var(--blue); --link: var(--blue); --focus: var(--blue);
+  --ok: var(--p-green-t); --ok-bg: var(--p-green); --warn: var(--p-amber-t); --warn-bg: var(--p-amber); --run: var(--p-blue-t); --run-bg: var(--p-blue); --info-bg: var(--p-blue);
+  --cold: var(--p-grey-t); --cold-bg: var(--p-grey); --stop: var(--p-red-t); --stop-bg: var(--p-red); --sh1: none;
+}
+html, body { background: #e9eaec !important; color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+body { margin: 0; }
+body, button, input, select, textarea { font-family: var(--sans); }
+/* The phone: one white column, 430px like VITALS */
+.topbar, .shell { max-width: 430px; margin: 0 auto; background: #fff; }
+.topbar { border-bottom: 0; box-shadow: none; backdrop-filter: none; }
+.topbar .tb, .shell, .side.otabs { max-width: 430px; }
+.topbar .tb { padding: calc(14px + env(safe-area-inset-top)) 16px 8px; border: 0; }
+.shell { min-height: 100dvh; }
+.main { padding: 4px 0 48px; background: #fff; }
+/* Brand line = VITALS eyebrow */
+.brand { font-size: 11px; font-weight: 600; letter-spacing: .8px; color: var(--ink-3); gap: 6px; }
+.brand .logo { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; background: var(--blue) !important; }
+.brand span { color: var(--ink-3); font-weight: 600; letter-spacing: .8px; text-transform: uppercase; }
+.brand i { display: none; }
+.apbtn { height: 34px; padding: 0 12px; border: 0; border-radius: 17px; background: var(--p-blue); color: var(--blue); font-size: 14px; font-weight: 600; }
+.apbtn b { color: var(--blue); }
+/* Leads · Emails · Content = VITALS segmented control */
+.secnav { display: flex; padding: 2px; border-radius: 9px; background: var(--fill); gap: 0; margin-top: 10px !important; }
+.secnav .sec { flex: 1; height: 30px; padding: 0; border-radius: 7px; font-size: 14px; font-weight: 500; color: var(--ink); background: none; }
+.secnav .sec:hover { background: none; }
+.secnav .sec[aria-current="page"] { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+/* Offerings = VITALS underline tabs */
+.side.otabs { position: sticky; top: 0; gap: 22px; padding: 0 16px; margin: 0 auto; background: #fff; backdrop-filter: none; border-bottom: .5px solid var(--hair); }
+.otab { position: relative; height: 40px; padding: 0; border: 0 !important; border-radius: 0; background: none !important; box-shadow: none !important; font-size: 15px; font-weight: 500; letter-spacing: -.2px; color: var(--ink-3); gap: 6px; }
+.otab .av { display: none; }
+.otab[aria-current="page"] { color: var(--ink); font-weight: 600; }
+.otab[aria-current="page"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -.5px; height: 2px; border-radius: 1px; background: var(--blue); }
+.otab .cnt, .otab .cnt.warn { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5484d; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-sizing: border-box; }
+/* Page header = VITALS large title */
+.ph { padding: 16px 16px 4px; border: 0; background: none; }
+.ph h1, .ph-l h1 { font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: .36px; color: var(--ink); }
+.ph .av, .ph-l .av { display: none; }
+.ph p, .note { color: var(--ink-3); font-size: 13px; }
+/* Sections are plain, no cards */
+.panel { border: 0; border-radius: 0; box-shadow: none; background: #fff; padding: 0; margin: 0; }
+.panel-h { padding: 12px 16px 8px; border: 0; }
+.panel-h h2 { font-size: 20px; font-weight: 700; letter-spacing: -.4px; color: var(--ink); }
+.wk-hl { color: var(--p-amber-t); font-weight: 600; }
+.btn { height: 34px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--p-blue); color: var(--p-blue-t); font-size: 14px; font-weight: 600; box-shadow: none; }
+.btn:hover { filter: brightness(.97); }
+.btn.pri, :root .btn.pri { background: var(--blue); border: 0; color: #fff; }
+.btn:disabled { background: var(--fill); color: var(--ink-4); }
+/* Status = VITALS pastel pill */
+.st { gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px; font-size: 12px; font-weight: 600; background: var(--p-grey); color: var(--p-grey-t); }
+.st i { width: 6px; height: 6px; }
+.st.you { background: var(--p-amber); color: var(--p-amber-t); } .st.you i { background: var(--p-amber-t); }
+.st.done { background: var(--p-green); color: var(--p-green-t); } .st.done i { background: var(--p-green-t); }
+.st.run { background: var(--p-blue); color: var(--p-blue-t); } .st.run i { background: var(--p-blue-t); }
+.st.stop, .st.bad { background: var(--p-red); color: var(--p-red-t); }
+/* Week list = VITALS rows: 17px title, 13.5px grey line, inset hairline */
+.tw { border: 0 !important; border-radius: 0; box-shadow: none; background: #fff; overflow: visible; }
+.tw table.wk tr.click, .tw table.wk tr.wk-empty { position: relative; min-height: 74px; padding: 12px 16px !important; gap: 4px 10px !important; border: 0 !important; background: #fff; box-shadow: none !important; }
+.tw table.wk tr.click::after, .tw table.wk tr.wk-empty::after { content: ""; position: absolute; left: 16px; right: 0; bottom: 0; height: .5px; background: var(--line); }
+.tw table.wk tr.click:active { background: #f4f4f6; }
+.tw table.wk tr.wk-you { box-shadow: none !important; }
+.tw table.wk tr.open { background: #fff; }
+.tw table.wk td { border: 0 !important; background: none !important; }
+.tw table.wk td.wk-date b { font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.tw table.wk td.wk-date .sub { font-size: 13px; color: var(--blue); font-weight: 600; }
+.tw table.wk td.wk-post b.strong { display: block; font-size: 17px; line-height: 22px; font-weight: 500; letter-spacing: -.43px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tw table.wk td.wk-post .sub { font-size: 13.5px; color: var(--ink-3); }
+.tw table.wk td.wk-cell { font-size: 13.5px; color: var(--ink-2); }
+.wk-thumb { border-radius: 8px; border: .5px solid var(--line); }
+.tw table.wk tr.wk-detail td { padding: 0 16px !important; }
+/* Post preview: borderless card, like a VITALS sheet */
+.pv { padding: 4px 0 18px; gap: 10px; }
+.pv-post { border: 0; border-radius: 14px; box-shadow: 0 0 0 .5px var(--line), 0 2px 10px rgba(0,0,0,.06); }
+.pv-avatar { width: 36px; height: 36px; background: var(--blue); font-size: 15px; }
+.pv-post header b { font-size: 15px; font-weight: 600; }
+.pv-post header small { font-size: 12px; color: var(--ink-3); }
+.pv-text { font-size: 15px; line-height: 1.45; letter-spacing: -.2px; color: var(--ink); }
+.pv-hint { color: var(--ink-3); }
+.pv-rec textarea { height: 78px; padding: 10px 14px; border: 0; border-radius: 12px; background: var(--fill); font-size: 15px; letter-spacing: -.24px; color: var(--ink); resize: none; }
+.pv-rec textarea::placeholder { color: var(--ink-3); }
+.pv-rec textarea:focus { outline: none; background: #fff; box-shadow: 0 0 0 2px var(--blue) inset; }
+.pv-side { width: 96px; gap: 6px; }
+.pv-side .btn { height: 36px; border-radius: 18px; font-size: 15px; }
+.pv-reject { font-size: 13px; color: var(--p-red-t); }
+
+/* VITALS list rows (drawings list pattern) */
+.vsec { display: flex; justify-content: space-between; align-items: baseline; margin: 16px 16px 6px; font-size: 12px; font-weight: 500; color: var(--ink-3); text-transform: uppercase; letter-spacing: .2px; }
+.vsec b { color: var(--p-red-t); font-weight: 600; text-transform: none; font-size: 14px; letter-spacing: 0; }
+.vacts { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 16px 10px; border-bottom: .5px solid var(--hair); }
+.vlist { display: block; }
+.vrow { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 74px; padding: 0 16px; border: 0; background: #fff; text-align: left; font: inherit; color: var(--ink); cursor: pointer; box-sizing: border-box; }
+.vrow::after { content: ""; position: absolute; left: 68px; right: 0; bottom: 0; height: .5px; background: var(--line); }
+.vrow:active { background: #f4f4f6; }
+.vrow.empty { cursor: default; }
+.vrow.empty .r1 b { color: var(--ink-3); font-weight: 400; }
+.vrow.open::after { display: none; }
+.vbadge { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; background: var(--p-grey); color: var(--p-grey-t); font-size: 15px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.vbadge small { font-size: 9.5px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; margin-bottom: -6px; }
+.vbadge.today { background: var(--p-blue); color: var(--p-blue-t); }
+.vbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.vrow .r1 { display: flex; align-items: baseline; gap: 8px; }
+.vrow .r1 b { flex: 1; min-width: 0; font-size: 17px; line-height: 22px; font-weight: 500; letter-spacing: -.43px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vrow .r1 time { flex: none; font-size: 15px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.vrow .r2 { display: flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; overflow: hidden; }
+.vrow .r2 .loc { font-weight: 500; color: var(--ink-2); }
+.vrow .r2 .sep { color: #c7c7cc; }
+.vrow .r2 .key { color: rgba(60,60,67,.45); overflow: hidden; text-overflow: ellipsis; }
+.vdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #c9c9d1; }
+.vdot.you { background: #ea7a12; } .vdot.done { background: #2e8b57; } .vdot.run { background: var(--blue); } .vdot.stop { background: #d64545; }
+.vdetail { padding: 0 16px; border-bottom: .5px solid var(--line); }
+
+/* Page head = VITALS: eyebrow, large title, one grey line */
+.crumb { margin: 0; padding: 16px 16px 0; font-size: 11px; font-weight: 600; letter-spacing: .8px; text-transform: uppercase; color: var(--ink-3); }
+.crumb span { color: #c7c7cc; }
+.crumb button { font: inherit; color: var(--blue); background: none; border: 0; padding: 0; text-transform: uppercase; letter-spacing: .8px; }
+.ph { display: block; padding: 2px 16px 0; margin: 0; }
+.ph-l { display: block; }
+.ph .title-row { display: block; }
+.ph .badge { display: none; }
+.ph-l p { margin: 2px 0 0; font-size: 13px; line-height: 18px; color: var(--ink-3); }
+.ph-r { display: flex; gap: 8px; margin-top: 10px; }
+.wk-panel .vsec { margin-top: 18px; }
+.content-history { margin: 0; padding: 14px 16px 24px; border: 0; background: #fff; }
+.content-history summary { font-size: 15px; font-weight: 500; color: var(--blue); cursor: pointer; }
+.main { gap: 0 !important; row-gap: 0 !important; }
+.ph h1, .ph-l h1 { margin: 4px 0 0; }
+.main > .panel, .main > section { margin-top: 0 !important; }

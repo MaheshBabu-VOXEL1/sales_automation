@@ -769,31 +769,28 @@ function content(s) {
   const days = weekDays();
   const managed = items(s.id, "content").filter((i) => contentRhythmPost(i.id));
   const record = (day) => S.growth.content_rhythm?.days?.find((d) => d.service === s.id && d.day === day);
+  // VITALS rows: day badge · title and time · coloured dot, status, then channel and format in grey.
+  const badge = (day, n) => { const d = new Date(day + "T00:00:00"); return `<span class="vbadge${n === 0 ? " today" : ""}"><small>${d.toLocaleDateString("en-GB", { weekday: "short" })}</small>${d.getDate()}</span>`; };
+  const line = (cls, label, key) => `<span class="r2"><i class="vdot ${cls}"></i><span class="loc">${esc(label)}</span>${key ? `<span class="sep">·</span><span class="key">${esc(key)}</span>` : ""}</span>`;
   const rows = days.map((day, n) => {
     const posts = managed.filter((i) => i.due === day).sort(byDue);
-    const date = `<td class="wk-date"><b>${esc(dayLabel(day))}</b>${n === 0 ? '<span class="sub">Today</span>' : ""}</td>`;
-    const statusCell = (html) => `<td class="wk-status">${html}</td>`;
     if (!posts.length) {
       const d = record(day);
-      const status = d?.state === "generating" ? stHtml("run", "Preparing idea…") : d?.state === "failed" ? stHtml("you", "Couldn't prepare the idea") : stHtml("later", "Not proposed yet");
-      return `<tr class="wk-empty">${date}<td class="wk-post" colspan="2"><span class="muted">${d?.state === "failed" ? esc(d.error) : "The idea for this day is proposed automatically."}</span></td>${statusCell(status)}</tr>`;
+      const [cls, label] = d?.state === "generating" ? ["run", "Preparing idea…"] : d?.state === "failed" ? ["you", "Couldn't prepare the idea"] : ["later", "Proposed automatically"];
+      return `<div class="vrow empty">${badge(day, n)}<span class="vbody"><span class="r1"><b>No post yet</b></span>${line(cls, label, d?.state === "failed" ? d.error : "")}</span></div>`;
     }
     return posts.map((i) => {
-      const r = contentRhythmPost(i.id), st = postStatus(i), open = S.openPost === i.id;
-      const showArt = i.body.trim() && (r.preparation === "ready" || ["approved", "done"].includes(i.state));
-      return `<tr class="click${open ? " open" : ""}${st.you ? " wk-you" : ""}" data-act="post" data-post="${i.id}" tabindex="0" aria-expanded="${open}">${date}
-        <td class="wk-post"><b class="strong">${esc(i.title)}</b><span class="sub">${esc(i.channel)} · ${esc(formatLabel(i))}</span></td>
-        <td class="wk-cell"><div class="wk-content">${showArt ? `<img class="wk-thumb" width="44" height="44" loading="lazy" src="/api/growth/graphics/${i.id}.${r.custom_graphic ? "png" : "svg"}?revision=${i.revision}" alt="">` : ""}<span>${esc(firstLine(showArt ? i.body : contentMeta(i.id).brief) || "Idea only")}</span></div></td>
-        ${statusCell(stHtml(st.cls, st.label))}</tr>${open ? `<tr class="wk-detail"><td colspan="4">${postReview(i)}</td></tr>` : ""}`;
+      const st = postStatus(i), open = S.openPost === i.id;
+      return `<button type="button" class="vrow${open ? " open" : ""}" data-act="post" data-post="${i.id}" aria-expanded="${open}">${badge(day, n)}
+        <span class="vbody"><span class="r1"><b>${esc(i.title)}</b><time>${esc((i.due_time || "").replace(/^0/, ""))}</time></span>${line(st.cls, st.label, `${i.channel} · ${formatLabel(i)}`)}</span></button>${open ? `<div class="vdetail">${postReview(i)}</div>` : ""}`;
     }).join("");
   }).join("");
   const waiting = waitingPosts(s.id), ideas = waiting.filter((i) => postStatus(i).step === 1);
   const missing = days.some((day) => !managed.some((i) => i.due === day) && (!record(day) || record(day).state === "failed"));
   const history = items(s.id, "content").filter((i) => !(contentRhythmPost(i.id) && days.includes(i.due))).sort(byDue).reverse();
-  return `<section class="panel wk-panel"><div class="panel-h"><div><h2>${esc(s.name)} posts this week</h2><p class="note">One post a day. Approve the idea, then the finished post; the system picks the posting time. ${waiting.length ? `<b class="wk-hl">${waiting.length} waiting for you.</b>` : "Nothing waiting for you."}</p></div>
-      <div class="actions">${ideas.length > 1 ? `<button class="btn pri" type="button" data-act="approve-all-ideas" ${paused(s.id) ? "disabled" : ""}>Approve all ${ideas.length} ideas</button>` : waiting.length ? `<button class="btn pri" type="button" data-act="post" data-post="${waiting[0].id}">Review next</button>` : ""}${missing ? `<button class="btn" type="button" data-act="generate-content-rhythm" ${paused(s.id) ? "disabled" : ""}>Prepare the week</button>` : ""}<button class="btn" type="button" data-act="edit-content-rhythm">Edit rhythm</button></div></div>
-    <div class="tw"><table class="wk"><thead><tr><th>Date</th><th>Post</th><th>Content</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <div class="panel-f"><span class="note">Preparing an idea uses one budgeted AI request; approving it allows the caption and graphic requests. Only Facebook publishes automatically so far.</span></div></section>
+  return `<section class="panel wk-panel"><div class="vsec"><span>This week</span>${waiting.length ? `<b>${waiting.length} waiting for you</b>` : "<span>Nothing waiting</span>"}</div>
+      <div class="vacts">${ideas.length > 1 ? `<button class="btn pri" type="button" data-act="approve-all-ideas" ${paused(s.id) ? "disabled" : ""}>Approve all ${ideas.length} ideas</button>` : waiting.length ? `<button class="btn pri" type="button" data-act="post" data-post="${waiting[0].id}">Review next</button>` : ""}${missing ? `<button class="btn" type="button" data-act="generate-content-rhythm" ${paused(s.id) ? "disabled" : ""}>Prepare the week</button>` : ""}<button class="btn" type="button" data-act="edit-content-rhythm">Edit rhythm</button></div>
+    <div class="vlist">${rows}</div></section>
     ${history.length ? `<details class="panel content-history"><summary>Earlier posts and other drafts · ${history.length}</summary><div class="content-list">${history.map(contentDecisionCard).join("")}</div></details>` : ""}`;
 }
 
