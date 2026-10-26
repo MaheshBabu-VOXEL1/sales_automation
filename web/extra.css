@@ -191,6 +191,11 @@ dialog.sheet form { padding: 20px 22px; display: flex; flex-direction: column; g
 .demo-post-h .note { white-space:nowrap; }
 .demo-post img { display:block;width:100%;height:auto; }
 .demo-post p { margin:0;padding:10px 12px 14px;white-space:pre-wrap;overflow-wrap:break-word;line-height:1.5; }
+.demo-compact { padding:12px 16px; }
+.demo-compact-row { display:flex;justify-content:space-between;align-items:flex-start;gap:10px; }
+.demo-compact-t { min-width:0; }
+.demo-compact h3 { margin:0 0 2px;font-size:15px; }
+.demo-compact .actions { margin-top:10px; }
 .demo-banner { margin:0;padding:8px 12px;border-radius:8px;background:var(--warn-bg);color:var(--warn); }
 .rhythm-now { position:relative;display:grid;grid-template-columns:76px 24px auto 1fr;align-items:center;gap:12px;padding:8px 22px;color:#269df2;font-size:12px;font-weight:600; }
 .rhythm-now time { color:inherit; }

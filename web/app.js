@@ -510,12 +510,20 @@ function refreshDemoIdeas(service) {
   S.demo[service] = [...keep, ...bank.map(([title, text, platform, time]) => ({ id: Date.now() + Math.random(), title, text, platform, time, approved: false, manual: false }))];
   saveDemo();
 }
+// Approved cards collapse to their title; "View / edit" opens them again.
+const demoOpenKey = (stage, i) => `${stage}:${i.id}`;
+function demoCompact(stage, i, badge, undo) {
+  const btn = (act, label) => `<button class="btn" type="button" data-act="${act}" data-demo="${i.id}" data-stage-key="${stage}">${label}</button>`;
+  return `<article class="content-card demo-idea demo-compact"><div class="demo-compact-row"><div class="demo-compact-t"><h3>${esc(i.title)}</h3><span class="note">${esc(i.time)} IST · ${esc(demoPlatforms(i).join(" + "))}</span></div><span class="badge ok">${badge}</span></div>
+    <div class="actions">${btn("demo-expand", "View / edit")}${undo}</div></article>`;
+}
+const demoHideBtn = (stage, i) => `<button class="btn" type="button" data-act="demo-expand" data-demo="${i.id}" data-stage-key="${stage}">Hide details</button>`;
 function demoIdeasPanel(s) {
   const list = demoIdeas(s.id);
   const btn = (act, label, id, pri = false) => `<button class="btn${pri ? " pri" : ""}" type="button" data-act="${act}"${id ? ` data-demo="${id}"` : ""}>${label}</button>`;
-  const card = (i) => `<article class="content-card demo-idea"><div class="content-card-head"><div><span class="lbl">${esc(i.time)} IST · ${i.manual ? "Written by you" : "Suggested (demo)"}</span><h3>${esc(i.title)}</h3><span class="demo-platforms">${(i.platform === "All" ? ["Facebook", "Instagram"] : [i.platform]).map((p) => chanCell(p)).join("")}</span></div><span class="badge ${i.approved ? "ok" : "warn"}">${i.approved ? "Approved" : "Needs approval"}</span></div>
+  const card = (i) => i.approved && !S.demoOpen?.[demoOpenKey("ideas", i)] ? demoCompact("ideas", i, "Approved", btn("demo-unapprove", "Undo approval", i.id)) : `<article class="content-card demo-idea"><div class="content-card-head"><div><span class="lbl">${esc(i.time)} IST · ${i.manual ? "Written by you" : "Suggested (demo)"}</span><h3>${esc(i.title)}</h3><span class="demo-platforms">${(i.platform === "All" ? ["Facebook", "Instagram"] : [i.platform]).map((p) => chanCell(p)).join("")}</span></div><span class="badge ${i.approved ? "ok" : "warn"}">${i.approved ? "Approved" : "Needs approval"}</span></div>
     <p class="content-brief">${esc(i.text)}</p>
-    <div class="actions">${i.approved ? btn("demo-unapprove", "Undo approval", i.id) : btn("demo-approve", "Approve", i.id, true)}${btn("demo-edit", "Edit", i.id)}${btn("demo-remove", "Remove", i.id)}</div></article>`;
+    <div class="actions">${i.approved ? btn("demo-unapprove", "Undo approval", i.id) : btn("demo-approve", "Approve", i.id, true)}${btn("demo-edit", "Edit", i.id)}${btn("demo-remove", "Remove", i.id)}${i.approved ? demoHideBtn("ideas", i) : ""}</div></article>`;
   return `<div class="demo-ideas"><p class="note demo-banner"><b>Demo mode.</b> These are sample ideas stored only in this browser. Later Gemini will write them automatically. Nothing is published.</p>
     <div class="actions">${btn("demo-refresh", list.some((i) => !i.approved && !i.manual) ? "↻ Refresh ideas" : "↻ Get ideas", null, true)}${btn("demo-add", "+ Add my own idea")}</div>
     <div class="content-list">${list.length ? list.map(card).join("") : '<div class="content-empty"><h3>No ideas yet</h3><p>Press Get ideas for sample suggestions, or add your own.</p></div>'}</div></div>`;
@@ -549,11 +557,10 @@ function demoGraphic(idea) {
 function demoCreativePanel(s) {
   const list = demoIdeas(s.id).filter((i) => i.approved);
   const btn = (act, label, id, pri = false) => `<button class="btn${pri ? " pri" : ""}" type="button" data-act="${act}" data-demo="${id}">${label}</button>`;
-  const card = (i) => `<article class="content-card demo-idea"><div class="content-card-head"><div><span class="lbl">${esc(i.time)} IST</span><h3>${esc(i.title)}</h3><span class="demo-platforms">${(i.platform === "All" ? ["Facebook", "Instagram"] : [i.platform]).map((p) => chanCell(p)).join("")}</span></div><span class="badge ${i.finalApproved ? "ok" : "warn"}">${i.finalApproved ? "Final approved" : "Needs final approval"}</span></div>
-    <div class="content-preview demo-creative"><div><span class="lbl">Caption</span><div class="draft">${esc(i.caption || i.text)}</div>
-      <span class="lbl">Image instructions to AI</span><p class="note">${i.imgPrompt ? esc(i.imgPrompt) : "None yet. Tell the AI how the image should look, e.g. “blue blueprint grid, minimal”."}</p></div>
-      <figure><img width="320" height="320" src="${demoGraphic(i)}" alt="Demo graphic for ${esc(i.title)}"><figcaption class="note">Demo image, version ${(i.imgSeed || 0) + 1}. Gemini will draw real artwork later.</figcaption></figure></div>
-    <div class="actions">${i.finalApproved ? btn("demo-unfinal", "Undo final approval", i.id) : btn("demo-final", "Approve caption + image", i.id, true)}${btn("demo-caption", "Change caption", i.id)}${btn("demo-instruct", "Describe the image", i.id)}${btn("demo-image", "↻ Refresh image", i.id)}</div></article>`;
+  const card = (i) => i.finalApproved && !S.demoOpen?.[demoOpenKey("graphics", i)] ? demoCompact("graphics", i, "Final approved", btn("demo-unfinal", "Undo final approval", i.id)) : `<article class="content-card demo-idea"><div class="content-card-head"><div><span class="lbl">${esc(i.time)} IST</span><h3>${esc(i.title)}</h3><span class="demo-platforms">${(i.platform === "All" ? ["Facebook", "Instagram"] : [i.platform]).map((p) => chanCell(p)).join("")}</span></div><span class="badge ${i.finalApproved ? "ok" : "warn"}">${i.finalApproved ? "Final approved" : "Needs final approval"}</span></div>
+    <div class="content-preview demo-creative"><div><span class="lbl">Caption</span><div class="draft">${esc(i.caption || i.text)}</div></div>
+      <figure><img width="320" height="320" src="${demoGraphic(i)}" alt="Demo graphic for ${esc(i.title)}"></figure></div>
+    <div class="actions">${i.finalApproved ? btn("demo-unfinal", "Undo approval", i.id) : btn("demo-final", "Approve", i.id, true)}${btn("demo-prompt", "Change prompt", i.id)}${btn("demo-image", "↻ Refresh", i.id)}${i.finalApproved ? demoHideBtn("graphics", i) : ""}</div></article>`;
   return `<div class="demo-ideas"><p class="note demo-banner"><b>Demo mode.</b> Approved ideas appear here. The image is a sample drawn in this browser; later Gemini will write the caption and draw the image from your instructions.</p>
     <div class="content-list">${list.length ? list.map(card).join("") : '<div class="content-empty"><h3>No approved ideas yet</h3><p>Approve an idea in Content ideas and it will show up here with its caption and image.</p></div>'}</div></div>`;
 }
@@ -599,18 +606,19 @@ function demoScheduleEditor(idea) {
     submit: async (v) => { Object.assign(idea, v); saveDemo(); },
   });
 }
-function demoCreativeEditor(idea, field) {
-  const caption = field === "caption";
+// One prompt dialog for both the caption and the image.
+function demoPromptEditor(idea) {
   openEditor({
-    title: caption ? "Change caption" : "Describe the image",
-    help: caption ? "Demo only: saved in this browser." : "Tell the AI how the image should look. In this demo, colour words (blue, green, orange, red, purple, dark, light) and shapes (grid, blueprint, building, tower, circle, minimal) change the sample image.",
-    fields: [caption
-      ? { name: "caption", label: "Caption", type: "textarea", rows: 6, max: 2200, value: idea.caption || idea.text, required: true }
-      : { name: "imgPrompt", label: "Image instructions", type: "textarea", rows: 4, max: 1000, value: idea.imgPrompt || "", placeholder: "e.g. Dark background, blueprint grid, minimal, show a building" }],
-    submitLabel: caption ? "Save caption" : "Generate image",
+    title: "Change prompt",
+    help: "Edit the caption and tell the AI how the image should look. Demo: colour words (blue, green, orange, red, purple, dark, light) and shapes (grid, blueprint, building, circle, minimal) change the sample image.",
+    fields: [
+      { name: "caption", label: "Caption", type: "textarea", rows: 5, max: 2200, value: idea.caption || idea.text, required: true },
+      { name: "imgPrompt", label: "Image prompt", type: "textarea", rows: 3, max: 1000, value: idea.imgPrompt || "", optional: true },
+    ],
+    submitLabel: "Save and update",
     submit: async (v) => {
+      if (v.imgPrompt !== (idea.imgPrompt || "")) idea.imgSeed = (idea.imgSeed || 0) + 1;
       Object.assign(idea, v, { finalApproved: false });
-      if (!caption) idea.imgSeed = (idea.imgSeed || 0) + 1;
       saveDemo();
     },
   });
@@ -1233,22 +1241,24 @@ async function act(el) {
     }
     case "new-task": itemEditor("task", s.id); return;
     case "demo-refresh": refreshDemoIdeas(s.id); render(); return;
+    case "demo-expand": { const key = `${d.stageKey}:${d.demo}`; (S.demoOpen ||= {})[key] = !S.demoOpen[key]; render(); return; }
     case "demo-add": demoIdeaEditor(s); return;
     case "demo-approve": case "demo-unapprove": case "demo-edit": case "demo-remove":
-    case "demo-final": case "demo-unfinal": case "demo-caption": case "demo-instruct": case "demo-image":
+    case "demo-final": case "demo-unfinal": case "demo-prompt": case "demo-image":
     case "demo-publish": case "demo-unpublish": case "demo-schedule": {
       const list = demoIdeas(s.id), idea = list.find((i) => String(i.id) === d.demo);
       if (!idea) return;
       if (d.act === "demo-edit") { demoIdeaEditor(s, idea); return; }
-      if (d.act === "demo-caption" || d.act === "demo-instruct") { demoCreativeEditor(idea, d.act === "demo-caption" ? "caption" : "image"); return; }
+      if (d.act === "demo-prompt") { demoPromptEditor(idea); return; }
       if (d.act === "demo-schedule") { demoScheduleEditor(idea); return; }
       if (d.act === "demo-remove") list.splice(list.indexOf(idea), 1);
       else if (d.act === "demo-publish" || d.act === "demo-unpublish") idea.publishedAt = d.act === "demo-publish" ? istNow() : "";
       else if (d.act === "demo-image") { idea.imgSeed = (idea.imgSeed || 0) + 1; idea.finalApproved = false; }
-      else if (d.act === "demo-final" || d.act === "demo-unfinal") idea.finalApproved = d.act === "demo-final";
+      else if (d.act === "demo-final" || d.act === "demo-unfinal") { idea.finalApproved = d.act === "demo-final"; if (S.demoOpen) S.demoOpen[`graphics:${idea.id}`] = false; }
       else {
         idea.approved = d.act === "demo-approve";
         if (!idea.approved) idea.finalApproved = false;
+        if (S.demoOpen) S.demoOpen[`ideas:${idea.id}`] = false;
         // Suggested times follow the late approval; times you typed yourself stay as written.
         if (!idea.manual) { idea.baseTime ||= idea.time; idea.time = idea.approved ? addMin(idea.baseTime, recordDemoShift(s.id)) : idea.baseTime; }
       }
