@@ -736,18 +736,31 @@ const waitingPosts = (service) => items(service, "content").filter((i) => conten
 const firstLine = (text) => (text || "").split(/\n|(?<=[.!?])\s/).find((v) => v.trim()) || "";
 function postReview(i) {
   const r = contentRhythmPost(i.id), m = contentMeta(i.id), st = postStatus(i);
-  const btn = (a, t, pri = false) => `<button class="btn${pri ? " pri" : ""}" type="button" data-item="${a}" data-id="${i.id}" ${paused(i.service) ? "disabled" : ""}>${t}</button>`;
-  const changes = `<button class="linkish" type="button" data-item="edit" data-id="${i.id}">Request changes</button>`;
-  const where = `${dayLabel(i.due)} on ${esc(i.channel)}`;
-  const art = isCarousel(i) && i.body.trim()
-    ? `<div class="wk-slides" aria-label="${slideCount(i)} carousel slides">${Array.from({ length: slideCount(i) }, (_, n) => `<img width="220" height="220" loading="lazy" src="${slideSrc(i, n + 1)}" alt="Slide ${n + 1} of ${slideCount(i)}">`).join("")}</div>`
-    : `<img class="wk-art" width="300" height="300" src="${slideSrc(i, 1)}" alt="Graphic for ${esc(i.title)}">`;
-  const formatSwitch = `<div class="wk-format" role="group" aria-label="Post format">${[["single", "Single image"], ["carousel", "Carousel"]].map(([f, t]) => `<button type="button" class="${(r.format || "single") === f ? "on" : ""}" aria-pressed="${(r.format || "single") === f}" data-item="set-format" data-format="${f}" data-id="${i.id}" ${paused(i.service) ? "disabled" : ""}>${t}</button>`).join("")}</div>`;
-  if (st.step === 1) return `<div class="wk-review"><div><span class="lbl">Idea for ${where}</span><p class="wk-idea">${esc(m.brief || i.title)}</p>${formatSwitch}<p class="note">If you approve, the caption and ${isCarousel(i) ? "slides are" : "graphic are"} prepared for your final check. The system picks the posting time.</p></div><div class="actions">${btn("approve-idea", "Approve idea", true)}${btn("reject", "Reject")}${changes}</div></div>`;
-  const final = isCarousel(i) ? "wk-review wk-final wk-carousel" : "wk-review wk-final";
-  if (st.label === "Approve post") return `<div class="${final}">${art}<div><span class="lbl">Final post for ${where}</span><div class="draft">${esc(i.body)}</div><div class="actions">${btn("approve-final", "Approve post", true)}${btn("reject", "Reject")}${changes}</div></div></div>`;
-  if (st.step === 3 && i.body.trim()) return `<div class="${final}">${art}<div><span class="lbl">${esc(st.label)} · ${where}</span><div class="draft">${esc(i.body)}</div>${m.publish_error ? `<p class="note warn-note">${esc(m.publish_error)}</p>` : ""}${i.state === "done" && safeUrl(m.posted_url) ? `<a href="${esc(safeUrl(m.posted_url))}" target="_blank" rel="noopener noreferrer">Open published post</a>` : ""}<div class="actions">${i.state === "approved" ? changes : ""}</div></div></div>`;
-  return `<div class="wk-review"><div><span class="lbl">${esc(st.label)}</span><p class="wk-idea">${esc(m.brief || i.title)}</p>${r.error ? `<p class="note warn-note" role="alert">${esc(r.error)}</p>` : '<p class="note">The caption and graphic are being prepared. This list refreshes by itself.</p>'}</div><div class="actions">${r.error ? changes : ""}</div></div>`;
+  const off = paused(i.service) ? "disabled" : "";
+  const when = `${dayLabel(i.due)}${i.state === "approved" || i.state === "done" || st.step >= 2 ? ` · ${(i.due_time || "").replace(/^0/, "")}` : ""}`;
+  // Where the post is: idea approved, post approved, live.
+  const steps = [["Idea", r.idea_approved || i.state !== "pending"], ["Post", ["approved", "done"].includes(i.state)], ["Goes live", i.state === "done"]];
+  const current = steps.findIndex(([, done]) => !done);
+  const tracker = `<ol class="pv-steps">${steps.map(([label, done], n) => `<li class="${done ? "done" : n === current ? "cur" : ""}"><span>${done ? "✓" : n + 1}</span>${label}</li>`).join("")}</ol>`;
+  // The post as people will see it: account, caption, then image or swipeable slides.
+  const media = !i.body.trim() ? `<div class="pv-pending">${st.step === 1 ? `The ${isCarousel(i) ? "slides" : "graphic"} and caption are made after you approve this idea.` : "Making the caption and graphic…"}</div>`
+    : isCarousel(i) ? `<div class="pv-slides">${Array.from({ length: slideCount(i) }, (_, n) => `<img loading="lazy" src="${slideSrc(i, n + 1)}" alt="Slide ${n + 1} of ${slideCount(i)}">`).join("")}</div><p class="pv-hint">${slideCount(i)} slides · swipe</p>`
+    : `<img class="pv-image" loading="lazy" src="${slideSrc(i, 1)}" alt="Post graphic">`;
+  const text = i.body.trim() ? `<div class="pv-text">${esc(i.body)}</div>` : `<div class="pv-text pv-idea"><b>${esc(i.title)}</b>\n${esc(m.brief || "")}</div>`;
+  const preview = `<article class="pv-post" aria-label="Preview of the ${esc(i.channel)} post"><header><span class="pv-avatar">V</span><span><b>Voxel1</b><small>${esc(i.channel)} · ${esc(when)}</small></span></header>${text}${media}</article>`;
+  // The decision.
+  const waiting = waitingPosts(i.service), at = waiting.findIndex((w) => w.id === i.id);
+  const change = `<button class="linkish" type="button" data-item="edit" data-id="${i.id}" ${off}>Request changes</button>`;
+  let decide = "";
+  if (st.step === 1) decide = `<p class="pv-q">Is this a good idea for ${esc(dayLabel(i.due))}?</p><div class="wk-format" role="group" aria-label="Post format">${[["single", "Single image"], ["carousel", "Carousel"]].map(([f, t]) => `<button type="button" class="${(r.format || "single") === f ? "on" : ""}" aria-pressed="${(r.format || "single") === f}" data-item="set-format" data-format="${f}" data-id="${i.id}" ${off}>${t}</button>`).join("")}</div>
+      <div class="pv-act"><button class="btn pri" type="button" data-item="approve-idea" data-id="${i.id}" ${off}>Approve idea</button><button class="btn" type="button" data-item="reject" data-id="${i.id}" ${off}>Reject</button></div>${change}`;
+  else if (st.label === "Approve post") decide = `<p class="pv-q">Post this on ${esc(dayLabel(i.due))}?</p><p class="note">The system picks the time: ${esc((i.due_time || "").replace(/^0/, ""))} IST.</p>
+      <div class="pv-act"><button class="btn pri" type="button" data-item="approve-final" data-id="${i.id}" ${off}>Approve post</button><button class="btn" type="button" data-item="reject" data-id="${i.id}" ${off}>Reject</button></div>${change}`;
+  else if (i.state === "approved") decide = `<p class="pv-q">Scheduled</p><p class="note">Goes out ${esc(contentTime(m.scheduled_at))}.${i.channel === "Facebook" ? "" : ` ${esc(i.channel)} is posted by hand for now.`}</p>${m.publish_error ? `<p class="note warn-note">${esc(m.publish_error)}</p>` : ""}${change}`;
+  else if (i.state === "done") decide = `<p class="pv-q">Published</p>${safeUrl(m.posted_url) ? `<a href="${esc(safeUrl(m.posted_url))}" target="_blank" rel="noopener noreferrer">Open the live post</a>` : ""}`;
+  else if (r.error) decide = `<p class="pv-q">Needs attention</p><p class="note warn-note">${esc(r.error)}</p>${change}`;
+  else decide = `<p class="pv-q">Being prepared</p><p class="note">The caption and graphic appear here when ready.</p>`;
+  return `<div class="pv">${tracker}${preview}<aside class="pv-decide">${at >= 0 ? `<span class="pv-count">${at + 1} of ${waiting.length} waiting</span>` : ""}${stHtml(st.cls, st.label)}${decide}</aside></div>`;
 }
 function emails(s) {
   const all = items(s.id, "outreach").sort(byDue);
@@ -771,18 +784,19 @@ function content(s) {
   const rows = days.map((day, n) => {
     const posts = managed.filter((i) => i.due === day).sort(byDue);
     const date = `<td class="wk-date"><b>${esc(dayLabel(day))}</b>${n === 0 ? '<span class="sub">Today</span>' : ""}</td>`;
+    const statusCell = (html) => `<td class="wk-status">${html}</td>`;
     if (!posts.length) {
       const d = record(day);
       const status = d?.state === "generating" ? stHtml("run", "Preparing idea…") : d?.state === "failed" ? stHtml("you", "Couldn't prepare the idea") : stHtml("later", "Not proposed yet");
-      return `<tr class="wk-empty">${date}<td colspan="2"><span class="muted">${d?.state === "failed" ? esc(d.error) : "The idea for this day is proposed automatically."}</span></td><td>${status}</td></tr>`;
+      return `<tr class="wk-empty">${date}<td class="wk-post" colspan="2"><span class="muted">${d?.state === "failed" ? esc(d.error) : "The idea for this day is proposed automatically."}</span></td>${statusCell(status)}</tr>`;
     }
     return posts.map((i) => {
       const r = contentRhythmPost(i.id), st = postStatus(i), open = S.openPost === i.id;
       const showArt = i.body.trim() && (r.preparation === "ready" || ["approved", "done"].includes(i.state));
       return `<tr class="click${open ? " open" : ""}${st.you ? " wk-you" : ""}" data-act="post" data-post="${i.id}" tabindex="0" aria-expanded="${open}">${date}
-        <td><b class="strong">${esc(i.title)}</b><span class="sub">${esc(i.channel)} · ${esc(formatLabel(i))}</span></td>
-        <td><div class="wk-content">${showArt ? `<img class="wk-thumb" width="44" height="44" loading="lazy" src="/api/growth/graphics/${i.id}.${r.custom_graphic ? "png" : "svg"}?revision=${i.revision}" alt="">` : ""}<span>${esc(firstLine(showArt ? i.body : contentMeta(i.id).brief) || "Idea only")}</span></div></td>
-        <td>${stHtml(st.cls, st.label)}</td></tr>${open ? `<tr class="wk-detail"><td colspan="4">${postReview(i)}</td></tr>` : ""}`;
+        <td class="wk-post"><b class="strong">${esc(i.title)}</b><span class="sub">${esc(i.channel)} · ${esc(formatLabel(i))}</span></td>
+        <td class="wk-cell"><div class="wk-content">${showArt ? `<img class="wk-thumb" width="44" height="44" loading="lazy" src="/api/growth/graphics/${i.id}.${r.custom_graphic ? "png" : "svg"}?revision=${i.revision}" alt="">` : ""}<span>${esc(firstLine(showArt ? i.body : contentMeta(i.id).brief) || "Idea only")}</span></div></td>
+        ${statusCell(stHtml(st.cls, st.label))}</tr>${open ? `<tr class="wk-detail"><td colspan="4">${postReview(i)}</td></tr>` : ""}`;
     }).join("");
   }).join("");
   const waiting = waitingPosts(s.id), ideas = waiting.filter((i) => postStatus(i).step === 1);
