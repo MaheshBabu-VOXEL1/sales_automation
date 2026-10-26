@@ -142,6 +142,8 @@ dialog.sheet form { padding: 20px 22px; display: flex; flex-direction: column; g
 .activity-summary .phases { padding: 20px; }
 .phs.content-entry { text-align:left;width:100%;cursor:pointer; }
 .phs.content-entry:hover { border-color:var(--warn);background:var(--warn-bg); }
+.phs.content-top { margin:0 0 14px;width:280px;max-width:100%; }
+.phs.content-top[aria-current="true"] { border-color:var(--warn);background:var(--warn-bg); }
 .phs .mbar { display:block;width:100%; }
 .content-approval-pair { display:flex;flex-wrap:wrap;gap:10px;margin:16px 0; }
 .content-approval-pair span { padding:8px 12px;background:var(--soft);border-radius:8px;font-size:12px; }

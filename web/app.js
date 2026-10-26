@@ -342,14 +342,6 @@ function rhythm(s) {
   const full = S.growth.campaigns.find((c) => c.service === s.id)?.full_rhythm;
   const rows = todayRows(s.id);
   const later = items(s.id, "task").filter((i) => i.state === "pending" && i.due && i.due > today()).sort(byDue);
-  const groups = [["Marketing", ["Marketing"]], ["Content", ["Content"]], ["BD", ["BD"]], ["Outreach", ["Outreach"]], ["Sales", ["Sales", "Account"]]];
-  const tasks = rows.filter((r) => r.kind === "task");
-  const phases = groups.map(([name, labels]) => {
-    const it = tasks.filter((r) => labels.includes(r.label));
-    const d = it.filter((r) => r.state === "done").length;
-    const inner = `<span class="h"><span class="ty ${name}">${name === "Sales" ? "Sales &amp; account" : name}</span><span class="num">${d}/${it.length}</span></span><span class="mbar"><i style="width:${it.length ? (d / it.length) * 100 : 0}%"></i></span>`;
-    return name === "Content" ? `<button class="phs content-entry" type="button" data-view="content" aria-label="Open Content workspace">${inner}</button>` : `<div class="phs">${inner}</div>`;
-  }).join("");
   const row = (i) => {
     const l = i.lead_id ? lead(i.lead_id) : null;
     const typeCell = i.kind === "task" ? (i.label ? `<span class="ty ${esc(i.label)}">${esc(i.label)}</span>` : '<span class="ty plain">Task</span>') : `<span class="ty Content">${i.kind === "brief" ? "Review brief" : i.kind === "room" ? "Lead room" : i.kind === "content" ? "Content" : "Outreach"}</span>`;
@@ -357,7 +349,7 @@ function rhythm(s) {
       <td><b class="strong">${esc(i.title)}</b>${l ? `<span class="sub">Lead: <button class="linkish" type="button" data-lead="${l.id}">${esc(l.company)}</button></span>` : ""}${i.kind !== "task" ? `<span class="sub">${esc(i.channel)} draft${i.label ? " · " + esc(i.label) : ""}</span>` : ""}${draftText(i)}${itemButtons(i)}</td>
       <td>${who(i.owner)}</td><td>${itemStatus(i)}</td></tr>`;
   };
-  return `<section class="panel activity-summary" aria-label="Today's activity summary"><div class="phases">${phases}</div></section>${rhythmTimeline(s)}
+  return `${rhythmTimeline(s)}
   <section class="panel">
     <div class="panel-h"><div><h2>Today’s plan</h2><span class="note">Saved tasks and generated drafts awaiting your review.</span></div>
       <div class="actions"><button class="btn" type="button" data-act="routine">Add rhythm to today’s plan</button><button class="btn pri" type="button" data-act="new-task">New task</button></div></div>
@@ -834,6 +826,8 @@ function main() {
   const l = S.lead ? lead(S.lead) : null;
   if (l) { $("main").innerHTML = h + room(s, l); return; }
   const n = pendingDrafts(s.id).length;
+  const ct = todayRows(s.id).filter((r) => r.kind === "task" && r.label === "Content"), cd = ct.filter((r) => r.state === "done").length;
+  h += `<button class="phs content-entry content-top" type="button" data-view="content" aria-label="Open Content workspace" aria-current="${S.view === "content"}"><span class="h"><span class="ty Content">Content</span><span class="num">${cd}/${ct.length}</span></span><span class="mbar"><i style="width:${ct.length ? (cd / ct.length) * 100 : 0}%"></i></span></button>`;
   h += `<div class="tabs" role="tablist">
     <button class="tab" role="tab" type="button" data-view="today" aria-selected="${S.view === "today"}">Daily rhythm</button>
     <button class="tab" role="tab" type="button" data-view="leads" aria-selected="${S.view === "leads"}">Leads <span class="cnt">${activeLeads(s.id).length}</span></button>
