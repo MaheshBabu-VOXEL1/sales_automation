@@ -335,6 +335,8 @@ a, .linkish { color: var(--link); }
 .pv-count { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .pv-q { margin: 4px 0 0; font-size: 18px; font-weight: 600; color: var(--fg); }
 .pv-decide .note { margin: 0; }
+.pv-note { display: flex; flex-direction: column; gap: 6px; width: 100%; font-size: 13px; font-weight: 600; color: var(--muted); }
+.pv-note textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 8px; background: var(--surface); color: var(--fg); font: 400 14px/1.5 inherit; font-family: inherit; }
 .pv-act { display: flex; gap: 8px; width: 100%; }
 .pv-act .btn { height: 44px; padding: 0 18px; font-size: 15px; }
 .pv-act .btn.pri { flex: 1; max-width: 240px; justify-content: center; }

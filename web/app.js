@@ -738,29 +738,17 @@ function postReview(i) {
   const r = contentRhythmPost(i.id), m = contentMeta(i.id), st = postStatus(i);
   const off = paused(i.service) ? "disabled" : "";
   const when = `${dayLabel(i.due)}${i.state === "approved" || i.state === "done" || st.step >= 2 ? ` · ${(i.due_time || "").replace(/^0/, "")}` : ""}`;
-  // Where the post is: idea approved, post approved, live.
-  const steps = [["Idea", r.idea_approved || i.state !== "pending"], ["Post", ["approved", "done"].includes(i.state)], ["Goes live", i.state === "done"]];
-  const current = steps.findIndex(([, done]) => !done);
-  const tracker = `<ol class="pv-steps">${steps.map(([label, done], n) => `<li class="${done ? "done" : n === current ? "cur" : ""}"><span>${done ? "✓" : n + 1}</span>${label}</li>`).join("")}</ol>`;
   // The post as people will see it: account, caption, then image or swipeable slides.
   const media = !i.body.trim() ? `<div class="pv-pending">${st.step === 1 ? `The ${isCarousel(i) ? "slides" : "graphic"} and caption are made after you approve this idea.` : "Making the caption and graphic…"}</div>`
     : isCarousel(i) ? `<div class="pv-slides">${Array.from({ length: slideCount(i) }, (_, n) => `<img loading="lazy" src="${slideSrc(i, n + 1)}" alt="Slide ${n + 1} of ${slideCount(i)}">`).join("")}</div><p class="pv-hint">${slideCount(i)} slides · swipe</p>`
     : `<img class="pv-image" loading="lazy" src="${slideSrc(i, 1)}" alt="Post graphic">`;
   const text = i.body.trim() ? `<div class="pv-text">${esc(i.body)}</div>` : `<div class="pv-text pv-idea"><b>${esc(i.title)}</b>\n${esc(m.brief || "")}</div>`;
   const preview = `<article class="pv-post" aria-label="Preview of the ${esc(i.channel)} post"><header><span class="pv-avatar">V</span><span><b>Voxel1</b><small>${esc(i.channel)} · ${esc(when)}</small></span></header>${text}${media}</article>`;
-  // The decision.
-  const waiting = waitingPosts(i.service), at = waiting.findIndex((w) => w.id === i.id);
-  const change = `<button class="linkish" type="button" data-item="revise" data-id="${i.id}" ${off}>${st.step === 1 ? "Change the idea" : "Change something"}</button>`;
-  let decide = "";
-  if (st.step === 1) decide = `<p class="pv-q">Is this a good idea for ${esc(dayLabel(i.due))}?</p><div class="wk-format" role="group" aria-label="Post format">${[["single", "Single image"], ["carousel", "Carousel"]].map(([f, t]) => `<button type="button" class="${(r.format || "single") === f ? "on" : ""}" aria-pressed="${(r.format || "single") === f}" data-item="set-format" data-format="${f}" data-id="${i.id}" ${off}>${t}</button>`).join("")}</div>
-      <div class="pv-act"><button class="btn pri" type="button" data-item="approve-idea" data-id="${i.id}" ${off}>Approve idea</button><button class="btn" type="button" data-item="reject" data-id="${i.id}" ${off}>Reject</button></div>${change}`;
-  else if (st.label === "Approve post") decide = `<p class="pv-q">Post this on ${esc(dayLabel(i.due))}?</p><p class="note">The system picks the time: ${esc((i.due_time || "").replace(/^0/, ""))} IST.</p>
-      <div class="pv-act"><button class="btn pri" type="button" data-item="approve-final" data-id="${i.id}" ${off}>Approve post</button><button class="btn" type="button" data-item="reject" data-id="${i.id}" ${off}>Reject</button></div>${change}`;
-  else if (i.state === "approved") decide = `<p class="pv-q">Scheduled</p><p class="note">Goes out ${esc(contentTime(m.scheduled_at))}.${i.channel === "Facebook" ? "" : ` ${esc(i.channel)} is posted by hand for now.`}</p>${m.publish_error ? `<p class="note warn-note">${esc(m.publish_error)}</p>` : ""}${change}`;
-  else if (i.state === "done") decide = `<p class="pv-q">Published</p>${safeUrl(m.posted_url) ? `<a href="${esc(safeUrl(m.posted_url))}" target="_blank" rel="noopener noreferrer">Open the live post</a>` : ""}`;
-  else if (r.error) decide = `<p class="pv-q">Needs attention</p><p class="note warn-note">${esc(r.error)}</p>${change}`;
-  else decide = `<p class="pv-q">Being prepared</p><p class="note">The caption and graphic appear here when ready.</p>`;
-  return `<div class="pv">${tracker}${preview}<aside class="pv-decide">${at >= 0 ? `<span class="pv-count">${at + 1} of ${waiting.length} waiting</span>` : ""}${stHtml(st.cls, st.label)}${decide}</aside></div>`;
+  // Beside it: a plain text box for the edit you recommend, and approve / reject.
+  const approve = st.step === 1 ? ["approve-idea", "Approve idea"] : st.label === "Approve post" ? ["approve-final", "Approve post"] : null;
+  const note = i.state === "done" || i.state === "rejected" ? "" : `<label class="pv-note"><span>Recommend an edit</span><textarea id="pv-note-${i.id}" rows="4" maxlength="2000" placeholder="e.g. Shorter, and mention Riyadh" ${off}></textarea></label><button class="btn" type="button" data-item="send-note" data-id="${i.id}" ${off}>Send edit</button>`;
+  const acts = approve ? `<div class="pv-act"><button class="btn pri" type="button" data-item="${approve[0]}" data-id="${i.id}" ${off}>${approve[1]}</button><button class="btn" type="button" data-item="reject" data-id="${i.id}" ${off}>Reject</button></div>` : "";
+  return `<div class="pv">${preview}<aside class="pv-decide">${note}${acts}${r.error ? `<p class="note warn-note">${esc(r.error)}</p>` : ""}</aside></div>`;
 }
 function emails(s) {
   const all = items(s.id, "outreach").sort(byDue);
@@ -1071,6 +1059,12 @@ async function itemAction(action, id, data = {}) {
   if (!i) return;
   if (action === "open-content") { S.page = "service"; S.sel = i.service; S.lead = null; S.view = "content"; render(); return; }
   const workflow = (name, values = {}) => api(`/api/growth/content/${id}`, { method: "PATCH", body: JSON.stringify({ action: name, revision: i.revision, ...values }) });
+  if (action === "send-note") {
+    const note = document.getElementById(`pv-note-${i.id}`)?.value.trim();
+    if (!note) return;
+    await run(() => workflow("request-changes", { note }), "Sent. The post is made again with your edit.").catch(() => {});
+    return;
+  }
   if (action === "revise") {
     const idea = !contentRhythmPost(i.id)?.idea_approved;
     openEditor({

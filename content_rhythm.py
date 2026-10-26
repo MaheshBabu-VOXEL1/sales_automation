@@ -116,9 +116,9 @@ def approve_final(db, run, item_id, revision, pngs):
 def request_changes(db, run, item_id, payload):
     """One note instead of an editing form.
 
-    Idea not yet approved: the note replaces the idea text and it waits for approval again.
-    Prepared or scheduled post: the note is added to the brief, the caption and graphic are cleared and
-    remade by the worker with it, and the post comes back for final approval (a scheduled post is unscheduled)."""
+    The note is added to the brief as a recommended edit. Idea not yet approved: it waits for approval again.
+    Prepared or scheduled post: the caption and graphic are cleared and remade by the worker with it, and the
+    post comes back for final approval (a scheduled post is unscheduled)."""
     note = growth.text(payload, "note", 2000, True)
     item = run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone()
     meta = run(db, "SELECT idea_approved FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
@@ -132,12 +132,10 @@ def request_changes(db, run, item_id, payload):
                   (0 if meta["idea_approved"] else 1, growth.stamp(), item_id, item["revision"]))
     if changed.rowcount != 1:
         raise growth.Conflict("This post changed. Reload and try again.")
-    if not meta["idea_approved"]:
-        run(db, "UPDATE content_workflow SET brief=? WHERE item_id=?", (note, item_id))
-    else:
-        brief = run(db, "SELECT brief FROM content_workflow WHERE item_id=?", (item_id,)).fetchone()
-        run(db, "UPDATE content_workflow SET brief=?, reviewed=0, scheduled_at='', publish_state='', publish_error='' WHERE item_id=?",
-            (((brief["brief"] if brief else "") + "\n\nChange requested: " + note).strip()[:3000], item_id))
+    brief = run(db, "SELECT brief FROM content_workflow WHERE item_id=?", (item_id,)).fetchone()
+    run(db, "UPDATE content_workflow SET brief=?, reviewed=0, scheduled_at='', publish_state='', publish_error='' WHERE item_id=?",
+        (((brief["brief"] if brief else "") + "\n\nChange requested: " + note).strip()[:3000], item_id))
+    if meta["idea_approved"]:
         run(db, "UPDATE content_rhythm_posts SET preparation='', error='', image_data='', approved_png='', approved_slides='', approved_revision=0 WHERE item_id=?", (item_id,))
     growth.event(db, run, item["service"], item_id, None, "content_change_requested", {"note": note[:300], "stage": "post" if meta["idea_approved"] else "idea"})
     return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone())

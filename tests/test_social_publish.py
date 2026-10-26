@@ -217,7 +217,7 @@ class CarouselTest(unittest.TestCase):
             server.run(db, "UPDATE content_rhythm_posts SET idea_approved=0, preparation='' WHERE item_id=?", (idea["id"],))
             content_rhythm.request_changes(db, server.run, idea["id"], {"note": "A post about Revit families", "revision": idea["revision"]})
             brief = server.run(db, "SELECT brief FROM content_workflow WHERE item_id=?", (idea["id"],)).fetchone()["brief"]
-        self.assertEqual(brief, "A post about Revit families")
+        self.assertTrue(brief.endswith("Change requested: A post about Revit families"))  # added to the idea, not replacing it
 
 if __name__ == "__main__":
     unittest.main()
