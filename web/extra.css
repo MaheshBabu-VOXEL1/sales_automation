@@ -170,6 +170,25 @@ dialog.sheet form { padding: 20px 22px; display: flex; flex-direction: column; g
 .is-done .rhythm-status { background:var(--ok-bg);color:var(--ok); }
 .rhythm-detail { margin:0 22px 12px 140px;padding:14px 18px;border:1px solid var(--line);border-radius:8px;background:var(--sub);line-height:1.7; }
 .rhythm-detail > div + div { margin-top:5px; }
+.demo-ideas { display:grid;gap:12px;line-height:1.5; }
+.demo-ideas .content-list { display:grid;gap:12px; }
+.demo-idea { background:var(--surface); }
+.demo-idea h3 { margin:4px 0 6px; }
+.demo-platforms { display:flex;flex-wrap:wrap;gap:10px; }
+/* Flex, not the shared grid: the caption keeps a readable width and the image wraps below when narrow. */
+.content-preview.demo-creative { display:flex;flex-wrap:wrap;align-items:flex-start;gap:20px; }
+.demo-creative > div { flex:1 1 280px;min-width:0; }
+.demo-creative > figure { flex:0 1 320px;max-width:320px; }
+.demo-creative .draft { white-space:pre-wrap;overflow-wrap:break-word;line-height:1.6; }
+.demo-creative .lbl + .note { margin-top:4px; }
+.demo-creative .draft + .lbl { display:block;margin-top:12px; }
+.demo-creative img { width:100%;height:auto;border-radius:10px;border:1px solid var(--line); }
+.demo-post-row { display:flex;flex-wrap:wrap;gap:16px;margin:16px 0; }
+.demo-post { flex:0 1 300px;min-width:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface); }
+.demo-post-h { display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px; }
+.demo-post img { display:block;width:100%;height:auto; }
+.demo-post p { margin:0;padding:10px 12px 14px;white-space:pre-wrap;overflow-wrap:break-word;line-height:1.5; }
+.demo-banner { margin:0;padding:8px 12px;border-radius:8px;background:var(--warn-bg);color:var(--warn); }
 .rhythm-now { position:relative;display:grid;grid-template-columns:76px 24px auto 1fr;align-items:center;gap:12px;padding:8px 22px;color:#269df2;font-size:12px;font-weight:600; }
 .rhythm-now time { color:inherit; }
 .rhythm-now .rhythm-node { width:14px;height:14px;border-color:var(--surface);background:#269df2;box-shadow:0 0 0 2px var(--line2); }
