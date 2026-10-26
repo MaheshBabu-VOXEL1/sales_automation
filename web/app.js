@@ -746,7 +746,7 @@ function postReview(i) {
   const preview = `<article class="pv-post" aria-label="Preview of the ${esc(i.channel)} post"><header><span class="pv-avatar">V</span><span><b>Voxel1</b><small>${esc(i.channel)} · ${esc(when)}</small></span></header>${text}${media}</article>`;
   // Below it: the recommendation text, with regenerate and approve beside it.
   const approve = st.step === 1 ? "approve-idea" : st.label === "Approve post" ? "approve-final" : null;
-  const rec = i.state === "done" || i.state === "rejected" ? "" : `<div class="pv-rec"><textarea id="pv-note-${i.id}" rows="3" maxlength="2000" aria-label="Recommendation" placeholder="Recommendation, e.g. shorter, mention Riyadh" ${off}></textarea>
+  const rec = i.state === "done" || i.state === "rejected" ? "" : `<div class="pv-rec"><textarea id="pv-note-${i.id}" rows="2" maxlength="2000" aria-label="Recommendation" placeholder="Recommendation, e.g. shorter, mention Riyadh" ${off}></textarea>
     <div class="pv-side"><button class="btn" type="button" data-item="send-note" data-id="${i.id}" ${off}>Regen</button>${approve ? `<button class="btn pri" type="button" data-item="${approve}" data-id="${i.id}" ${off}>Approve</button><button class="linkish pv-reject" type="button" data-item="reject" data-id="${i.id}" ${off}>Reject</button>` : ""}</div></div>`;
   return `<div class="pv">${preview}${rec}${r.error ? `<p class="note warn-note">${esc(r.error)}</p>` : ""}</div>`;
 }

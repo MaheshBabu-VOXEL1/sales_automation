@@ -266,7 +266,7 @@ dialog.sheet form { padding: 20px 22px; display: flex; flex-direction: column; g
 .otab:hover { background: var(--soft); }
 .otab[aria-current="page"] { background: var(--surface); border-color: var(--line2); box-shadow: var(--sh1); font-weight: 600; }
 .otab .cnt.warn { background: var(--warn-bg); color: var(--warn); font-weight: 600; border-radius: 999px; padding: 1px 8px; font-size: 12px; }
-@media (max-width: 860px) {
+@media all {
   .tb { flex-wrap: wrap; }
   .secnav { order: 3; width: 100%; margin: 6px 0 0; overflow-x: auto; }
   .side.otabs { top: 0; padding: 8px 16px; }
@@ -312,11 +312,11 @@ a, .linkish { color: var(--link); }
 :root[data-theme="dark"] .av[class] { color: var(--link) !important; }
 
 /* ===== Post preview: the post as it will appear, plus one decision ===== */
-.pv { display: flex; flex-direction: column; gap: 10px; max-width: 480px; padding: 6px 0 4px; }
+.pv { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 12px; }
 .pv-rec { display: flex; gap: 8px; align-items: stretch; }
 .pv-rec textarea { flex: 1; min-width: 0; box-sizing: border-box; resize: vertical; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 10px; background: var(--surface); color: var(--fg); font: 400 14px/1.45 inherit; font-family: inherit; }
-.pv-side { display: flex; flex-direction: column; gap: 8px; width: 96px; flex: none; }
-.pv-side .btn { flex: 1; min-height: 40px; justify-content: center; font-size: 14px; }
+.pv-side { display: flex; flex-direction: column; gap: 6px; width: 92px; flex: none; }
+.pv-side .btn { height: 36px; padding: 0 12px; justify-content: center; font-size: 14px; }
 .pv-reject { align-self: center; font-size: 12px; color: var(--muted); }
 .pv-post { grid-area: post; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(13, 23, 38, .06); }
 .pv-post header { display: flex; align-items: center; gap: 10px; padding: 12px 14px 8px; }
@@ -326,15 +326,16 @@ a, .linkish { color: var(--link); }
 .pv-text { padding: 2px 14px 12px; font-size: 14px; line-height: 1.55; white-space: pre-line; color: var(--fg); }
 .pv-idea b { font-size: 15px; }
 .pv-image { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-top: 1px solid var(--line); background: var(--sub); }
-.pv-slides { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; border-top: 1px solid var(--line); background: var(--sub); scrollbar-width: thin; }
+.pv-slides { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; border-top: 1px solid var(--line); background: var(--sub); scrollbar-width: none; }
+.pv-slides::-webkit-scrollbar { display: none; }
 .pv-slides img { flex: none; width: 82%; aspect-ratio: 1; scroll-snap-align: start; border-right: 1px solid var(--line); }
 .pv-hint { margin: 0; padding: 8px 14px 10px; font-size: 12px; color: var(--muted); }
 .pv-pending { border-top: 1px dashed var(--line2); margin: 0 14px 14px; padding: 28px 14px; border-radius: 10px; background: var(--sub); color: var(--muted); font-size: 13px; text-align: center; }
 /* the old review styles are no longer used inside the preview */
 .wk-detail td { padding: 8px 22px 24px !important; }
 
-/* ===== Phones: each day is a card; the decision sticks to the bottom ===== */
-@media (max-width: 720px) {
+/* ===== Phone-only design: the same one-column layout at every width ===== */
+@media all {
   .tw table.wk, .tw table.wk tbody { display: block; }
   .tw table.wk thead { display: none; }
   .tw table.wk tr.click, .tw table.wk tr.wk-empty { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "date status" "post post" "cell cell"; gap: 6px 10px; padding: 14px 16px; }
@@ -348,8 +349,7 @@ a, .linkish { color: var(--link); }
   .pv-slides img { width: 88%; }
 }
 
-/* Phones: a one-row top bar, offering tabs pinned under nothing, open card tinted as a whole, Approve fixed to the bottom */
-@media (max-width: 720px) {
+@media all {
   .topbar { position: static; }
   #theme, #outlook, #pause-all, .tstats .ts { display: none !important; }
   .tb { flex-wrap: wrap; row-gap: 4px; }
@@ -360,3 +360,11 @@ a, .linkish { color: var(--link); }
   .tw table.wk tr.open { background: var(--sub); }
   .tw table.wk tr.wk-you { box-shadow: inset 3px 0 0 var(--warn); }
 }
+
+/* Wider screens get the phone layout in a centred phone-width column. */
+.topbar .tb, .shell, .side.otabs { max-width: 520px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
+.main { padding: 14px 12px 48px; }
+.tw { border-left: 0; border-right: 0; border-radius: 0; }
+.pv-rec textarea { min-height: 0; height: 78px; }
+.pv-hint { padding: 6px 14px 8px; font-size: 11px; }
+.tw table.wk tr.open td.wk-cell { display: none; }
