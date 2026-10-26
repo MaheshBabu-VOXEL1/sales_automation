@@ -409,6 +409,9 @@ def content_action(db, run, item_id, payload):
     if action == "set-format":
         import content_rhythm
         return content_rhythm.set_format(db, run, item_id, payload)
+    if action == "request-changes":
+        import content_rhythm
+        return content_rhythm.request_changes(db, run, item_id, payload)
     if action == "approve-final":
         rhythm = run(db, "SELECT idea_approved, preparation FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
         if not rhythm or not rhythm["idea_approved"] or rhythm["preparation"] != "ready":

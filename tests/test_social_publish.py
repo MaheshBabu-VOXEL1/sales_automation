@@ -200,5 +200,24 @@ class CarouselTest(unittest.TestCase):
                 content_rhythm.set_format(db, server.run, post["id"], {"format": "single", "revision": approved["revision"]})
 
 
+    def test_change_note_remakes_post_or_rewrites_idea(self):
+        from contextlib import closing
+        import content_rhythm
+        post = self.carousel()  # approved and scheduled
+        with closing(server.connect()) as db, db:
+            with self.assertRaises(ValueError):
+                content_rhythm.request_changes(db, server.run, post["id"], {"note": "", "revision": post["revision"]})
+            item = content_rhythm.request_changes(db, server.run, post["id"], {"note": "Shorter, mention Riyadh", "revision": post["revision"]})
+            meta = server.run(db, "SELECT p.preparation, p.approved_slides, w.brief, w.scheduled_at FROM content_rhythm_posts p JOIN content_workflow w ON w.item_id=p.item_id WHERE p.item_id=?", (post["id"],)).fetchone()
+        self.assertEqual((item["state"], item["body"]), ("pending", ""))  # back for approval, caption to be remade
+        self.assertEqual((meta["preparation"], meta["approved_slides"], meta["scheduled_at"]), ("", "", ""))
+        self.assertIn("Change requested: Shorter, mention Riyadh", meta["brief"])
+        idea = self.carousel(approved=False)
+        with closing(server.connect()) as db, db:
+            server.run(db, "UPDATE content_rhythm_posts SET idea_approved=0, preparation='' WHERE item_id=?", (idea["id"],))
+            content_rhythm.request_changes(db, server.run, idea["id"], {"note": "A post about Revit families", "revision": idea["revision"]})
+            brief = server.run(db, "SELECT brief FROM content_workflow WHERE item_id=?", (idea["id"],)).fetchone()["brief"]
+        self.assertEqual(brief, "A post about Revit families")
+
 if __name__ == "__main__":
     unittest.main()

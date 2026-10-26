@@ -750,7 +750,7 @@ function postReview(i) {
   const preview = `<article class="pv-post" aria-label="Preview of the ${esc(i.channel)} post"><header><span class="pv-avatar">V</span><span><b>Voxel1</b><small>${esc(i.channel)} · ${esc(when)}</small></span></header>${text}${media}</article>`;
   // The decision.
   const waiting = waitingPosts(i.service), at = waiting.findIndex((w) => w.id === i.id);
-  const change = `<button class="linkish" type="button" data-item="edit" data-id="${i.id}" ${off}>Request changes</button>`;
+  const change = `<button class="linkish" type="button" data-item="revise" data-id="${i.id}" ${off}>${st.step === 1 ? "Change the idea" : "Change something"}</button>`;
   let decide = "";
   if (st.step === 1) decide = `<p class="pv-q">Is this a good idea for ${esc(dayLabel(i.due))}?</p><div class="wk-format" role="group" aria-label="Post format">${[["single", "Single image"], ["carousel", "Carousel"]].map(([f, t]) => `<button type="button" class="${(r.format || "single") === f ? "on" : ""}" aria-pressed="${(r.format || "single") === f}" data-item="set-format" data-format="${f}" data-id="${i.id}" ${off}>${t}</button>`).join("")}</div>
       <div class="pv-act"><button class="btn pri" type="button" data-item="approve-idea" data-id="${i.id}" ${off}>Approve idea</button><button class="btn" type="button" data-item="reject" data-id="${i.id}" ${off}>Reject</button></div>${change}`;
@@ -965,7 +965,7 @@ function field(f) {
   const id = `f-${f.name}`;
   const req = f.required ? "required" : "";
   const label = `<span class="flabel">${esc(f.label)}${f.optional ? ' <span class="optional">(optional)</span>' : ""}</span>`;
-  if (f.type === "textarea") return `<label class="field ${f.full !== false ? "full" : ""}" for="${id}">${label}<textarea id="${id}" name="${f.name}" rows="${f.rows || 5}" maxlength="${f.max || 10000}" ${req}>${esc(f.value || "")}</textarea></label>`;
+  if (f.type === "textarea") return `<label class="field ${f.full !== false ? "full" : ""}" for="${id}">${label}<textarea id="${id}" name="${f.name}" rows="${f.rows || 5}" maxlength="${f.max || 10000}" ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ""} ${req}>${esc(f.value || "")}</textarea></label>`;
   if (f.type === "select") return `<label class="field ${f.full ? "full" : ""}" for="${id}">${label}<select id="${id}" name="${f.name}" ${req}>${f.options.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(f.value ?? "") ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
   return `<label class="field ${f.full ? "full" : ""}" for="${id}">${label}<input id="${id}" name="${f.name}" type="${f.type || "text"}" value="${esc(f.value ?? "")}" ${f.max ? `maxlength="${f.max}"` : ""} ${f.min !== undefined ? `min="${f.min}"` : ""} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ""} ${req}></label>`;
 }
@@ -1071,6 +1071,18 @@ async function itemAction(action, id, data = {}) {
   if (!i) return;
   if (action === "open-content") { S.page = "service"; S.sel = i.service; S.lead = null; S.view = "content"; render(); return; }
   const workflow = (name, values = {}) => api(`/api/growth/content/${id}`, { method: "PATCH", body: JSON.stringify({ action: name, revision: i.revision, ...values }) });
+  if (action === "revise") {
+    const idea = !contentRhythmPost(i.id)?.idea_approved;
+    openEditor({
+      title: idea ? "Change the idea" : "What should change?",
+      help: idea ? "Edit the idea in your own words. It stays waiting for your approval." : `The caption and ${isCarousel(i) ? "slides" : "graphic"} are made again with your note, then come back for your approval.${i.state === "approved" ? " It is taken off the schedule until then." : ""}`,
+      fields: [{ name: "note", label: idea ? "Idea" : "Your note", type: "textarea", rows: idea ? 5 : 3, max: 2000, required: true, full: true,
+        value: idea ? contentMeta(i.id).brief || i.title : "", placeholder: "e.g. Shorter, and mention Riyadh" }],
+      submitLabel: idea ? "Save idea" : "Remake it",
+      submit: (v) => workflow("request-changes", { note: v.note }),
+    });
+    return;
+  }
   if (action === "set-format") {
     const format = data.format;
     if (!format || format === (contentRhythmPost(i.id)?.format || "single")) return;
