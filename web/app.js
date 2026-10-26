@@ -781,7 +781,7 @@ function content(s) {
       const showArt = i.body.trim() && (r.preparation === "ready" || ["approved", "done"].includes(i.state));
       return `<tr class="click${open ? " open" : ""}${st.you ? " wk-you" : ""}" data-act="post" data-post="${i.id}" tabindex="0" aria-expanded="${open}">${date}
         <td><b class="strong">${esc(i.title)}</b><span class="sub">${esc(i.channel)} · ${esc(formatLabel(i))}</span></td>
-        <td class="wk-content">${showArt ? `<img class="wk-thumb" width="44" height="44" loading="lazy" src="/api/growth/graphics/${i.id}.${r.custom_graphic ? "png" : "svg"}?revision=${i.revision}" alt="">` : ""}<span>${esc(firstLine(showArt ? i.body : contentMeta(i.id).brief) || "Idea only")}</span></td>
+        <td><div class="wk-content">${showArt ? `<img class="wk-thumb" width="44" height="44" loading="lazy" src="/api/growth/graphics/${i.id}.${r.custom_graphic ? "png" : "svg"}?revision=${i.revision}" alt="">` : ""}<span>${esc(firstLine(showArt ? i.body : contentMeta(i.id).brief) || "Idea only")}</span></div></td>
         <td>${stHtml(st.cls, st.label)}</td></tr>${open ? `<tr class="wk-detail"><td colspan="4">${postReview(i)}</td></tr>` : ""}`;
     }).join("");
   }).join("");
