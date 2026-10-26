@@ -827,12 +827,13 @@ function main() {
   if (l) { $("main").innerHTML = h + room(s, l); return; }
   const n = pendingDrafts(s.id).length;
   const ct = todayRows(s.id).filter((r) => r.kind === "task" && r.label === "Content"), cd = ct.filter((r) => r.state === "done").length;
-  h += `<button class="phs content-entry content-top" type="button" data-view="content" aria-label="Open Content workspace" aria-current="${S.view === "content"}"><span class="h"><span class="ty Content">Content</span><span class="num">${cd}/${ct.length}</span></span><span class="mbar"><i style="width:${ct.length ? (cd / ct.length) * 100 : 0}%"></i></span></button>`;
+  h += `<button class="phs content-entry content-top" type="button" data-view="content" aria-label="Open Content workspace" aria-current="${S.view !== "leads"}"><span class="h"><span class="ty Content">Content</span><span class="num">${cd}/${ct.length}</span></span><span class="mbar"><i style="width:${ct.length ? (cd / ct.length) * 100 : 0}%"></i></span></button>`;
   h += `<div class="tabs" role="tablist">
-    <button class="tab" role="tab" type="button" data-view="today" aria-selected="${S.view === "today"}">Daily rhythm</button>
+    <button class="tab" role="tab" type="button" data-view="today" aria-selected="${S.view !== "leads"}">Daily rhythm</button>
     <button class="tab" role="tab" type="button" data-view="leads" aria-selected="${S.view === "leads"}">Leads <span class="cnt">${activeLeads(s.id).length}</span></button>
   </div>`;
-  h += S.view === "today" ? rhythm(s) : S.view === "leads" ? leads(s) : content(s);
+  // Content ships first: Daily rhythm shows the content rhythm for now; rhythm(s) is kept for the later rework.
+  h += S.view === "leads" ? leads(s) : content(s);
   $("main").innerHTML = h;
 }
 

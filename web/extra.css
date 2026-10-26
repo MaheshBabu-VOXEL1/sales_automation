@@ -188,6 +188,7 @@ dialog.sheet form { padding: 20px 22px; display: flex; flex-direction: column; g
 .demo-post-row { display:flex;flex-wrap:wrap;gap:16px;margin:16px 0; }
 .demo-post { flex:0 1 300px;min-width:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface); }
 .demo-post-h { display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px; }
+.demo-post-h .note { white-space:nowrap; }
 .demo-post img { display:block;width:100%;height:auto; }
 .demo-post p { margin:0;padding:10px 12px 14px;white-space:pre-wrap;overflow-wrap:break-word;line-height:1.5; }
 .demo-banner { margin:0;padding:8px 12px;border-radius:8px;background:var(--warn-bg);color:var(--warn); }
@@ -199,7 +200,11 @@ dialog.sheet form { padding: 20px 22px; display: flex; flex-direction: column; g
   .rhythm-activity summary { grid-template-columns:44px 18px minmax(0,1fr);gap:8px;padding:14px 12px; }
   .rhythm-track::before { left:72px; }
   .rhythm-status { grid-column:3;margin-top:2px; }
-  .rhythm-detail { margin-left:90px;margin-right:12px;padding:10px; }
+  /* Opened panels use the full card width on phones; the timeline indent left cards too narrow. */
+  .rhythm-detail { position:relative;z-index:1;margin:0 12px 12px;padding:10px; }
+  .demo-idea { padding:12px; }
+  .demo-post { flex-basis:100%; }
+  .phs.content-top { width:100%; }
   .rhythm-now { grid-template-columns:44px 18px auto 1fr;gap:8px;padding:8px 12px; }
   .rhythm-title strong { font-size:13px; }
 }
