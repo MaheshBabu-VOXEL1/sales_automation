@@ -312,13 +312,11 @@ a, .linkish { color: var(--link); }
 :root[data-theme="dark"] .av[class] { color: var(--link) !important; }
 
 /* ===== Post preview: the post as it will appear, plus one decision ===== */
-.pv { display: grid; grid-template-columns: minmax(0, 460px) minmax(240px, 1fr); grid-template-areas: "steps steps" "post decide"; gap: 16px 28px; align-items: start; padding: 6px 0 4px; }
-.pv-steps { grid-area: steps; display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; font-size: 13px; color: var(--faint); }
-.pv-steps li { display: flex; align-items: center; gap: 8px; }
-.pv-steps li + li::before { content: ""; width: 28px; height: 2px; border-radius: 2px; background: var(--line2); margin-right: 2px; }
-.pv-steps span { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line2); font-size: 11px; font-weight: 700; }
-.pv-steps li.done { color: var(--ok); } .pv-steps li.done span { background: var(--ok); border-color: var(--ok); color: var(--surface); }
-.pv-steps li.cur { color: var(--fg); font-weight: 600; } .pv-steps li.cur span { border-color: var(--warn); color: var(--warn); }
+.pv { display: flex; flex-direction: column; gap: 10px; max-width: 480px; padding: 6px 0 4px; }
+.pv-rec { display: flex; gap: 8px; align-items: stretch; }
+.pv-rec textarea { flex: 1; min-width: 0; box-sizing: border-box; resize: vertical; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 10px; background: var(--surface); color: var(--fg); font: 400 14px/1.45 inherit; font-family: inherit; }
+.pv-side { display: flex; flex-direction: column; gap: 8px; width: 96px; flex: none; }
+.pv-side .btn { flex: 1; min-height: 40px; justify-content: center; font-size: 14px; }
 .pv-post { grid-area: post; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(13, 23, 38, .06); }
 .pv-post header { display: flex; align-items: center; gap: 10px; padding: 12px 14px 8px; }
 .pv-post header b { display: block; font-size: 14px; }
@@ -331,15 +329,6 @@ a, .linkish { color: var(--link); }
 .pv-slides img { flex: none; width: 82%; aspect-ratio: 1; scroll-snap-align: start; border-right: 1px solid var(--line); }
 .pv-hint { margin: 0; padding: 8px 14px 10px; font-size: 12px; color: var(--muted); }
 .pv-pending { border-top: 1px dashed var(--line2); margin: 0 14px 14px; padding: 28px 14px; border-radius: 10px; background: var(--sub); color: var(--muted); font-size: 13px; text-align: center; }
-.pv-decide { grid-area: decide; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; position: sticky; top: 130px; }
-.pv-count { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.pv-q { margin: 4px 0 0; font-size: 18px; font-weight: 600; color: var(--fg); }
-.pv-decide .note { margin: 0; }
-.pv-note { display: flex; flex-direction: column; gap: 6px; width: 100%; font-size: 13px; font-weight: 600; color: var(--muted); }
-.pv-note textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 8px; background: var(--surface); color: var(--fg); font: 400 14px/1.5 inherit; font-family: inherit; }
-.pv-act { display: flex; gap: 8px; width: 100%; }
-.pv-act .btn { height: 44px; padding: 0 18px; font-size: 15px; }
-.pv-act .btn.pri { flex: 1; max-width: 240px; justify-content: center; }
 /* the old review styles are no longer used inside the preview */
 .wk-detail td { padding: 8px 22px 24px !important; }
 
@@ -355,12 +344,6 @@ a, .linkish { color: var(--link); }
   .tw table.wk td.wk-cell { grid-area: cell; }
   .tw table.wk tr.wk-detail { display: block; padding: 0; }
   .tw table.wk tr.wk-detail td { display: block; padding: 0 12px 0 !important; }
-  .pv { grid-template-columns: 1fr; grid-template-areas: "steps" "post" "decide"; gap: 12px; }
-  .pv-steps { overflow-x: auto; }
-  .pv-decide { position: sticky; bottom: 0; top: auto; z-index: 5; margin: 0 -12px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -6px 18px rgba(13, 23, 38, .08); gap: 8px; }
-  .pv-decide .note, .pv-decide .st { display: none; }
-  .pv-q { font-size: 16px; }
-  .pv-act .btn.pri { max-width: none; }
   .pv-slides img { width: 88%; }
 }
 
@@ -375,6 +358,4 @@ a, .linkish { color: var(--link); }
   .tw table.wk tr.click td, .tw table.wk tr.open td { background: transparent !important; box-shadow: none !important; }
   .tw table.wk tr.open { background: var(--sub); }
   .tw table.wk tr.wk-you { box-shadow: inset 3px 0 0 var(--warn); }
-  .pv { padding-bottom: 150px; }
-  .pv-decide { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; z-index: 30; }
 }

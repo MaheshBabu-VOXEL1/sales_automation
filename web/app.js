@@ -744,11 +744,11 @@ function postReview(i) {
     : `<img class="pv-image" loading="lazy" src="${slideSrc(i, 1)}" alt="Post graphic">`;
   const text = i.body.trim() ? `<div class="pv-text">${esc(i.body)}</div>` : `<div class="pv-text pv-idea"><b>${esc(i.title)}</b>\n${esc(m.brief || "")}</div>`;
   const preview = `<article class="pv-post" aria-label="Preview of the ${esc(i.channel)} post"><header><span class="pv-avatar">V</span><span><b>Voxel1</b><small>${esc(i.channel)} · ${esc(when)}</small></span></header>${text}${media}</article>`;
-  // Beside it: a plain text box for the edit you recommend, and approve / reject.
-  const approve = st.step === 1 ? ["approve-idea", "Approve idea"] : st.label === "Approve post" ? ["approve-final", "Approve post"] : null;
-  const note = i.state === "done" || i.state === "rejected" ? "" : `<label class="pv-note"><span>Recommend an edit</span><textarea id="pv-note-${i.id}" rows="4" maxlength="2000" placeholder="e.g. Shorter, and mention Riyadh" ${off}></textarea></label><button class="btn" type="button" data-item="send-note" data-id="${i.id}" ${off}>Send edit</button>`;
-  const acts = approve ? `<div class="pv-act"><button class="btn pri" type="button" data-item="${approve[0]}" data-id="${i.id}" ${off}>${approve[1]}</button><button class="btn" type="button" data-item="reject" data-id="${i.id}" ${off}>Reject</button></div>` : "";
-  return `<div class="pv">${preview}<aside class="pv-decide">${note}${acts}${r.error ? `<p class="note warn-note">${esc(r.error)}</p>` : ""}</aside></div>`;
+  // Below it: the recommendation text, with regenerate and approve beside it.
+  const approve = st.step === 1 ? "approve-idea" : st.label === "Approve post" ? "approve-final" : null;
+  const rec = i.state === "done" || i.state === "rejected" ? "" : `<div class="pv-rec"><textarea id="pv-note-${i.id}" rows="3" maxlength="2000" aria-label="Recommendation" placeholder="Recommendation, e.g. shorter, mention Riyadh" ${off}></textarea>
+    <div class="pv-side"><button class="btn" type="button" data-item="send-note" data-id="${i.id}" ${off}>Regen</button>${approve ? `<button class="btn pri" type="button" data-item="${approve}" data-id="${i.id}" ${off}>Approve</button>` : ""}</div></div>`;
+  return `<div class="pv">${preview}${rec}${r.error ? `<p class="note warn-note">${esc(r.error)}</p>` : ""}</div>`;
 }
 function emails(s) {
   const all = items(s.id, "outreach").sort(byDue);
