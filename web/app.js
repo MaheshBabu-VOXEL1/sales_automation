@@ -207,12 +207,6 @@ function header(s) {
   const st = settings(s.id);
   const n = pendingDrafts(s.id).length;
   const badge = paused(s.id) ? '<span class="badge cold">Paused</span>' : n ? `<span class="badge warn">${n} need${n === 1 ? "s" : ""} you</span>` : '<span class="badge ok">Active</span>';
-  const leads = activeLeads(s.id);
-  const pipeline = leads.filter((l) => ["engaged", "meeting", "proposal", "negotiation"].includes(detail(l.id).stage)).length;
-  const plan = todayRows(s.id).filter((r) => r.kind === "task");
-  const done = plan.filter((r) => r.state === "done").length;
-  const goal = st.goal, won = wonCount(s.id);
-  const seg = goal ? `<span class="seg">${Array.from({ length: Math.min(goal, 20) }, (_, i) => `<i class="${i < won ? "won" : ""}"></i>`).join("")}</span>` : '<span>Set a goal to track progress</span>';
   const next = items(s.id, "task").filter((i) => i.state === "pending").sort(byDue)[0];
   const now = paused(s.id)
     ? `<b>Paused.</b> New searches, approvals and task completion are blocked until you resume. A search already running is not cancelled.`
@@ -223,13 +217,6 @@ function header(s) {
     <div class="ph-l"><span class="av lg av-${s.id === "training" ? "train" : s.id}">${s.code}</span><div style="min-width:0"><div class="title-row"><h1>${esc(s.name)}</h1>${badge}</div><p>${esc(st.strategy || "No strategy written yet.")}</p></div></div>
     <div class="ph-r"><button class="btn" type="button" data-act="edit-goal">Sales Goal</button><button class="btn" type="button" data-act="pause">${settings(s.id).paused ? "Resume workspace" : "Pause workspace"}</button></div>
   </div>
-  <section class="kpis" aria-label="Key figures">
-    <div class="kpi"><span>Sales goal ${esc(S.growth.sales_progress?.[s.id]?.quarter || "(all time)")}</span><b>${won}<small> / ${goal}</small></b>${seg}</div>
-    <div class="kpi"><span>Active leads</span><b>${leads.length}</b><span>${leads.filter((l) => l.email || l.phone).length} with email or phone</span></div>
-    <div class="kpi"><span>In pipeline</span><b>${pipeline}</b><span>engaged to negotiation</span></div>
-    <div class="kpi"><span>Today’s plan</span><b>${done}<small> / ${plan.length}</small></b><span>tasks done</span></div>
-    <div class="kpi ${n ? "warn" : ""}"><span>Needs you</span><b>${n}</b><span>drafts to approve</span></div>
-  </section>
   <div class="now"><span class="pulse${paused(s.id) || !next ? " off" : ""}"></span><span>${now}</span></div>`;
 }
 
