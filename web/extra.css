@@ -196,6 +196,12 @@ dialog.sheet form { padding: 20px 22px; display: flex; flex-direction: column; g
 .demo-compact-t { min-width:0; }
 .demo-compact h3 { margin:0 0 2px;font-size:15px; }
 .demo-compact .actions { margin-top:10px; }
+.demo-format { display:inline-flex;align-items:center;gap:6px;margin:4px 0 8px;padding:3px 10px;border-radius:20px;background:var(--soft);color:var(--muted);font-size:12px;font-weight:600; }
+.demo-slide-list { margin:10px 0 0;padding-left:20px;line-height:1.6;font-size:13px; }
+/* Slides scroll sideways like a carousel; a single image fills the row. */
+.demo-slides { display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px; }
+.demo-slides img { flex:0 0 100%;min-width:0;width:100%;height:auto;border-radius:10px;border:1px solid var(--line);scroll-snap-align:start; }
+.demo-slides.is-carousel img { flex-basis:82%; }
 .demo-banner { margin:0;padding:8px 12px;border-radius:8px;background:var(--warn-bg);color:var(--warn); }
 .rhythm-now { position:relative;display:grid;grid-template-columns:76px 24px auto 1fr;align-items:center;gap:12px;padding:8px 22px;color:#269df2;font-size:12px;font-weight:600; }
 .rhythm-now time { color:inherit; }

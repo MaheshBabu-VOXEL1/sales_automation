@@ -479,42 +479,60 @@ function contentCard(i) {
 }
 /* ---------- demo content ideas (browser only; Gemini replaces this later) ---------- */
 const DEMO_PLATFORMS = ["Facebook", "Instagram", "All"];
+// A fifth entry (slide headline + point after the cover) makes the idea a carousel; without it the idea is a single image.
 const DEMO_IDEAS = {
   bim: [
     ["Clash detection before site work", "Every clash we catch in the model is one less change on site. Here is how coordinated BIM saves days of rework on a typical project.", "Facebook", "16:00"],
-    ["LOD 300 vs LOD 400 in plain words", "LOD 300 shows what goes where. LOD 400 shows how it gets built. A quick guide to choosing the right level for your project stage.", "Instagram", "12:30"],
-    ["Scan-to-BIM for renovation projects", "Working on an existing building? A point cloud turned into a Revit model gives your team accurate as-built dimensions before design starts.", "All", "11:00"],
-    ["What a BIM coordinator does each week", "Model checks, clash reports, coordination meetings and updated sheets. A look at the weekly routine that keeps design teams aligned.", "Facebook", "17:30"],
+    ["LOD 300 vs LOD 400 in plain words", "LOD 300 shows what goes where. LOD 400 shows how it gets built. A quick guide to choosing the right level for your project stage.", "Instagram", "12:30",
+      [["LOD 300", "What goes where: size, shape and location."], ["LOD 400", "How it gets built: fabrication and assembly detail."], ["Which one?", "Design stage needs 300. Fabrication needs 400."]]],
+    ["Scan-to-BIM for renovation projects", "Working on an existing building? A point cloud turned into a Revit model gives your team accurate as-built dimensions before design starts.", "All", "11:00",
+      [["1 · Scan", "Laser scan the existing building."], ["2 · Point cloud", "Millions of points, exact to the millimetre."], ["3 · Revit model", "Walls, floors and services rebuilt in BIM."]]],
+    ["What a BIM coordinator does each week", "Model checks, clash reports, coordination meetings and updated sheets. A look at the weekly routine that keeps design teams aligned.", "Facebook", "17:30",
+      [["Model checks", "Every discipline's model, reviewed."], ["Clash reports", "Conflicts found and assigned."], ["Coordination meeting", "Teams agree the fixes."]]],
     ["MEP coordination in tight ceilings", "Ducts, pipes and cable trays all want the same ceiling space. Coordinated MEP models settle it before anything is installed.", "Instagram", "18:00"],
-    ["Quantity take-off from the model", "When the model is right, quantities come straight from it. Faster estimates and fewer surprises at tender stage.", "All", "10:30"],
+    ["Quantity take-off from the model", "When the model is right, quantities come straight from it. Faster estimates and fewer surprises at tender stage.", "All", "10:30",
+      [["Model", "One accurate, coordinated model."], ["Quantities", "Counts and areas taken straight from it."], ["Estimate", "Faster pricing, fewer surprises."]]],
     ["Shop drawings from coordinated models", "Fabrication-ready drawings produced from the same coordinated model, so what is made matches what was approved.", "Facebook", "15:00"],
   ],
   training: [
-    ["Revit basics in 5 days", "New to Revit? Our short course takes you from first wall to printed sheet in five practical sessions.", "Instagram", "19:00"],
+    ["Revit basics in 5 days", "New to Revit? Our short course takes you from first wall to printed sheet in five practical sessions.", "Instagram", "19:00",
+      [["Days 1–2", "Walls, floors, doors and windows."], ["Days 3–4", "Views, sections and annotation."], ["Day 5", "Sheets ready to print and share."]]],
     ["Why BIM skills get you hired", "Firms everywhere are asking for BIM experience. A short look at the roles that ask for Revit and Navisworks today.", "All", "18:30"],
-    ["Navisworks clash check walkthrough", "See how a clash test is set up, run and reported, step by step, in this week's training tip.", "Facebook", "17:00"],
+    ["Navisworks clash check walkthrough", "See how a clash test is set up, run and reported, step by step, in this week's training tip.", "Facebook", "17:00",
+      [["1 · Append", "Bring in every discipline's model."], ["2 · Run test", "Set rules and run Clash Detective."], ["3 · Report", "Share the clashes with the team."]]],
     ["From student to BIM modeller", "What our trainees learn in their first month and the projects they practise on.", "Instagram", "20:00"],
     ["Weekend batch now open", "Working during the week? Our weekend BIM batch fits around your job. Ask us for the schedule.", "All", "11:30"],
   ],
 };
+// Slides after the cover; an idea switched to carousel without its own slides gets them from its text.
+function demoSlides(i) {
+  if (i.format !== "carousel") return [];
+  if (i.slides?.length) return i.slides;
+  const parts = (i.caption || i.text).split(/(?<=[.!?])\s+/).filter(Boolean);
+  return [["Why it matters", parts[0] || i.title], ["How we help", parts[1] || "Coordinated BIM from our team."], ["Talk to us", "Message VOXEL1 to get started."]];
+}
+const demoFormatLabel = (i) => i.format === "carousel" ? `Carousel · ${demoSlides(i).length + 1} slides` : "Single image";
 const DEMO_KEY = "voxel1-demo-ideas";
+// One post per day: each offering holds at most today's single idea; a new day starts empty.
 function demoIdeas(service) {
   if (!S.demo) { try { S.demo = JSON.parse(localStorage.getItem(DEMO_KEY)) || {}; } catch { S.demo = {}; } }
-  return (S.demo[service] ||= []);
+  const day = istDay();
+  return (S.demo[service] = (S.demo[service] || []).filter((i) => i.day === day).slice(0, 1));
 }
 function saveDemo() { try { localStorage.setItem(DEMO_KEY, JSON.stringify(S.demo)); } catch { /* demo still works for this visit */ } }
 function refreshDemoIdeas(service) {
-  // Keep approved and hand-written ideas; replace only the AI-style suggestions.
-  const keep = demoIdeas(service).filter((i) => i.approved || i.manual);
-  const bank = (DEMO_IDEAS[service] || DEMO_IDEAS.bim).filter(([t]) => !keep.some((k) => k.title === t)).sort(() => Math.random() - 0.5).slice(0, 3);
-  S.demo[service] = [...keep, ...bank.map(([title, text, platform, time]) => ({ id: Date.now() + Math.random(), title, text, platform, time, approved: false, manual: false }))];
+  const current = demoIdeas(service)[0];
+  if (current?.approved) return;
+  const bank = (DEMO_IDEAS[service] || DEMO_IDEAS.bim).filter(([t]) => t !== current?.title);
+  const [title, text, platform, time, slides] = bank[Math.floor(Math.random() * bank.length)];
+  S.demo[service] = [{ id: Date.now(), day: istDay(), title, text, platform, time, format: slides ? "carousel" : "single", slides: slides || [], approved: false, manual: false }];
   saveDemo();
 }
 // Approved cards collapse to their title; "View / edit" opens them again.
 const demoOpenKey = (stage, i) => `${stage}:${i.id}`;
 function demoCompact(stage, i, badge, undo) {
   const btn = (act, label) => `<button class="btn" type="button" data-act="${act}" data-demo="${i.id}" data-stage-key="${stage}">${label}</button>`;
-  return `<article class="content-card demo-idea demo-compact"><div class="demo-compact-row"><div class="demo-compact-t"><h3>${esc(i.title)}</h3><span class="note">${esc(i.time)} IST · ${esc(demoPlatforms(i).join(" + "))}</span></div><span class="badge ok">${badge}</span></div>
+  return `<article class="content-card demo-idea demo-compact"><div class="demo-compact-row"><div class="demo-compact-t"><h3>${esc(i.title)}</h3><span class="note">${esc(i.time)} IST · ${esc(demoPlatforms(i).join(" + "))} · ${demoFormatLabel(i)}</span></div><span class="badge ok">${badge}</span></div>
     <div class="actions">${btn("demo-expand", "View / edit")}${undo}</div></article>`;
 }
 const demoHideBtn = (stage, i) => `<button class="btn" type="button" data-act="demo-expand" data-demo="${i.id}" data-stage-key="${stage}">Hide details</button>`;
@@ -522,19 +540,23 @@ function demoIdeasPanel(s) {
   const list = demoIdeas(s.id);
   const btn = (act, label, id, pri = false) => `<button class="btn${pri ? " pri" : ""}" type="button" data-act="${act}"${id ? ` data-demo="${id}"` : ""}>${label}</button>`;
   const card = (i) => i.approved && !S.demoOpen?.[demoOpenKey("ideas", i)] ? demoCompact("ideas", i, "Approved", btn("demo-unapprove", "Undo approval", i.id)) : `<article class="content-card demo-idea"><div class="content-card-head"><div><span class="lbl">${esc(i.time)} IST · ${i.manual ? "Written by you" : "Suggested (demo)"}</span><h3>${esc(i.title)}</h3><span class="demo-platforms">${(i.platform === "All" ? ["Facebook", "Instagram"] : [i.platform]).map((p) => chanCell(p)).join("")}</span></div><span class="badge ${i.approved ? "ok" : "warn"}">${i.approved ? "Approved" : "Needs approval"}</span></div>
-    <p class="content-brief">${esc(i.text)}</p>
+    ${demoFormatChip(i)}<p class="content-brief">${esc(i.text)}</p>
+    ${i.format === "carousel" ? `<ol class="demo-slide-list"><li><b>Cover:</b> ${esc(i.title)}</li>${demoSlides(i).map(([h, b]) => `<li><b>${esc(h)}:</b> ${esc(b)}</li>`).join("")}</ol>` : ""}
     <div class="actions">${i.approved ? btn("demo-unapprove", "Undo approval", i.id) : btn("demo-approve", "Approve", i.id, true)}${btn("demo-edit", "Edit", i.id)}${btn("demo-remove", "Remove", i.id)}${i.approved ? demoHideBtn("ideas", i) : ""}</div></article>`;
-  return `<div class="demo-ideas"><p class="note demo-banner"><b>Demo mode.</b> These are sample ideas stored only in this browser. Later Gemini will write them automatically. Nothing is published.</p>
-    <div class="actions">${btn("demo-refresh", list.some((i) => !i.approved && !i.manual) ? "↻ Refresh ideas" : "↻ Get ideas", null, true)}${btn("demo-add", "+ Add my own idea")}</div>
-    <div class="content-list">${list.length ? list.map(card).join("") : '<div class="content-empty"><h3>No ideas yet</h3><p>Press Get ideas for sample suggestions, or add your own.</p></div>'}</div></div>`;
+  const chosen = list.some((i) => i.approved);
+  return `<div class="demo-ideas"><p class="note demo-banner"><b>Demo mode · one post per day.</b> Today's idea is a sample stored only in this browser. Later Gemini will write it automatically. Nothing is published.</p>
+    ${chosen ? '<p class="note">Today\'s post is chosen. Undo approval to pick a different idea.</p>' : `<div class="actions">${btn("demo-refresh", list.length ? "↻ Another idea" : "↻ Get today's idea", null, true)}${btn("demo-add", list.length ? "Write my own instead" : "+ Write my own idea")}</div>`}
+    <div class="content-list">${list.length ? list.map(card).join("") : '<div class="content-empty"><h3>No idea for today yet</h3><p>Get today\'s idea, or write your own.</p></div>'}</div></div>`;
 }
 // Demo graphic drawn in the browser from the caption and the user's instructions; Gemini replaces this later.
 const DEMO_PALETTES = { blue: ["#0B2545", "#13315C", "#8DA9C4"], green: ["#1B4332", "#2D6A4F", "#95D5B2"], orange: ["#7F3B08", "#B35806", "#FDB863"], red: ["#641220", "#85182A", "#E5989B"], purple: ["#3C096C", "#5A189A", "#C77DFF"], dark: ["#111418", "#262B33", "#9AA5B1"], light: ["#F4F1EA", "#E3DCCB", "#0B2545"] };
-function demoGraphic(idea) {
+function demoGraphic(idea, slide = 0) {
   const hint = (idea.imgPrompt || "").toLowerCase();
   const names = Object.keys(DEMO_PALETTES);
-  const seed = idea.imgSeed || 0;
-  const [bg, mid, accent] = DEMO_PALETTES[names.find((n) => hint.includes(n)) || names[seed % names.length]];
+  const seed = (idea.imgSeed || 0) + slide * 5;
+  const slides = demoSlides(idea), total = slides.length + 1;
+  // Every slide of one carousel shares the cover's palette.
+  const [bg, mid, accent] = DEMO_PALETTES[names.find((n) => hint.includes(n)) || names[(idea.imgSeed || 0) % names.length]];
   const ink = bg === DEMO_PALETTES.light[0] ? "#0B2545" : "#FFFFFF";
   const minimal = hint.includes("minimal") || hint.includes("simple");
   const layout = hint.includes("circle") ? 2 : hint.includes("grid") || hint.includes("blueprint") ? 0 : hint.includes("building") || hint.includes("tower") ? 1 : seed % 3;
@@ -546,22 +568,27 @@ function demoGraphic(idea) {
   if (layout === 0) for (let i = 1; i <= n * 2; i++) art += `<line x1="${i * 1080 / (n * 2 + 1)}" y1="0" x2="${i * 1080 / (n * 2 + 1)}" y2="1080" stroke="${accent}" stroke-opacity=".18"/><line x1="0" y1="${i * 1080 / (n * 2 + 1)}" x2="1080" y2="${i * 1080 / (n * 2 + 1)}" stroke="${accent}" stroke-opacity=".18"/>`;
   if (layout === 1) for (let i = 0; i < n; i++) { const w = 70 + ((seed + i * 37) % 60), h = 160 + ((seed * 7 + i * 53) % 260); art += `<rect x="${560 + i * 56}" y="${1000 - h}" width="${w}" height="${h}" fill="${i % 2 ? mid : accent}" fill-opacity="${i % 2 ? 1 : .55}"/>`; }
   if (layout === 2) for (let i = 0; i < n; i++) art += `<circle cx="${780 + ((seed + i * 61) % 240)}" cy="${640 + ((seed * 3 + i * 47) % 360)}" r="${40 + ((i * 29 + seed) % 120)}" fill="${i % 2 ? accent : mid}" fill-opacity=".45"/>`;
-  const head = wrap(idea.title, 18).slice(0, 4);
-  const sub = wrap((idea.caption || idea.text).split(/(?<=[.!?])\s/)[0], 38).slice(0, 3);
+  const [headText, subText] = slide ? slides[slide - 1] : [idea.title, (idea.caption || idea.text).split(/(?<=[.!?])\s/)[0]];
+  const head = wrap(headText, 18).slice(0, 4);
+  const sub = wrap(subText, 38).slice(0, 3);
+  const pager = total > 1 ? `<text x="1000" y="1000" text-anchor="end" font-family="Segoe UI,Arial,sans-serif" font-size="30" fill="${ink}" fill-opacity=".7">${slide + 1}/${total}${slide === 0 ? "  →" : ""}</text>` : "";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080"><rect width="1080" height="1080" fill="${bg}"/>${art}<rect x="80" y="90" width="90" height="10" fill="${accent}"/>
     <text font-family="Segoe UI,Arial,sans-serif" font-weight="700" font-size="76" fill="${ink}">${head.map((l, i) => `<tspan x="80" y="${210 + i * 92}">${x(l)}</tspan>`).join("")}</text>
     <text font-family="Segoe UI,Arial,sans-serif" font-size="34" fill="${ink}" fill-opacity=".8">${sub.map((l, i) => `<tspan x="80" y="${260 + head.length * 92 + i * 46}">${x(l)}</tspan>`).join("")}</text>
-    <text x="80" y="1000" font-family="Segoe UI,Arial,sans-serif" font-weight="700" font-size="34" letter-spacing="6" fill="${ink}">VOXEL1</text></svg>`;
+    <text x="80" y="1000" font-family="Segoe UI,Arial,sans-serif" font-weight="700" font-size="34" letter-spacing="6" fill="${ink}">VOXEL1</text>${pager}</svg>`;
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
+// Swipeable row of the post's images: one for a single image, cover + slides for a carousel.
+const demoSlideStrip = (i) => `<div class="demo-slides${i.format === "carousel" ? " is-carousel" : ""}">${Array.from({ length: demoSlides(i).length + 1 }, (_, n) => `<img src="${demoGraphic(i, n)}" alt="${esc(i.title)}, slide ${n + 1}">`).join("")}</div>`;
+const demoFormatChip = (i) => `<span class="demo-format">${i.format === "carousel" ? "▤" : "▢"} ${demoFormatLabel(i)}</span>`;
 function demoCreativePanel(s) {
   const list = demoIdeas(s.id).filter((i) => i.approved);
   const btn = (act, label, id, pri = false) => `<button class="btn${pri ? " pri" : ""}" type="button" data-act="${act}" data-demo="${id}">${label}</button>`;
   const card = (i) => i.finalApproved && !S.demoOpen?.[demoOpenKey("graphics", i)] ? demoCompact("graphics", i, "Final approved", btn("demo-unfinal", "Undo final approval", i.id)) : `<article class="content-card demo-idea"><div class="content-card-head"><div><span class="lbl">${esc(i.time)} IST</span><h3>${esc(i.title)}</h3><span class="demo-platforms">${(i.platform === "All" ? ["Facebook", "Instagram"] : [i.platform]).map((p) => chanCell(p)).join("")}</span></div><span class="badge ${i.finalApproved ? "ok" : "warn"}">${i.finalApproved ? "Final approved" : "Needs final approval"}</span></div>
     <div class="content-preview demo-creative"><div><span class="lbl">Caption</span><div class="draft">${esc(i.caption || i.text)}</div></div>
-      <figure><img width="320" height="320" src="${demoGraphic(i)}" alt="Demo graphic for ${esc(i.title)}"></figure></div>
+      <figure>${demoFormatChip(i)}${demoSlideStrip(i)}</figure></div>
     <div class="actions">${i.finalApproved ? btn("demo-unfinal", "Undo approval", i.id) : btn("demo-final", "Approve", i.id, true)}${btn("demo-prompt", "Change prompt", i.id)}${btn("demo-image", "↻ Refresh", i.id)}${i.finalApproved ? demoHideBtn("graphics", i) : ""}</div></article>`;
-  return `<div class="demo-ideas"><p class="note demo-banner"><b>Demo mode.</b> Approved ideas appear here. The image is a sample drawn in this browser; later Gemini will write the caption and draw the image from your instructions.</p>
+  return `<div class="demo-ideas"><p class="note demo-banner"><b>Demo mode.</b> Today's approved idea appears here. The image is a sample drawn in this browser; later Gemini will write the caption and draw the image from your instructions.</p>
     <div class="content-list">${list.length ? list.map(card).join("") : '<div class="content-empty"><h3>No approved ideas yet</h3><p>Approve an idea in Content ideas and it will show up here with its caption and image.</p></div>'}</div></div>`;
 }
 const istNow = () => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
@@ -588,7 +615,7 @@ function demoPublishPanel(s) {
   const card = (i) => {
     const state = i.publishedAt ? `Published ${esc(i.publishedAt)} IST (demo)` : i.time <= now ? "Due now" : `Scheduled ${esc(i.time)} IST`;
     return `<article class="content-card demo-idea"><div class="content-card-head"><div><span class="lbl">${esc(i.time)} IST</span><h3>${esc(i.title)}</h3><span class="demo-platforms">${demoPlatforms(i).map((p) => chanCell(p)).join("")}</span></div><span class="badge ${i.publishedAt ? "ok" : "warn"}">${state}</span></div>
-      <div class="demo-post-row">${demoPlatforms(i).map((p) => `<div class="demo-post"><div class="demo-post-h">${chanCell(p)}<span class="note">${i.publishedAt ? "Posted " + esc(i.publishedAt) : "Will post at " + esc(i.time)}</span></div><img src="${demoGraphic(i)}" alt="Post image for ${esc(i.title)}"><p>${esc(i.caption || i.text)}</p></div>`).join("")}</div>
+      <div class="demo-post-row">${demoPlatforms(i).map((p) => `<div class="demo-post"><div class="demo-post-h">${chanCell(p)}<span class="note">${i.publishedAt ? "Posted " + esc(i.publishedAt) : "Will post at " + esc(i.time)}</span></div>${demoSlideStrip(i)}<p>${esc(i.caption || i.text)}</p></div>`).join("")}</div>
       <div class="actions">${i.publishedAt ? btn("demo-unpublish", "Undo publish", i.id) : btn("demo-publish", "Publish now", i.id, true) + btn("demo-schedule", "Change time or platform", i.id)}</div></article>`;
   };
   return `<div class="demo-ideas"><p class="note demo-banner"><b>Demo mode.</b> Posts with final approval appear here with their platform and time. Publish now only marks the post as published in this browser; nothing goes to Facebook or Instagram.</p>
@@ -613,11 +640,18 @@ function demoPromptEditor(idea) {
     help: "Edit the caption and tell the AI how the image should look. Demo: colour words (blue, green, orange, red, purple, dark, light) and shapes (grid, blueprint, building, circle, minimal) change the sample image.",
     fields: [
       { name: "caption", label: "Caption", type: "textarea", rows: 5, max: 2200, value: idea.caption || idea.text, required: true },
+      ...(idea.format === "carousel" ? [{ name: "slides", label: "Slides after the cover (one per line: Headline: point)", type: "textarea", rows: 4, max: 1500, value: demoSlides(idea).map(([h, b]) => `${h}: ${b}`).join("\n"), required: true }] : []),
       { name: "imgPrompt", label: "Image prompt", type: "textarea", rows: 3, max: 1000, value: idea.imgPrompt || "", optional: true },
     ],
     submitLabel: "Save and update",
     submit: async (v) => {
       if (v.imgPrompt !== (idea.imgPrompt || "")) idea.imgSeed = (idea.imgSeed || 0) + 1;
+      if ("slides" in v) {
+        // A carousel keeps 2–3 slides after the cover, so 3–4 images in all.
+        const slides = v.slides.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const at = l.indexOf(":"); return at > 0 ? [l.slice(0, at).trim(), l.slice(at + 1).trim()] : [l, ""]; });
+        if (slides.length < 2 || slides.length > 3) throw new Error("A carousel needs 2 or 3 slides after the cover (3–4 images in all).");
+        v.slides = slides;
+      }
       Object.assign(idea, v, { finalApproved: false });
       saveDemo();
     },
@@ -625,18 +659,19 @@ function demoPromptEditor(idea) {
 }
 function demoIdeaEditor(s, existing = null) {
   openEditor({
-    title: existing ? "Edit idea" : "Add your own idea",
+    title: existing ? "Edit idea" : "Write today's idea",
     help: "Demo only: saved in this browser, not on the server.",
     fields: [
       { name: "title", label: "Idea title", value: existing?.title || "", required: true, max: 100, full: true },
       { name: "text", label: "What the post says", type: "textarea", rows: 4, max: 2000, value: existing?.text || "", required: true },
+      { name: "format", label: "Post type", type: "select", options: [["single", "Single image"], ["carousel", "Carousel (3–4 slides)"]], value: existing?.format || "single", required: true },
       { name: "platform", label: "Platform", type: "select", options: DEMO_PLATFORMS.map((p) => [p, p === "All" ? "All (Facebook + Instagram)" : p]), value: existing?.platform || "Facebook", required: true },
       { name: "time", label: "Publish time (IST)", type: "time", value: existing?.time || contentRhythmConfig(s.id).publish, required: true },
     ],
-    submitLabel: existing ? "Save idea" : "Add idea",
+    submitLabel: existing ? "Save idea" : "Use this idea",
     submit: async (v) => {
       if (existing) Object.assign(existing, v, { approved: false });
-      else demoIdeas(s.id).push({ id: Date.now(), ...v, approved: false, manual: true });
+      else S.demo[s.id] = [{ id: Date.now(), day: istDay(), ...v, approved: false, manual: true }];
       saveDemo();
     },
   });
@@ -682,8 +717,8 @@ function content(s) {
   const approved = active.filter((i) => ["approved","done"].includes(i.state));
   const daily = S.growth.content_rhythm?.days?.find((d) => d.service === s.id && d.day === day);
   const demo = demoIdeas(s.id), demoWaiting = demo.filter((i) => !i.approved).length, shift = demoShift(s.id);
-  const stages = [["ideas","Content ideas","AI proposes the topic, audience, channels and publication time.",demo.length ? (demoWaiting ? `${demoWaiting} idea${demoWaiting === 1 ? "" : "s"} need approval` : `${demo.length} approved (demo)`) : daily?.state === "failed" ? "Needs attention" : pending.some((i)=>!contentRhythmPost(i.id).idea_approved) ? "Needs idea approval" : managed.length ? "Ideas prepared" : "Not started"],
-    ["graphics","Caption and graphic","Approve the idea; the assistant prepares the creative for your final approval.",demo.some((i) => i.approved) ? (demo.some((i) => i.approved && !i.finalApproved) ? `${demo.filter((i) => i.approved && !i.finalApproved).length} need final approval` : "Final approved (demo)") : pending.some((i)=>contentRhythmPost(i.id).preparation === "ready") ? "Needs final approval" : pending.some((i)=>contentRhythmPost(i.id).idea_approved) ? "Preparing / needs attention" : "Waiting for idea approval"],
+  const stages = [["ideas","Content ideas","AI proposes the topic, audience, channels and publication time.",demo.length ? (demoWaiting ? "Today's idea needs approval" : "Today's idea approved") : daily?.state === "failed" ? "Needs attention" : pending.some((i)=>!contentRhythmPost(i.id).idea_approved) ? "Needs idea approval" : managed.length ? "Ideas prepared" : "Not started"],
+    ["graphics","Caption and graphic","Approve the idea; the assistant prepares the creative for your final approval.",demo.some((i) => i.approved) ? (demo.some((i) => i.approved && !i.finalApproved) ? "Needs final approval" : "Final approved (demo)") : pending.some((i)=>contentRhythmPost(i.id).preparation === "ready") ? "Needs final approval" : pending.some((i)=>contentRhythmPost(i.id).idea_approved) ? "Preparing / needs attention" : "Waiting for idea approval"],
     ["publish","Publishing","The system keeps the proposed channel and time with the approved post.",demo.some((i) => i.finalApproved) ? (() => { const f = demo.filter((i) => i.finalApproved), p = f.filter((i) => i.publishedAt).length; return p === f.length ? `${p} published (demo)` : `${f.length - p} scheduled${p ? `, ${p} published` : ""}`; })() : approved.length ? (S.growth.content_rhythm?.delivery_enabled ? "Scheduled delivery" : "Awaiting publishing setup") : "Waiting for final approval"],
     ["results","Results and status","Track publication links and recorded results. Platform analytics are not connected.",managed.some((i)=>i.state === "done") ? "Results available" : "No published results yet"]];
   return `<section class="panel rhythm-timeline content-rhythm"><div class="panel-h"><div><h2>${esc(s.name)} content rhythm</h2><p class="note">Today's rhythm · ${esc(fmtDate(day))} · IST. Approve the idea, then approve the final caption and graphic.</p>${shift?.minutes ? `<p class="note demo-banner">Today's times moved ${shift.minutes >= 60 ? `${Math.floor(shift.minutes / 60)}h ` : ""}${shift.minutes % 60 ? `${shift.minutes % 60}m ` : ""}later because ideas were approved at ${esc(shift.at)} instead of ${esc(c.ideas)}. Tomorrow starts again at ${esc(c.ideas)}.</p>` : ""}</div><button class="btn" data-act="edit-content-rhythm" ${c.revision ? "" : "disabled"}>Edit rhythm</button></div><div class="rhythm-track">${stages.map(([key,title,description,status])=>`<details class="rhythm-activity" data-stage="${key}" ${S.rhythmOpen?.[key] ? "open" : ""}><summary><time${shift?.minutes ? ` title="Planned ${esc(c[key])}"` : ""}>${esc(addMin(c[key], shift?.minutes || 0))}</time><span class="rhythm-node"></span><span class="rhythm-copy"><span class="rhythm-title"><span class="ty Content">Content</span><strong>${title}</strong></span><span class="rhythm-purpose">${description}</span></span><span class="rhythm-status"><i></i>${status}</span></summary><div class="rhythm-detail">${key === "ideas" ? demoIdeasPanel(s) : key === "graphics" ? demoCreativePanel(s) : key === "publish" ? demoPublishPanel(s) + '<p class="note">Live mode: scheduled Facebook delivery uses the exact PNG captured at final approval. LinkedIn and Instagram publishing are deferred. Server automation and Facebook credentials must be configured.</p>' : key === "results" ? "Existing post links and notes appear in content history below." : "Review proposals and their current status below. You can request changes before approval."}</div></details>`).join("")}</div><div class="panel-f"><span class="note">Edit this rhythm whenever needed. Changes guide future proposals; existing post times and approvals stay unchanged.</span></div></section>
