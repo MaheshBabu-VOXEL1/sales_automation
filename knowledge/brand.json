@@ -13,6 +13,11 @@
     "ink": "#0D1726",
     "paper": "#FFFFFF"
   },
-  "offering_labels": {"bim": "BIM SERVICES", "training": "BIM TRAINING"},
+  "offering_labels": {
+    "bim": "BIM SERVICES",
+    "training": "ACADEMY",
+    "vitals": "VITALS",
+    "xim": "XIM PLATFORM"
+  },
   "logo_file": ""
 }

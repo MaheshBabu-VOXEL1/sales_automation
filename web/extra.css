@@ -252,3 +252,22 @@ dialog.sheet form { padding: 20px 22px; display: flex; flex-direction: column; g
 .wk-slides { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x mandatory; }
 .wk-slides img { flex: none; width: 220px; height: 220px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); scroll-snap-align: start; }
 @media (max-width: 720px) { .wk-slides img { width: 70vw; height: 70vw; } }
+/* Top menu (Leads · Emails · Content) and offering tabs replace the side list */
+.secnav { display: flex; gap: 4px; margin-left: 24px; }
+.secnav .sec { height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: none; font: inherit; font-size: 14px; font-weight: 500; color: var(--muted); cursor: pointer; }
+.secnav .sec:hover { color: var(--fg); background: var(--soft); }
+.secnav .sec[aria-current="page"] { background: var(--navy); color: var(--navy-fg); }
+.shell { display: block; max-width: 1280px; }
+.side.otabs { position: sticky; top: 60px; z-index: 15; display: flex; flex-direction: row; gap: 6px; overflow-x: auto; min-height: 0; max-height: none;
+  padding: 10px 28px; border-right: 0; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(12px); scrollbar-width: none; }
+.side.otabs[hidden] { display: none; }
+.otab { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 6px; border: 1px solid transparent; border-radius: 999px; background: none; font: inherit; font-size: 14px; color: var(--fg); cursor: pointer; white-space: nowrap; }
+.otab .av { width: 28px; height: 28px; font-size: 10px; }
+.otab:hover { background: var(--soft); }
+.otab[aria-current="page"] { background: var(--surface); border-color: var(--line2); box-shadow: var(--sh1); font-weight: 600; }
+.otab .cnt.warn { background: var(--warn-bg); color: var(--warn); font-weight: 600; border-radius: 999px; padding: 1px 8px; font-size: 12px; }
+@media (max-width: 860px) {
+  .tb { flex-wrap: wrap; }
+  .secnav { order: 3; width: 100%; margin: 6px 0 0; overflow-x: auto; }
+  .side.otabs { top: 0; padding: 8px 16px; }
+}

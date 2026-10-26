@@ -6,14 +6,15 @@
   <title>Voxel1 | Growth Engine</title>
   <script>try { const t = localStorage.getItem("voxel1-theme"); if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <link rel="stylesheet" href="/style.css?v=13">
-  <link rel="stylesheet" href="/extra.css?v=22">
+  <link rel="stylesheet" href="/extra.css?v=23">
 </head>
 <body>
   <header class="topbar"><div class="tb">
     <div class="brand"><div class="logo">V</div>VOXEL1<i></i><span>Growth Engine</span></div>
+    <nav class="secnav" id="secnav" aria-label="Sections"></nav>
     <div class="tstats">
       <span class="ts">Won / goal <b id="tot">—</b></span>
-      <button class="apbtn" id="approvals" type="button">Approvals <b>0</b></button>
+      <button class="apbtn" id="approvals" type="button">Waiting for you <b>0</b></button>
       <span class="ts"><span class="sdot" id="gdot"></span><span id="gstate">Loading…</span></span>
       <button class="btn" id="theme" type="button">Dark mode</button>
       <button class="btn" id="outlook" type="button">Outlook</button>
@@ -22,7 +23,7 @@
   </div></header>
 
   <div class="shell">
-    <nav class="side" id="side" aria-label="Service workspaces"></nav>
+    <nav class="side otabs" id="side" aria-label="Offerings"></nav>
     <main class="main" id="main"><p class="note">Loading your workspace…</p></main>
   </div>
 

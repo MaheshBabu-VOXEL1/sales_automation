@@ -17,8 +17,10 @@ ENRICH_LIMIT = 3  # Paid enrichment never exceeds three companies and three peop
 DEFAULT_TITLES = {
     "training": ("BIM Manager", "Learning and Development Manager", "Training Manager", "Technical Director"),
     "bim": ("BIM Manager", "Head of Design", "Technical Director", "Managing Director"),
+    "vitals": ("Project Director", "BIM Manager", "Technical Director", "Managing Director"),
+    "xim": ("Digital Transformation Manager", "BIM Manager", "Technical Director", "Managing Director"),
 }
-SERVICE_TERMS = {"training": ("BIM", "Revit"), "bim": ("BIM", "Revit")}
+SERVICE_TERMS = {"training": ("BIM", "Revit"), "bim": ("BIM", "Revit"), "vitals": ("BIM", "Revit"), "xim": ("BIM", "Revit")}
 CATEGORY_TAGS = {"architecture": "architecture", "construction": "construction", "engineering": "civil engineering", "real_estate": "real estate", "education": "education"}
 NON_BUYER_NAME = re.compile(r"\b(?:jobs?|job board|news|magazine|journal|review|directory)\b", re.IGNORECASE)
 NON_BUYER_INDUSTRIES = {"publishing", "newspapers", "online media", "staffing and recruiting"}

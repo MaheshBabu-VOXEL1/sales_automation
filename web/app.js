@@ -3,8 +3,12 @@
 
 const SERVICES = [
   { id: "bim", name: "BIM Services", code: "BIM" },
-  { id: "training", name: "Training", code: "TRN" },
+  { id: "vitals", name: "Vitals", code: "VIT" },
+  { id: "xim", name: "XIM Platform", code: "XIM" },
+  { id: "training", name: "Academy", code: "ACA" },
 ];
+// Top menu, in the order work flows: find leads, email them, publish content.
+const SECTIONS = [["leads", "Leads"], ["emails", "Emails"], ["content", "Content"]];
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
 const STAGE_NAMES = { new: "New", engaged: "Engaged", meeting: "Meeting", proposal: "Proposal", negotiation: "Negotiation", won: "Won", lost: "Lost" };
 // Times and task rationale from Voxel1 Growth EngineV2.html; sample results are excluded.
@@ -13,7 +17,7 @@ const CHANNEL_ICON = { Internal: ["·", "#5B6879"], Email: ["@", "#4A6785"], Lin
 
 const S = {
   growth: null, icp: {}, leads: {}, budget: null,
-  page: "service", sel: "bim", view: "today", lead: null,
+  page: "service", sel: "bim", view: "content", lead: null,
   lf: "active", q: "", showDoneTasks: false,
   af: { p: "all", s: "all", t: "all", show: false },
   open: {}, history: {}, busy: false, editor: null, contentStep: "all",
@@ -180,44 +184,42 @@ function topbar() {
   const won = SERVICES.reduce((a, s) => a + wonCount(s.id), 0);
   $("tot").textContent = `${won} / ${goal}`;
   const need = pendingDrafts().length;
-  $("approvals").innerHTML = `Approvals <b>${need}</b>`;
+  $("approvals").innerHTML = `Waiting for you <b>${need}</b>`;
+  $("secnav").innerHTML = SECTIONS.map(([id, label]) => `<button type="button" class="sec" data-view="${id}" aria-current="${S.page === "service" && section() === id ? "page" : "false"}">${label}</button>`).join("");
   $("approvals").className = "apbtn" + (need ? " warn" : "") + (S.page === "approvals" ? " on" : "");
   $("approvals").setAttribute("aria-pressed", String(S.page === "approvals"));
   const active = SERVICES.filter((s) => !paused(s.id)).length;
-  $("gstate").textContent = active === SERVICES.length ? "Both workspaces active" : active === 0 ? "All paused" : `${active} of ${SERVICES.length} active`;
+  $("gstate").textContent = active === SERVICES.length ? "All offerings active" : active === 0 ? "All paused" : `${active} of ${SERVICES.length} active`;
   $("gdot").className = "sdot" + (active === 0 ? " off" : active < SERVICES.length ? " warn" : "");
   $("pause-all").textContent = settings("global").paused ? "Resume all" : "Pause all";
   const dark = document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
   $("theme").textContent = dark ? "Light mode" : "Dark mode";
 }
 
+const section = () => SECTIONS.some(([id]) => id === S.view) ? S.view : "content";
 function side() {
-  $("side").innerHTML = `<span class="lbl">Service workspaces</span>` + SERVICES.map((s) => {
+  $("side").hidden = S.page !== "service";
+  $("side").innerHTML = SERVICES.map((s) => {
     const n = pendingDrafts(s.id).length;
-    const state = paused(s.id) ? "Paused" : n ? `${n} need${n === 1 ? "s" : ""} you` : "Active";
-    return `<button class="nav" type="button" data-sel="${s.id}" aria-current="${S.page !== "approvals" && S.sel === s.id}">
-      <span class="av av-${s.id === "training" ? "train" : s.id}">${s.code}</span>
-      <span class="nav-n"><b>${esc(s.name)}</b><small><span class="sdot ${paused(s.id) ? "off" : n ? "warn" : ""}"></span>${state}</small></span>
-      <span class="nav-s"><b>${wonCount(s.id)}</b>/${settings(s.id).goal}</span></button>`;
-  }).join("") + `<div class="side-foot"><span class="lbl" style="padding:0">Sales goal</span><span class="note">Won / goal per service, from the stages your team sets in each lead room. Goals start at 0 until you set them.</span></div>`;
+    return `<button class="otab" type="button" data-sel="${s.id}" aria-current="${S.sel === s.id ? "page" : "false"}">
+      <span class="av av-${s.id === "training" ? "train" : s.id}">${s.code}</span><b>${esc(s.name)}</b>${paused(s.id) ? '<span class="badge cold">Paused</span>' : n ? `<span class="cnt warn">${n}</span>` : ""}</button>`;
+  }).join("");
 }
 
 /* ---------- service page ---------- */
 function header(s) {
   const st = settings(s.id);
   const n = pendingDrafts(s.id).length;
-  const badge = paused(s.id) ? '<span class="badge cold">Paused</span>' : n ? `<span class="badge warn">${n} need${n === 1 ? "s" : ""} you</span>` : '<span class="badge ok">Active</span>';
-  const next = items(s.id, "task").filter((i) => i.state === "pending").sort(byDue)[0];
-  const now = paused(s.id)
-    ? `<b>Paused.</b> New searches, approvals and task completion are blocked until you resume. A search already running is not cancelled.`
-    : next ? `<b>Next:</b> ${esc(next.title)} <span class="muted">· ${esc(fmtWhen(next))}${next.owner ? " · " + esc(next.owner) : ""}</span>`
-      : `<b>No open tasks.</b> View the daily rhythm below or add today’s task plan.`;
-  return `<div class="crumb">Growth Engine <span>/</span> ${S.lead ? `<button type="button" data-act="back">${esc(s.name)}</button> <span>/</span> Lead room` : esc(s.name)}</div>
+  const badge = paused(s.id) ? '<span class="badge cold">Paused</span>' : n ? `<span class="badge warn">${n} waiting for you</span>` : '<span class="badge ok">Active</span>';
+  const where = SECTIONS.find(([id]) => id === section())[1];
+  const about = st.strategy
+    ? `<p>${esc(st.strategy)}</p>`
+    : `<p class="warn-note">Not described yet. Add what ${esc(s.name)} offers and who buys it under Settings → Strategy, so drafts use real facts instead of general wording.</p>`;
+  return `<div class="crumb">${esc(where)} <span>/</span> ${S.lead ? `<button type="button" data-act="back">${esc(s.name)}</button> <span>/</span> Lead room` : esc(s.name)}</div>
   <div class="ph">
-    <div class="ph-l"><span class="av lg av-${s.id === "training" ? "train" : s.id}">${s.code}</span><div style="min-width:0"><div class="title-row"><h1>${esc(s.name)}</h1>${badge}</div><p>${esc(st.strategy || "No strategy written yet.")}</p></div></div>
-    <div class="ph-r"><button class="btn" type="button" data-act="edit-goal">Sales Goal</button><button class="btn" type="button" data-act="pause">${settings(s.id).paused ? "Resume workspace" : "Pause workspace"}</button></div>
-  </div>
-  <div class="now"><span class="pulse${paused(s.id) || !next ? " off" : ""}"></span><span>${now}</span></div>`;
+    <div class="ph-l"><span class="av lg av-${s.id === "training" ? "train" : s.id}">${s.code}</span><div style="min-width:0"><div class="title-row"><h1>${esc(s.name)}</h1>${badge}</div>${about}</div></div>
+    <div class="ph-r"><button class="btn" type="button" data-act="edit-goal">⚙ Settings</button><button class="btn" type="button" data-act="pause">${st.paused ? "Resume" : "Pause"}</button></div>
+  </div>`;
 }
 
 const byDue = (a, b) => (a.due || "9999").localeCompare(b.due || "9999") || (a.due_time || "99").localeCompare(b.due_time || "99") || a.id - b.id;
@@ -747,6 +749,21 @@ function postReview(i) {
   if (st.step === 3 && i.body.trim()) return `<div class="${final}">${art}<div><span class="lbl">${esc(st.label)} · ${where}</span><div class="draft">${esc(i.body)}</div>${m.publish_error ? `<p class="note warn-note">${esc(m.publish_error)}</p>` : ""}${i.state === "done" && safeUrl(m.posted_url) ? `<a href="${esc(safeUrl(m.posted_url))}" target="_blank" rel="noopener noreferrer">Open published post</a>` : ""}<div class="actions">${i.state === "approved" ? changes : ""}</div></div></div>`;
   return `<div class="wk-review"><div><span class="lbl">${esc(st.label)}</span><p class="wk-idea">${esc(m.brief || i.title)}</p>${r.error ? `<p class="note warn-note" role="alert">${esc(r.error)}</p>` : '<p class="note">The caption and graphic are being prepared. This list refreshes by itself.</p>'}</div><div class="actions">${r.error ? changes : ""}</div></div>`;
 }
+function emails(s) {
+  const all = items(s.id, "outreach").sort(byDue);
+  const groups = [["Waiting for your approval", all.filter((i) => i.state === "pending"), "Nothing waiting. Drafts appear here when the assistant writes to a lead."],
+    ["Approved, ready to send", all.filter((i) => i.state === "approved"), "No approved emails waiting to go out."],
+    ["Sent", all.filter((i) => i.state === "done").reverse().slice(0, 20), "No emails recorded as sent yet."]];
+  const row = (i) => {
+    const l = i.lead_id ? lead(i.lead_id) : null;
+    return `<tr><td class="wk-date"><b>${esc(fmtDate(i.updated_at || i.due) || "—")}</b></td>
+      <td><b class="strong">${esc(i.title)}</b><span class="sub">${l ? `To: <button class="linkish" type="button" data-lead="${l.id}">${esc(l.company)}</button>${l.contact_name ? " · " + esc(l.contact_name) : ""}` : "No lead linked"} · ${esc(i.channel)}${i.label ? " · " + esc(i.label) : ""}</span>${draftText(i)}${itemButtons(i)}</td>
+      <td>${itemStatus(i)}</td></tr>`;
+  };
+  return groups.map(([title, list, empty], n) => `<section class="panel"><div class="panel-h"><div><h2>${title}</h2><p class="note">${list.length} ${list.length === 1 ? "email" : "emails"}${n === 0 ? " · Nothing is sent without your approval." : ""}</p></div></div>
+    <div class="tw"><table class="wk"><thead><tr><th>Date</th><th>Email</th><th>Status</th></tr></thead><tbody>${list.length ? list.map(row).join("") : `<tr><td colspan="3" class="empty-cell">${empty}</td></tr>`}</tbody></table></div></section>`).join("");
+}
+
 function content(s) {
   const days = weekDays();
   const managed = items(s.id, "content").filter((i) => contentRhythmPost(i.id));
@@ -917,15 +934,7 @@ function main() {
   let h = header(s);
   const l = S.lead ? lead(S.lead) : null;
   if (l) { $("main").innerHTML = h + room(s, l); return; }
-  const n = pendingDrafts(s.id).length;
-  const ct = todayRows(s.id).filter((r) => r.kind === "task" && r.label === "Content"), cd = ct.filter((r) => r.state === "done").length;
-  h += `<button class="phs content-entry content-top" type="button" data-view="content" aria-label="Open Content workspace" aria-current="${S.view !== "leads"}"><span class="h"><span class="ty Content">Content</span><span class="num">${cd}/${ct.length}</span></span><span class="mbar"><i style="width:${ct.length ? (cd / ct.length) * 100 : 0}%"></i></span></button>`;
-  h += `<div class="tabs" role="tablist">
-    <button class="tab" role="tab" type="button" data-view="today" aria-selected="${S.view !== "leads"}">Daily rhythm</button>
-    <button class="tab" role="tab" type="button" data-view="leads" aria-selected="${S.view === "leads"}">Leads <span class="cnt">${activeLeads(s.id).length}</span></button>
-  </div>`;
-  // Content ships first: Daily rhythm shows the content rhythm for now; rhythm(s) is kept for the later rework.
-  h += S.view === "leads" ? leads(s) : content(s);
+  h += section() === "leads" ? leads(s) : section() === "emails" ? emails(s) : content(s);
   $("main").innerHTML = h;
 }
 
@@ -1265,9 +1274,9 @@ async function act(el) {
     return;
   }
   if (d.close) { $(d.close).close(); return; }
-  if (d.sel) { S.page = "service"; S.sel = d.sel; S.lead = null; S.view = "today"; S.q = ""; S.lf = "active"; render(); return; }
+  if (d.sel) { S.page = "service"; S.sel = d.sel; S.lead = null; S.q = ""; S.lf = "active"; S.openPost = null; render(); return; }
   if (d.contentStep) { S.contentStep = d.contentStep; render(); return; }
-  if (d.view) { S.view = d.view; S.lead = null; render(); return; }
+  if (d.view) { S.page = "service"; S.view = d.view; S.lead = null; window.scrollTo({ top: 0 }); render(); return; }
   if (d.goto) { const [sid, lid] = d.goto.split(":"); openLead(sid, Number(lid)); return; }
   if (d.lead) { openLead(S.sel, Number(d.lead)); return; }
   if (d.lf) { S.lf = d.lf; render(); return; }
@@ -1284,7 +1293,7 @@ async function act(el) {
       if (!output) { notice("Refresh to load this output."); return; }
       S.sel = output.service; S.open[output.id] = true;
       if (output.kind === "brief") { S.page = "approvals"; S.lead = null; S.af = { p: "all", s: output.service, t: "Brief", show: true }; }
-      else { S.page = "service"; S.lead = output.lead_id || null; S.view = output.kind === "content" ? "content" : "today"; }
+      else { S.page = "service"; S.lead = output.lead_id || null; S.view = output.kind === "content" ? "content" : output.kind === "outreach" ? "emails" : "leads"; }
       render(); return;
     }
     case "outlook-connect": {

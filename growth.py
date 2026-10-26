@@ -9,7 +9,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
-SERVICES = ("training", "bim")
+SERVICES = ("training", "bim", "vitals", "xim")  # "training" is shown as Academy
 RHYTHMS = json.loads(Path(__file__).with_name("rhythms.json").read_text(encoding="utf-8"))
 IST = timezone(timedelta(hours=5, minutes=30))
 STAGES = ("new", "engaged", "meeting", "proposal", "negotiation", "won", "lost")

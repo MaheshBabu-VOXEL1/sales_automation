@@ -109,7 +109,7 @@ class GrowthTest(unittest.TestCase):
         self.assertEqual((code, edited["state"], meta["reviewed"]), (200, "pending", 0))
         self.assertEqual(json.loads(meta["graphic"]), {"headline": "New card", "points": ["One", "Two"]})
         svg = server.draft_outputs.graphic_svg(edited["title"], edited["body"], json.loads(meta["graphic"]), "training")
-        self.assertIn(">BIM TRAINING</text>", svg)
+        self.assertIn(">ACADEMY</text>", svg)
         # Editing without the graphic fields keeps the saved card plan.
         self.request("PATCH", f"/api/growth/items/{draft['id']}", {**edited, "body": "Caption 2"})
         self.assertTrue(self.request("GET", "/api/growth")[1]["content_workflow"][0]["graphic"])
