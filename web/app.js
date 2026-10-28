@@ -54,7 +54,9 @@ const CHECK = '<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true
 
 /* ---------- data ---------- */
 async function api(path, options = {}) {
-  const response = await fetch(path, { ...options, headers: { "Content-Type": "application/json", ...(options.headers || {}) } });
+  let response;
+  try { response = await fetch(path, { ...options, headers: { "Content-Type": "application/json", ...(options.headers || {}) } }); }
+  catch { throw new Error("Could not reach the server. Check your connection, refresh, and try again."); }
   if (response.status === 401) { location.href = "/login"; throw new Error("Please sign in again."); }
   let data = {};
   try { data = await response.json(); } catch { /* empty body */ }
@@ -841,13 +843,13 @@ function feedCard(i) {
   const body = i.body.trim() && stage !== "revising" ? `<span class="rf-offer">${esc(offer)}</span>  ${esc(cap.text)}` : `<span class="rf-offer">${esc(i.title)}</span>  ${esc(feedNotes(i)[0])}`;
   const open = S.feedOpen === i.id;
   let foot = "";
-  if (stage === "rejected") foot = `<div class="rf-done"><span>Rejected — the agent will not post this</span><button type="button" class="rf-btn" data-item="reopen" data-id="${i.id}">Undo</button></div>`;
+  if (stage === "rejected") foot = `<div class="rf-done"><span>Rejected — the agent will not post this</span><button type="button" class="rf-btn" data-item="reopen" data-id="${i.id}" data-busy="Undoing…">Undo</button></div>`;
   else if (stage === "revising") foot = `<div class="rf-revising">${notes.length ? "Agent is revising this post from your notes…" : "Agent is preparing the caption and graphic…"}</div>`;
   else if (open) foot = `<div class="rf-note"><label for="rf-note-${i.id}">What should the agent change?</label><textarea id="rf-note-${i.id}" rows="3" maxlength="2000" placeholder="e.g. Shorter caption, drop the second hashtag, use a site photo instead"></textarea>
-    <div class="rf-row"><button type="button" class="rf-btn" data-act="feed-cancel">Cancel</button><button type="button" class="rf-btn dark" data-item="feed-send" data-id="${i.id}" ${off}>Send to agent</button></div></div>`;
-  else foot = `<div class="rf-actions"><button type="button" class="rf-btn" data-item="reject" data-id="${i.id}" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>Reject</button>
+    <div class="rf-row"><button type="button" class="rf-btn" data-act="feed-cancel">Cancel</button><button type="button" class="rf-btn dark" data-item="feed-send" data-id="${i.id}" data-busy="Sending…" ${off}>Send to agent</button></div></div>`;
+  else foot = `${off ? '<p class="rf-hint">Paused. Tap Resume at the top to use these buttons.</p>' : stage === "failed" ? '<p class="rf-hint">Approve is off until the agent remakes this post. Tap Changes to send it back.</p>' : ""}<div class="rf-actions"><button type="button" class="rf-btn" data-item="reject" data-id="${i.id}" data-busy="Rejecting…" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>Reject</button>
     <button type="button" class="rf-btn line" data-act="feed-changes" data-post="${i.id}" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>Changes</button>
-    <button type="button" class="rf-btn dark" data-item="${stage === "idea" ? "approve-idea" : "approve-final"}" data-id="${i.id}" ${off || stage === "failed" ? "disabled" : ""}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>Approve</button></div>`;
+    <button type="button" class="rf-btn dark" data-item="${stage === "idea" ? "approve-idea" : "approve-final"}" data-id="${i.id}" data-busy="Approving…" ${off || stage === "failed" ? "disabled" : ""}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>Approve</button></div>`;
   return `<article class="rf-card">
     <div class="rf-head"><div class="rf-who"><span class="rf-avatar">${initials}</span><span><b>${esc(agent)}</b><small>Draft v${i.revision} · ${esc(i.channel)} · ${esc(i.due ? `${dayLabel(i.due)}${i.due_time ? ", " + i.due_time : ""}` : ago(i.updated_at))}</small></span></div><span class="rf-badge ${badge[1]}">${badge[0]}</span></div>
     ${feedVisual(i, stage)}
@@ -862,7 +864,7 @@ function feedRow(i) {
   const trouble = ["failed", "uncertain"].includes(m.publish_state);
   const pill = posted ? `Posted · ${ago(m.published_at || i.updated_at)}` : trouble ? "Publishing needs attention" : m.scheduled_at ? `Scheduled · ${slotText(m.scheduled_at)}` : "Approved · not scheduled";
   const thumb = i.body.trim() ? `<img src="${slideSrc(i, 1)}" alt="" loading="lazy">` : `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-4.5-4.5L5 21"></path></svg>`;
-  const action = posted ? "" : trouble ? `<button type="button" class="rf-btn" data-item="retry-publishing" data-id="${i.id}">Retry</button>` : m.publish_state === "sending" ? "" : `<button type="button" class="rf-btn" data-item="unapprove" data-id="${i.id}">Undo</button>`;
+  const action = posted ? "" : trouble ? `<button type="button" class="rf-btn" data-item="retry-publishing" data-id="${i.id}" data-busy="Retrying…">Retry</button>` : m.publish_state === "sending" ? "" : `<button type="button" class="rf-btn" data-item="unapprove" data-id="${i.id}" data-busy="Undoing…">Undo</button>`;
   return `<div class="rf-line"><span class="rf-thumb">${thumb}</span><span class="rf-mid"><b>${esc(offer)}</b><span class="rf-clip">${esc(feedCaption(i).text || i.title)}</span>
     <span class="rf-pill ${posted ? "posted" : trouble ? "failed" : ""}">${esc(pill)}</span>
     ${posted ? (url ? `<a class="rf-meta" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open the ${esc(i.channel)} post ↗</a>` : '<small class="rf-meta">Post link not recorded</small>') : `<small class="rf-meta">${trouble ? esc(m.publish_error || "No clear answer from Facebook. Check the Page before retrying.") : i.channel !== "Facebook" ? `${esc(i.channel)} publishing is not connected yet` : m.scheduled_at ? "Interactions show once it goes live" : "Not scheduled. Undo, then approve again to schedule it."}</small>`}</span>${action}</div>`;
@@ -882,8 +884,8 @@ function feed() {
       <span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></span></div>
       <span class="rf-count">${count("review")} to review</span></div>
       <nav class="rf-tabs" aria-label="Post status">${FEED_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${count(id)}</span></button>`).join("")}</nav></header>
-    ${stopped.length ? `<div class="rf-banner"><span>${settings("global").paused ? "Everything is paused" : `${esc(stopped.map((id) => svc(id).name).join(", "))} ${stopped.length === 1 ? "is" : "are"} paused`}. Approving is blocked until you resume.</span><button type="button" class="rf-btn" data-act="feed-resume" data-service="${settings("global").paused ? "global" : stopped[0]}">Resume</button></div>` : ""}
-    ${failed.length && tab === "review" ? `<div class="rf-banner warn"><span>Couldn't prepare ideas for ${failed.length} ${failed.length === 1 ? "day" : "days"}. ${esc(failed[0].error)}</span><button type="button" class="rf-btn" data-act="feed-retry" data-service="${failed[0].service}">Try again</button></div>` : ""}
+    ${stopped.length ? `<div class="rf-banner"><span>${settings("global").paused ? "Everything is paused" : `${esc(stopped.map((id) => svc(id).name).join(", "))} ${stopped.length === 1 ? "is" : "are"} paused`}. Approving is blocked until you resume.</span><button type="button" class="rf-btn" data-act="feed-resume" data-service="${settings("global").paused ? "global" : stopped[0]}" data-busy="Resuming…">Resume</button></div>` : ""}
+    ${failed.length && tab === "review" ? `<div class="rf-banner warn"><span>Couldn't prepare ideas for ${failed.length} ${failed.length === 1 ? "day" : "days"}. ${esc(failed[0].error)}</span><button type="button" class="rf-btn" data-act="feed-retry" data-service="${failed[0].service}" data-busy="Preparing…">Try again</button></div>` : ""}
     <div class="rf-main">${!list.length ? `<div class="rf-empty"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><b>Nothing here</b><span>${empty}</span></div>`
       : tab === "approved" ? `<div class="rf-lines">${list.map(feedRow).join("")}</div>` : list.map(feedCard).join("")}</div>
     <footer class="rf-foot"><span><b>${waiting.length}</b> waiting to post · ${stopped.length ? "paused" : S.growth.content_rhythm?.delivery_enabled ? "publishing to Facebook" : "auto-publishing is off"}</span><span>${next ? `Next post ${esc(slotText(next))}` : "Nothing scheduled"}</span></footer></div>`;
@@ -1147,6 +1149,14 @@ async function slideList(i) {
   return new Blob(parts);
 }
 
+// What happens next for a post the person just approved, read from the reloaded schedule.
+function approvedText(i) {
+  const at = contentMeta(i.id).scheduled_at;
+  if (i.channel !== "Facebook") return `Approved. ${i.channel} publishing is not connected yet, so post it yourself.`;
+  if (!at) return "Approved. It is in the Approved tab.";
+  return S.growth.content_rhythm?.delivery_enabled ? `Approved. It posts to Facebook ${slotText(at)}.` : `Approved for ${slotText(at)}. Auto-publishing is off, so it will not post until that is turned on.`;
+}
+
 async function itemAction(action, id, data = {}) {
   const i = item(id);
   if (!i) return;
@@ -1193,7 +1203,7 @@ async function itemAction(action, id, data = {}) {
     return;
   }
   if (["approve-idea","approve-final"].includes(action)) {
-    await run(async () => action === "approve-final" ? api(`/api/growth/content/${i.id}/approve-final?revision=${i.revision}`, isCarousel(i) ? {method:"POST",headers:{"Content-Type":"application/x-png-list"},body:await slideList(i)} : {method:"POST",headers:{"Content-Type":"image/png"},body:await cardPng(i)}) : workflow(action), action === "approve-idea" ? "Idea approved. The caption and graphic are being prepared." : "Post approved and scheduled.")
+    await run(async () => action === "approve-final" ? api(`/api/growth/content/${i.id}/approve-final?revision=${i.revision}`, isCarousel(i) ? {method:"POST",headers:{"Content-Type":"application/x-png-list"},body:await slideList(i)} : {method:"POST",headers:{"Content-Type":"image/png"},body:await cardPng(i)}) : workflow(action), action === "approve-idea" ? "Idea approved. The agent is making the caption and graphic; it comes back here for your final approval." : () => approvedText(i))
       .then(() => { S.openPost = waitingPosts(i.service)[0]?.id ?? null; render(); }).catch(() => {});
     return;
   }
@@ -1282,9 +1292,9 @@ async function itemAction(action, id, data = {}) {
   }
   const messages = {
     approve: i.kind === "content" ? "Content approved. Set a publishing reminder or publish manually." : "Draft approved. Choose Send with Outlook or send manually; approval alone sends nothing.",
-    reject: i.kind === "task" ? "Task skipped." : "Draft rejected.",
+    reject: i.kind === "task" ? "Task skipped." : i.kind === "content" ? "Rejected. It is in the Rejected tab if you change your mind." : "Draft rejected.",
     complete: i.kind === "task" ? "Task marked done." : `Recorded as ${i.kind === "content" ? "posted" : "sent"} by you.`,
-    reopen: "Reopened.",
+    reopen: i.kind === "content" ? "Back in To review." : "Reopened.",
   };
   if (action === "complete" && i.kind !== "task" && !confirm(`Record “${i.title}” as ${i.kind === "content" ? "posted" : "sent"}? Only do this after you have actually ${i.kind === "content" ? "posted" : "sent"} it yourself.`)) return;
   await run(() => api(`/api/growth/items/${id}`, { method: "PATCH", body: JSON.stringify({ action, revision: i.revision }) }), messages[action]).catch(() => {});
@@ -1650,11 +1660,28 @@ async function act(el) {
   }
 }
 
+// Show at once that a tap registered: the button says what it is doing and its neighbours wait.
+// A re-render replaces the buttons on success; the returned function restores them otherwise.
+function busyButton(el) {
+  const group = [...(el.closest(".rf-card, .rf-line, .rf-banner")?.querySelectorAll("button:not(:disabled)") || [el])];
+  const label = el.innerHTML;
+  group.forEach((b) => { b.disabled = true; });
+  el.classList.add("is-busy"); el.setAttribute("aria-busy", "true");
+  el.innerHTML = `<span class="rf-spin" aria-hidden="true"></span>${esc(el.dataset.busy)}`;
+  return () => {
+    if (!el.isConnected) return;
+    el.innerHTML = label; el.classList.remove("is-busy"); el.removeAttribute("aria-busy");
+    group.forEach((b) => { b.disabled = false; });
+  };
+}
+
 document.addEventListener("click", (e) => {
   const el = e.target.closest("button, tr.click");
   if (!el || el.disabled || el.closest("form") && el.type === "submit") return;
   if (el.matches("tr.click") && e.target.closest("a, button, select, input")) return;
-  act(el).catch((error) => notice(error.message, true));
+  if (el.dataset.busy && S.busy) return;
+  const done = el.dataset.busy ? busyButton(el) : () => {};
+  act(el).catch((error) => notice(error.message, true)).finally(done);
 });
 document.addEventListener("keydown", (e) => {
   if ((e.key === "Enter" || e.key === " ") && e.target.matches?.("tr.click")) { e.preventDefault(); act(e.target); }

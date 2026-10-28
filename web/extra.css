@@ -636,3 +636,11 @@ tbody tr.click:hover td { background: transparent; }
 .tw table.wk tr:not(.click):not(.wk-detail):not(.wk-empty) > td.wk-date { flex: 1 1 auto; }
 .tw table.wk tr:not(.click):not(.wk-detail):not(.wk-empty) > td:last-child:not(.wk-date) { order: 1; flex: 0 0 auto; }
 .tw table.wk tr:not(.click):not(.wk-detail):not(.wk-empty) > td:not(.wk-date):not(:last-child) { order: 2; }
+
+/* Button feedback in the review feed */
+.rf-hint { margin: 0 16px; font-size: 12.5px; color: var(--rf-muted); }
+.rf-btn.is-busy { opacity: 1 !important; cursor: progress; }
+.rf-spin { width: 14px; height: 14px; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: rf-spin .7s linear infinite; }
+@keyframes rf-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rf-spin { animation-duration: 2s; } }
+.rf-btn:active:not(:disabled) { transform: scale(.97); }
