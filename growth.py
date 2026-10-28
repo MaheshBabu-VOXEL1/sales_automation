@@ -77,18 +77,32 @@ def init(db, run, identity):
         lead_id BIGINT, event TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL)""")
 
 
+def fetch_many(db, run, statements):
+    """Run several reads and return each one's rows. PostgreSQL gets them in one round trip (pipeline mode)
+    instead of one round trip per query; SQLite runs them in turn."""
+    if not hasattr(db, "pipeline"):
+        return [run(db, *s).fetchall() for s in statements]
+    with db.pipeline():
+        cursors = [run(db, *s) for s in statements]
+    return [c.fetchall() for c in cursors]
+
+
 def snapshot(db, run):
     import automation
     import content_rhythm
-    return {"content_rhythm": content_rhythm.snapshot(db, run), "content_workflow": [dict(r) for r in run(db, "SELECT * FROM content_workflow")],
+    workflow, campaigns, jobs, rhythm_settings, settings, items, lead_details = fetch_many(db, run, [
+        ("SELECT * FROM content_workflow",), ("SELECT * FROM agent_campaigns",),
+        ("SELECT * FROM agent_jobs ORDER BY day DESC, updated_at DESC LIMIT 250",), ("SELECT * FROM growth_rhythm_settings",),
+        ("SELECT * FROM growth_settings",), ("SELECT * FROM growth_items ORDER BY id DESC",), ("SELECT * FROM growth_leads",)])
+    return {"content_rhythm": content_rhythm.snapshot(db, run), "content_workflow": [dict(r) for r in workflow],
             "sales_progress": automation.progress(db, run),
-            "campaigns": [{"service": r["service"], **json.loads(r["config"])} for r in run(db, "SELECT * FROM agent_campaigns")],
-            "jobs": [dict(r) for r in run(db, "SELECT * FROM agent_jobs ORDER BY day DESC, updated_at DESC LIMIT 250")],
+            "campaigns": [{"service": r["service"], **json.loads(r["config"])} for r in campaigns],
+            "jobs": [dict(r) for r in jobs],
             "rhythm_templates": RHYTHMS,
-            "rhythm_settings": [dict(r) for r in run(db, "SELECT * FROM growth_rhythm_settings")],
-            "settings": [dict(r) for r in run(db, "SELECT * FROM growth_settings")],
-            "items": [dict(r) for r in run(db, "SELECT * FROM growth_items ORDER BY id DESC")],
-            "lead_details": [dict(r) for r in run(db, "SELECT * FROM growth_leads")],
+            "rhythm_settings": [dict(r) for r in rhythm_settings],
+            "settings": [dict(r) for r in settings],
+            "items": [dict(r) for r in items],
+            "lead_details": [dict(r) for r in lead_details],
             "connections": {"email": False, "social": False, "calendar": False},
             "choices": {"stages": STAGES, "channels": CHANNELS, "labels": LABELS}}
 

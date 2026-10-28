@@ -80,9 +80,12 @@ def recover_interrupted(db, run):
 
 
 def snapshot(db, run):
-    return {"posts": [dict(r) for r in run(db, "SELECT item_id,idea_approved,preparation,error,approved_revision,format,CASE WHEN image_data<>'' THEN 1 ELSE 0 END AS custom_graphic FROM content_rhythm_posts")],
-            "config": [{"service": r["service"], "revision": r["revision"], **json.loads(r["config"])} for r in run(db, "SELECT * FROM content_rhythm_config")],
-            "days": [dict(r) for r in run(db, "SELECT * FROM content_rhythm_days ORDER BY day DESC LIMIT 60")],
+    posts, config, days = growth.fetch_many(db, run, [
+        ("SELECT item_id,idea_approved,preparation,error,approved_revision,format,CASE WHEN image_data<>'' THEN 1 ELSE 0 END AS custom_graphic FROM content_rhythm_posts",),
+        ("SELECT * FROM content_rhythm_config",), ("SELECT * FROM content_rhythm_days ORDER BY day DESC LIMIT 60",)])
+    return {"posts": [dict(r) for r in posts],
+            "config": [{"service": r["service"], "revision": r["revision"], **json.loads(r["config"])} for r in config],
+            "days": [dict(r) for r in days],
             "delivery_enabled": automation_enabled() and social_publish.status()["configured"],
             "automation_enabled": automation_enabled(), "ai_images": content_images.configured()}
 

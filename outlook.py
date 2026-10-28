@@ -148,10 +148,13 @@ def access_token(api):
 
 
 def status(db, run):
-    row = run(db, "SELECT email, tested FROM outlook_account WHERE id=1").fetchone()
+    import growth
+    account, queue = growth.fetch_many(db, run, [("SELECT email, tested FROM outlook_account WHERE id=1",),
+        ("SELECT id, item_id, service, recipient, timezone, state, result, created_at FROM outlook_queue ORDER BY created_at DESC LIMIT 50",)])
+    row = account[0] if account else None
     return {"sender": SENDER, "connected": bool(row), "tested": bool(row and row["tested"]),
             "missing": [k for k in REQUIRED if not os.environ.get(k)],
-            "queue": [dict(r) for r in run(db, "SELECT id, item_id, service, recipient, timezone, state, result, created_at FROM outlook_queue ORDER BY created_at DESC LIMIT 50")]}
+            "queue": [dict(r) for r in queue]}
 
 
 def queue(api, payload):

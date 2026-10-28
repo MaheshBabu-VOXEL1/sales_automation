@@ -118,6 +118,52 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+class PooledConnection:
+    """A PostgreSQL connection that goes back to the pool when closed, so the next request skips the
+    TLS and login round trips. Used exactly like the psycopg connection it wraps."""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, *_):
+        try:
+            self._conn.commit() if kind is None else self._conn.rollback()
+        finally:
+            self.close()
+
+    def close(self):
+        conn, self.__dict__["_conn"] = self.__dict__.get("_conn"), None
+        if conn is not None:
+            _release(conn)
+
+
+_pool: list = []  # (idle since, connection), newest last
+_pool_lock = threading.Lock()
+POOL_SIZE = 4  # idle connections kept; Supabase's session pooler allows only a few clients
+POOL_IDLE = 240  # seconds; older idle connections are closed instead of reused
+
+
+def _release(conn):
+    import psycopg
+    try:
+        if not conn.closed and not conn.broken and conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+            conn.rollback()
+        reusable = not conn.closed and not conn.broken and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+    except psycopg.Error:
+        reusable = False
+    with _pool_lock:
+        if reusable and len(_pool) < POOL_SIZE:
+            _pool.append((time.monotonic(), conn))
+            return
+    conn.close()
+
+
 def connect():
     if DATABASE_URL:
         if not DATABASE_URL.startswith(("postgresql://", "postgres://")):
@@ -127,7 +173,16 @@ def connect():
             from psycopg.rows import dict_row
         except ImportError as exc:
             raise RuntimeError("PostgreSQL driver missing. Install requirements.txt.") from exc
-        return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
+        while True:
+            with _pool_lock:
+                idle_since, conn = _pool.pop() if _pool else (None, None)
+            if conn is None:
+                break
+            if not conn.closed and not conn.broken and time.monotonic() - idle_since < POOL_IDLE:
+                return PooledConnection(conn)
+            conn.close()
+        # No server-side prepared statements: they would not survive a switch to a transaction pooler.
+        return PooledConnection(psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10, prepare_threshold=None))
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(DB_PATH, timeout=10)
     db.row_factory = sqlite3.Row

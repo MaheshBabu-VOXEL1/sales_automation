@@ -63,15 +63,17 @@ async function api(path, options = {}) {
 }
 
 async function load() {
-  const [growth, ...rest] = await Promise.all([
+  // The budget is fetched alongside the rest; it is shown only when a provider search mode is set.
+  const [growth, budget, ...rest] = await Promise.all([
     api("/api/growth"),
+    api("/api/budget").catch(() => null),
     ...SERVICES.map((s) => api(`/api/services/${s.id}/icp`)),
     ...SERVICES.map((s) => api(`/api/services/${s.id}/leads`)),
   ]);
   if (!growth.campaigns || !growth.jobs || !growth.sales_progress) throw new Error("The server update is not ready yet. Refresh after deployment, or restart python server.py for a local server.");
   S.growth = growth;
   SERVICES.forEach((s, i) => { S.icp[s.id] = rest[i]; S.leads[s.id] = rest[SERVICES.length + i]; });
-  S.budget = providerMode() ? await api("/api/budget").catch(() => null) : null;
+  S.budget = providerMode() ? budget : null;
   if (S.lead && !lead(S.lead)) S.lead = null;
   S.history = S.lead ? { [S.lead]: await api(`/api/services/${S.sel}/leads/${S.lead}/history`).catch(() => []) } : {};
 }
