@@ -95,8 +95,50 @@ def slide_count(db, run, item_id):
     return 1 + len(draft_outputs.carousel_points(json.loads(meta["graphic"]) if meta["graphic"] else {}, meta["body"]))
 
 
+def adopt(db, run, item_id):
+    """Bring a content post made before the rhythm into it, so the review feed can approve, revise and publish it.
+
+    A post with a caption counts as an approved idea with its post ready; one without waits for idea approval.
+    A post whose date has passed moves to the next publishing slot, so approving it never posts at once."""
+    item = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='content'", (item_id,)).fetchone()
+    if not item or run(db, "SELECT item_id FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone():
+        return
+    caption = bool(item["body"].strip())
+    run(db, "INSERT INTO content_rhythm_posts(item_id, idea_approved, preparation) VALUES (?, ?, ?)", (item_id, int(caption), "ready" if caption else ""))
+    run(db, "INSERT INTO content_workflow (item_id) VALUES (?) ON CONFLICT(item_id) DO NOTHING", (item_id,))
+    publish = json.loads(run(db, "SELECT config FROM content_rhythm_config WHERE service=?", (item["service"],)).fetchone()["config"])["publish"]
+    now = datetime.now(growth.IST)
+    try:
+        planned = datetime.fromisoformat(f"{item['due']}T{item['due_time'] or publish}").replace(tzinfo=growth.IST)
+    except ValueError:
+        planned = None
+    if planned is None or planned <= now:
+        day = now.date() if now.strftime("%H:%M") < publish else now.date() + timedelta(days=1)
+        run(db, "UPDATE growth_items SET due=?, due_time=? WHERE id=?", (day.isoformat(), publish, item_id))
+
+
+def unapprove(db, run, item_id, payload):
+    """Take an approved post off the schedule; its caption and graphic stay ready to approve again."""
+    item = run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone()
+    meta = run(db, "SELECT publish_state FROM content_workflow WHERE item_id=?", (item_id,)).fetchone()
+    if not item or not run(db, "SELECT item_id FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone():
+        raise ValueError("Content rhythm post not found.")
+    if type(payload.get("revision")) is not int or payload["revision"] != item["revision"]:
+        raise growth.Conflict("This post changed. Reload and try again.")
+    if item["state"] != "approved" or (meta and meta["publish_state"] in ("sending", "uncertain", "sent")):
+        raise ValueError("Only an approved post that has not started publishing can be taken back.")
+    changed = run(db, "UPDATE growth_items SET state='pending', revision=revision+1, updated_at=? WHERE id=? AND revision=?", (growth.stamp(), item_id, item["revision"]))
+    if changed.rowcount != 1:
+        raise growth.Conflict("This post changed. Reload and try again.")
+    run(db, "UPDATE content_workflow SET reviewed=0, scheduled_at='', publish_state='', publish_error='' WHERE item_id=?", (item_id,))
+    run(db, "UPDATE content_rhythm_posts SET approved_png='', approved_slides='', approved_revision=0 WHERE item_id=?", (item_id,))
+    growth.event(db, run, item["service"], item_id, None, "content_unapproved", {"title": item["title"]})
+    return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone())
+
+
 def approve_final(db, run, item_id, revision, pngs):
     """Save exactly the images the person reviewed: one graphic, or every carousel slide in order."""
+    adopt(db, run, item_id)
     pngs = [pngs] if isinstance(pngs, (bytes, bytearray)) else list(pngs)
     for png in pngs:
         social_publish.check_png(png)

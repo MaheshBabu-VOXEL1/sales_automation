@@ -198,7 +198,8 @@ function topbar() {
 
 const section = () => SECTIONS.some(([id]) => id === S.view) ? S.view : "content";
 function side() {
-  $("side").hidden = S.page !== "service";
+  // The Content feed picks offerings with its own selector.
+  $("side").hidden = S.page !== "service" || (section() === "content" && !S.lead);
   $("side").innerHTML = SERVICES.map((s) => {
     const n = pendingDrafts(s.id).length;
     return `<button class="otab" type="button" data-sel="${s.id}" aria-current="${S.sel === s.id ? "page" : "false"}">
@@ -794,6 +795,98 @@ function content(s) {
     ${history.length ? `<details class="panel content-history"><summary>Earlier posts and other drafts · ${history.length}</summary><div class="content-list">${history.map(contentDecisionCard).join("")}</div></details>` : ""}`;
 }
 
+/* ---------- review feed (sir's Content design: one feed for every offering) ---------- */
+const AGENTS = { bim: ["BS", "BIM Services agent", "Voxel1 BIM Services"], vitals: ["VT", "VITALS agent", "VITALS"], xim: ["XI", "XIM agent", "XIM Platform"], training: ["AC", "Academy agent", "Voxel1 Academy"] };
+const FEED_TABS = [["review", "To review"], ["approved", "Approved"], ["rejected", "Rejected"]];
+const ago = (iso) => {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+};
+const slotText = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const feedPool = () => S.growth.items.filter((i) => i.kind === "content" && SOCIAL.includes(i.channel) && AGENTS[i.service] && [i.service, "all"].includes(S.feedTarget || "all"));
+const feedTab = (i) => i.state === "pending" ? "review" : i.state === "rejected" ? "rejected" : "approved";
+// Where a post stands in the feed. Older posts (no rhythm record) with a caption are ready for final approval.
+function feedStage(i) {
+  const r = contentRhythmPost(i.id);
+  if (i.state !== "pending") return i.state;
+  if (r?.preparation === "failed") return "failed";
+  if (r ? !r.idea_approved : !i.body.trim()) return "idea";
+  if (r && !(r.preparation === "ready" && i.body.trim())) return "revising";
+  return "post";
+}
+// The brief is the idea, then one "Change requested:" line per note sent to the agent.
+const feedNotes = (i) => (contentMeta(i.id).brief || "").split(/\n\nChange requested: /);
+function feedCaption(i) {
+  const lines = i.body.trim().split("\n");
+  const tags = [];
+  while (lines.length && /^(#\S+\s*)+$/.test(lines.at(-1).trim())) tags.unshift(lines.pop().trim());
+  return { text: lines.join("\n").trim(), tags: tags.join(" ") };
+}
+function feedVisual(i, stage) {
+  if (!i.body.trim() || stage === "revising") {
+    const what = stage === "revising" ? "The agent is making the caption and graphic." : `${isCarousel(i) ? "Carousel · cover and three slides" : "Single image"}, made after you approve this idea.`;
+    return `<div class="rf-visual"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-4.5-4.5L5 21"></path></svg><b>AI visual</b><span>${esc(what)}</span></div>`;
+  }
+  return isCarousel(i)
+    ? `<div class="rf-slides">${Array.from({ length: slideCount(i) }, (_, n) => `<img loading="lazy" src="${slideSrc(i, n + 1)}" alt="Slide ${n + 1} of ${slideCount(i)}">`).join("")}</div>`
+    : `<img class="rf-image" loading="lazy" src="${slideSrc(i, 1)}" alt="Graphic for ${esc(i.title)}">`;
+}
+function feedCard(i) {
+  const [initials, agent, offer] = AGENTS[i.service], stage = feedStage(i), m = contentMeta(i.id), off = paused(i.service) ? "disabled" : "";
+  const notes = feedNotes(i).slice(1);
+  const badge = { idea: ["Idea to review", "review"], post: ["Post to review", "review"], revising: [notes.length ? "Revising" : "Preparing", "revising"], failed: ["Needs attention", "failed"], rejected: ["Rejected", "rejected"] }[stage];
+  const cap = feedCaption(i);
+  const body = i.body.trim() && stage !== "revising" ? `<span class="rf-offer">${esc(offer)}</span>  ${esc(cap.text)}` : `<span class="rf-offer">${esc(i.title)}</span>  ${esc(feedNotes(i)[0])}`;
+  const open = S.feedOpen === i.id;
+  let foot = "";
+  if (stage === "rejected") foot = `<div class="rf-done"><span>Rejected — the agent will not post this</span><button type="button" class="rf-btn" data-item="reopen" data-id="${i.id}">Undo</button></div>`;
+  else if (stage === "revising") foot = `<div class="rf-revising">${notes.length ? "Agent is revising this post from your notes…" : "Agent is preparing the caption and graphic…"}</div>`;
+  else if (open) foot = `<div class="rf-note"><label for="rf-note-${i.id}">What should the agent change?</label><textarea id="rf-note-${i.id}" rows="3" maxlength="2000" placeholder="e.g. Shorter caption, drop the second hashtag, use a site photo instead"></textarea>
+    <div class="rf-row"><button type="button" class="rf-btn" data-act="feed-cancel">Cancel</button><button type="button" class="rf-btn dark" data-item="feed-send" data-id="${i.id}" ${off}>Send to agent</button></div></div>`;
+  else foot = `<div class="rf-actions"><button type="button" class="rf-btn" data-item="reject" data-id="${i.id}" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>Reject</button>
+    <button type="button" class="rf-btn line" data-act="feed-changes" data-post="${i.id}" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>Changes</button>
+    <button type="button" class="rf-btn dark" data-item="${stage === "idea" ? "approve-idea" : "approve-final"}" data-id="${i.id}" ${off || stage === "failed" ? "disabled" : ""}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>Approve</button></div>`;
+  return `<article class="rf-card">
+    <div class="rf-head"><div class="rf-who"><span class="rf-avatar">${initials}</span><span><b>${esc(agent)}</b><small>Draft v${i.revision} · ${esc(i.channel)} · ${esc(i.due ? `${dayLabel(i.due)}${i.due_time ? ", " + i.due_time : ""}` : ago(i.updated_at))}</small></span></div><span class="rf-badge ${badge[1]}">${badge[0]}</span></div>
+    ${feedVisual(i, stage)}
+    ${notes.length && stage === "post" ? '<div class="rf-revised">Revised by the agent from your notes — review again.</div>' : ""}
+    <div class="rf-caption"><p>${body}</p>${cap.tags && stage !== "revising" ? `<span class="rf-tags">${esc(cap.tags)}</span>` : ""}</div>
+    ${notes.length ? `<div class="rf-comments">${notes.map((n) => `<div><span><b>You</b>  ${esc(n)}</span><small>${stage === "revising" ? "Sent to agent" : "Applied"}</small></div>`).join("")}</div>` : ""}
+    ${contentRhythmPost(i.id)?.error ? `<p class="rf-error" role="alert">${esc(contentRhythmPost(i.id).error)}</p>` : ""}
+    ${foot}</article>`;
+}
+function feedRow(i) {
+  const [, , offer] = AGENTS[i.service], m = contentMeta(i.id), posted = i.state === "done", url = safeUrl(m.posted_url);
+  const trouble = ["failed", "uncertain"].includes(m.publish_state);
+  const pill = posted ? `Posted · ${ago(m.published_at || i.updated_at)}` : trouble ? "Publishing needs attention" : m.scheduled_at ? `Scheduled · ${slotText(m.scheduled_at)}` : "Approved · not scheduled";
+  const thumb = i.body.trim() ? `<img src="${slideSrc(i, 1)}" alt="" loading="lazy">` : `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-4.5-4.5L5 21"></path></svg>`;
+  const action = posted ? "" : trouble ? `<button type="button" class="rf-btn" data-item="retry-publishing" data-id="${i.id}">Retry</button>` : m.publish_state === "sending" ? "" : `<button type="button" class="rf-btn" data-item="unapprove" data-id="${i.id}">Undo</button>`;
+  return `<div class="rf-line"><span class="rf-thumb">${thumb}</span><span class="rf-mid"><b>${esc(offer)}</b><span class="rf-clip">${esc(feedCaption(i).text || i.title)}</span>
+    <span class="rf-pill ${posted ? "posted" : trouble ? "failed" : ""}">${esc(pill)}</span>
+    ${posted ? (url ? `<a class="rf-meta" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open the ${esc(i.channel)} post ↗</a>` : '<small class="rf-meta">Post link not recorded</small>') : `<small class="rf-meta">${trouble ? esc(m.publish_error || "No clear answer from Facebook. Check the Page before retrying.") : i.channel !== "Facebook" ? `${esc(i.channel)} publishing is not connected yet` : m.scheduled_at ? "Interactions show once it goes live" : "Not scheduled. Undo, then approve again to schedule it."}</small>`}</span>${action}</div>`;
+}
+function feed() {
+  const target = S.feedTarget || "all", tab = S.feedTab || "review", pool = feedPool();
+  const count = (t) => pool.filter((i) => feedTab(i) === t).length;
+  const list = pool.filter((i) => feedTab(i) === tab).sort(tab === "approved" ? (a, b) => (a.state === "done") - (b.state === "done") || byDue(a, b) : byDue);
+  const services = target === "all" ? SERVICES.map((s) => s.id) : [target];
+  const stopped = services.filter((id) => paused(id));
+  const failed = (S.growth.content_rhythm?.days || []).filter((d) => services.includes(d.service) && d.state === "failed" && weekDays().includes(d.day));
+  const waiting = pool.filter((i) => i.state === "approved");
+  const next = waiting.filter((i) => !contentMeta(i.id).publish_state).map((i) => contentMeta(i.id).scheduled_at).filter(Boolean).sort()[0];
+  const empty = { review: "All caught up — the agents will drop new drafts here.", approved: "Approved posts will appear here.", rejected: "Nothing rejected." }[tab];
+  return `<div class="rf">
+    <header class="rf-top"><div class="rf-brandrow"><div class="rf-brand"><span class="rf-logo">V1</span><span><b>Growth Engine</b>
+      <span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></span></div>
+      <span class="rf-count">${count("review")} to review</span></div>
+      <nav class="rf-tabs" aria-label="Post status">${FEED_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${count(id)}</span></button>`).join("")}</nav></header>
+    ${stopped.length ? `<div class="rf-banner"><span>${settings("global").paused ? "Everything is paused" : `${esc(stopped.map((id) => svc(id).name).join(", "))} ${stopped.length === 1 ? "is" : "are"} paused`}. Approving is blocked until you resume.</span><button type="button" class="rf-btn" data-act="feed-resume" data-service="${settings("global").paused ? "global" : stopped[0]}">Resume</button></div>` : ""}
+    ${failed.length && tab === "review" ? `<div class="rf-banner warn"><span>Couldn't prepare ideas for ${failed.length} ${failed.length === 1 ? "day" : "days"}. ${esc(failed[0].error)}</span><button type="button" class="rf-btn" data-act="feed-retry" data-service="${failed[0].service}">Try again</button></div>` : ""}
+    <div class="rf-main">${!list.length ? `<div class="rf-empty"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><b>Nothing here</b><span>${empty}</span></div>`
+      : tab === "approved" ? `<div class="rf-lines">${list.map(feedRow).join("")}</div>` : list.map(feedCard).join("")}</div>
+    <footer class="rf-foot"><span><b>${waiting.length}</b> waiting to post · ${stopped.length ? "paused" : S.growth.content_rhythm?.delivery_enabled ? "publishing to Facebook" : "auto-publishing is off"}</span><span>${next ? `Next post ${esc(slotText(next))}` : "Nothing scheduled"}</span></footer></div>`;
+}
+
 /* ---------- lead room ---------- */
 function historyText(h, serviceId) {
   const d = h.detail || {};
@@ -933,6 +1026,7 @@ function main() {
   let h = header(s);
   const l = S.lead ? lead(S.lead) : null;
   if (l) { $("main").innerHTML = h + room(s, l); return; }
+  if (section() === "content") { $("main").innerHTML = feed(); return; }
   h += section() === "leads" ? leads(s) : section() === "emails" ? emails(s) : content(s);
   $("main").innerHTML = h;
 }
@@ -1060,6 +1154,16 @@ async function itemAction(action, id, data = {}) {
     const note = document.getElementById(`pv-note-${i.id}`)?.value.trim();
     if (!note) return;
     await run(() => workflow("request-changes", { note }), "Sent. The post is made again with your edit.").catch(() => {});
+    return;
+  }
+  if (action === "feed-send") {
+    const note = $(`rf-note-${i.id}`)?.value.trim();
+    if (!note) return;
+    await run(() => workflow("request-changes", { note }), "Sent to the agent. The post comes back here for review.").then(() => { S.feedOpen = null; render(); }).catch(() => {});
+    return;
+  }
+  if (action === "unapprove") {
+    await run(() => workflow("unapprove"), "Taken off the schedule. The post is back in To review.").catch(() => {});
     return;
   }
   if (action === "revise") {
@@ -1409,6 +1513,19 @@ async function act(el) {
       saveDemo(); render(); return;
     }
     case "post": { const id = Number(d.post); S.openPost = S.openPost === id ? null : id; render(); return; }
+    case "feed-tab": S.feedTab = d.tab; S.feedOpen = null; render(); return;
+    case "feed-changes": S.feedOpen = Number(d.post); render(); $(`rf-note-${d.post}`)?.focus(); return;
+    case "feed-cancel": S.feedOpen = null; render(); return;
+    case "feed-resume": {
+      const name = d.service === "global" ? "all offerings" : svc(d.service).name;
+      if (!confirm(`Resume ${name}? The worker starts preparing posts again (using AI requests within the monthly allowance), and approved Facebook posts that are due will publish.`)) return;
+      await run(() => api(`/api/growth/settings/${d.service}`, { method: "PUT", body: JSON.stringify({ paused: false }) }), `${name[0].toUpperCase() + name.slice(1)} resumed.`).catch(() => {});
+      return;
+    }
+    case "feed-retry":
+      await run(() => api("/api/growth/content/rhythm", { method: "POST", body: JSON.stringify({ service: d.service, retry: true }) }),
+        (r) => r.failed?.length ? `${r.created} ideas prepared; ${r.failed.length} day(s) could not be prepared.` : `${r.created} ideas prepared for the week.`).catch(() => {});
+      return;
     case "approve-all-ideas": {
       const ideas = waitingPosts(s.id).filter((i) => postStatus(i).step === 1);
       if (!confirm(`Approve all ${ideas.length} ideas? Each one then uses AI requests for its caption and graphic, within the monthly allowance. You still approve every finished post.`)) return;
@@ -1543,6 +1660,7 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("change", async (e) => {
   if (e.target.id === "show-approved") { S.af.show = e.target.checked; render(); }
   if (e.target.id === "show-done-tasks") { S.showDoneTasks = e.target.checked; render(); }
+  if (e.target.id === "feed-target") { S.feedTarget = e.target.value; S.feedOpen = null; render(); }
   if (e.target.id === "interest") {
     const l = lead(S.lead), status = e.target.value;
     const note = status === "new" ? "" : prompt("Optional: a short note about the actual response.", l.notes || "");

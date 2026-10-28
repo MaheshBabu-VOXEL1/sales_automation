@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 import os
 from contextlib import closing
 from unittest.mock import patch
@@ -220,3 +221,49 @@ class ContentRhythmTest(DraftOutputsTest):
                 content_rhythm.proposals(server, "bim")
         self.assertEqual(self.sql("SELECT * FROM growth_items WHERE kind='content'"), [])
         self.assertEqual(self.sql("SELECT state FROM content_rhythm_days")[0]["state"], "failed")
+
+    def legacy_post(self, due="2026-01-05"):
+        """A captioned post saved before the rhythm existed, with no content_rhythm_posts row."""
+        with closing(server.connect()) as db, db:
+            item = growth.save_item(db, server.run, None, {"service": "bim", "kind": "content", "title": "Older post", "brief": "Older idea",
+                "channel": "Facebook", "label": "Education", "due": due, "due_time": "16:00"})
+            server.run(db, "UPDATE growth_items SET body='Older caption', revision=revision+1 WHERE id=?", (item["id"],))
+        return self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]
+
+    def test_older_post_is_adopted_and_never_scheduled_in_the_past(self):
+        item = self.legacy_post()
+        with closing(server.connect()) as db, db:
+            approved = content_rhythm.approve_final(db, server.run, item["id"], item["revision"], PNG)
+        self.assertEqual(approved["state"], "approved")
+        self.assertEqual(self.sql("SELECT idea_approved, preparation FROM content_rhythm_posts")[0], {"idea_approved": 1, "preparation": "ready"})
+        scheduled = self.sql("SELECT scheduled_at FROM content_workflow WHERE item_id=?", (item["id"],))[0]["scheduled_at"]
+        self.assertGreater(datetime.fromisoformat(scheduled), datetime.now(timezone.utc))
+
+    def test_changes_on_an_older_post_send_it_back_to_the_worker(self):
+        item = self.legacy_post()
+        with closing(server.connect()) as db, db:
+            growth.content_action(db, server.run, item["id"], {"action": "request-changes", "revision": item["revision"], "note": "Shorter"})
+        self.assertEqual(self.sql("SELECT body FROM growth_items WHERE id=?", (item["id"],))[0]["body"], "")
+        self.assertEqual(self.sql("SELECT idea_approved, preparation FROM content_rhythm_posts")[0], {"idea_approved": 1, "preparation": ""})
+
+    def test_older_approved_post_can_be_taken_back(self):
+        item = self.legacy_post()
+        with closing(server.connect()) as db, db:
+            server.run(db, "UPDATE growth_items SET state='approved' WHERE id=?", (item["id"],))
+        back = self.action(self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0], "unapprove")
+        self.assertEqual(back["state"], "pending")
+        self.assertEqual(self.sql("SELECT preparation FROM content_rhythm_posts")[0]["preparation"], "ready")
+
+    def test_unapprove_keeps_the_post_ready_and_clears_the_schedule(self):
+        item = self.legacy_post()
+        with closing(server.connect()) as db, db:
+            approved = content_rhythm.approve_final(db, server.run, item["id"], item["revision"], PNG)
+        back = self.action(approved, "unapprove")
+        self.assertEqual(back["state"], "pending")
+        self.assertEqual(self.sql("SELECT scheduled_at, reviewed FROM content_workflow WHERE item_id=?", (item["id"],))[0], {"scheduled_at": "", "reviewed": 0})
+        self.assertEqual(self.sql("SELECT preparation, approved_png FROM content_rhythm_posts")[0], {"preparation": "ready", "approved_png": ""})
+        with closing(server.connect()) as db, db:
+            server.run(db, "UPDATE growth_items SET state='approved' WHERE id=?", (item["id"],))
+            server.run(db, "UPDATE content_workflow SET publish_state='uncertain' WHERE item_id=?", (item["id"],))
+        with self.assertRaises(ValueError):
+            self.action(self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0], "unapprove")

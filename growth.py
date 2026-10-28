@@ -388,6 +388,12 @@ def content_action(db, run, item_id, payload):
     if type(payload.get("revision")) is not int or payload["revision"] != item["revision"]:
         raise Conflict("This content changed. Reload and review the latest version.")
     action = payload.get("action")
+    if action in ("approve-idea", "request-changes", "approve-final", "unapprove"):
+        import content_rhythm
+        content_rhythm.adopt(db, run, item_id)
+    if action == "unapprove":
+        import content_rhythm
+        return content_rhythm.unapprove(db, run, item_id, payload)
     if action == "retry-publishing":
         meta = run(db,"SELECT publish_state FROM content_workflow WHERE item_id=?",(item_id,)).fetchone()
         if item["state"] != "approved" or not meta or meta["publish_state"] not in ("failed","uncertain","sending"):
