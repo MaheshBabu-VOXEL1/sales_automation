@@ -55,7 +55,7 @@ def safe_error(exc):
     return "Facebook could not be reached"
 
 
-IMAGE_SIZES = ((1080, 1080), (1080, 1350), (1080, 1920), (1200, 628))
+IMAGE_SIZES = ((1080, 1080), (1080, 1350), (1200, 628))
 
 
 def check_png(data):
@@ -64,7 +64,7 @@ def check_png(data):
         raise ValueError("Send the post's graphic as a PNG up to 5 MB.")
     width, height = struct.unpack(">II", data[16:24])
     if (width, height) not in IMAGE_SIZES:
-        raise ValueError("The graphic must be 1080 × 1080, 1080 × 1350, 1080 × 1920 or 1200 × 628 pixels.")
+        raise ValueError("The graphic must be 1080 × 1080, 1080 × 1350 or 1200 × 628 pixels.")
 
 
 def check_connection():

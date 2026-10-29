@@ -17,12 +17,11 @@ SAMPLE_GUIDE = ("The images attached above are reference posts the team wants th
     "They are phone screenshots: ignore app interface such as like, comment and share icons, Follow buttons, Ad labels, "
     "usernames and black bars. Create an original graphic; never copy their text, logos, people or brand marks.")
 
-# Image sizes sir can pick in Agent settings: (final pixels, Gemini aspect ratio, words for the prompt).
+# The three feed sizes Facebook, Instagram and LinkedIn share, picked in Agent settings: (final pixels, Gemini aspect ratio, words for the prompt).
 # Gemini has no 1.91:1, so landscape is made at 16:9 and padded to 1200 x 628.
 SIZES = {
     "4:5": ((1080, 1350), "4:5", "portrait (4:5)"),
     "1:1": ((1080, 1080), "1:1", "square (1:1)"),
-    "9:16": ((1080, 1920), "9:16", "tall story (9:16)"),
     "1.91:1": ((1200, 628), "16:9", "wide landscape (1.91:1)"),
 }
 # Portrait 4:5 (1080 x 1350), the tall feed size on Facebook and Instagram, unless the agent picks another.

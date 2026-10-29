@@ -167,15 +167,15 @@ class ContentRhythmTest(DraftOutputsTest):
             return content_rhythm.save_agent(db, server.run, "bim", {"revision": revision, "agent": {**content_rhythm.AGENT_DEFAULTS, **changes}})
 
     def test_agent_settings_validate_and_save_per_offering(self):
-        for bad in ({"days": []}, {"mix": {"educational": 50, "capability": 30, "cta": 30}}, {"formats": []}, {"post_time": "25:00"}, {"weeks_ahead": 6}, {"goal": "Sales"}, {"image_size": "2:1"}):
+        for bad in ({"days": []}, {"mix": {"educational": 50, "capability": 30, "cta": 30}}, {"formats": []}, {"post_time": "25:00"}, {"weeks_ahead": 6}, {"goal": "Sales"}, {"image_size": "9:16"}):
             with self.assertRaises(ValueError):
                 self.agent(**bad)
-        saved = self.agent(days=[1, 3], post_time="10:30", weeks_ahead=1, image_size="9:16")
+        saved = self.agent(days=[1, 3], post_time="10:30", weeks_ahead=1, image_size="1:1")
         with closing(server.connect()) as db:
             snap = content_rhythm.snapshot(db, server.run)
         self.assertEqual(snap["agents_saved"], ["bim"])
         self.assertEqual(snap["agents"]["bim"]["days"], [1, 3])
-        self.assertEqual(snap["agents"]["bim"]["image_size"], "9:16")
+        self.assertEqual(snap["agents"]["bim"]["image_size"], "1:1")
         self.assertEqual(next(c for c in snap["config"] if c["service"] == "bim")["publish"], "10:30")
         self.assertNotIn("vitals", snap["agents_saved"])  # other offerings keep their own (default) settings
         with closing(server.connect()) as db, db, self.assertRaises(growth.Conflict):  # stale revision

@@ -803,7 +803,7 @@ function content(s) {
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MIX = [["educational", "Educational"], ["capability", "Capability"], ["cta", "Call to action"]];
-const IMAGE_SIZES = [["4:5", "Portrait 4:5 (1080 × 1350)"], ["1:1", "Square 1:1 (1080 × 1080)"], ["9:16", "Story 9:16 (1080 × 1920)"], ["1.91:1", "Landscape 1.91:1 (1200 × 628)"]];
+const IMAGE_SIZES = [["4:5", "Portrait 4:5 (1080 × 1350)"], ["1:1", "Square 1:1 (1080 × 1080)"], ["1.91:1", "Landscape 1.91:1 (1200 × 628)"]];
 const savedAgent = (service) => JSON.parse(JSON.stringify(S.growth.content_rhythm?.agents?.[service] || {}));
 function openAgent(service) {
   S.agentPage = service; S.agentDraft = savedAgent(service);

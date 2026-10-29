@@ -33,7 +33,7 @@ class ImageGenerationTest(unittest.TestCase):
 
     def test_agent_image_size_sets_the_shape(self):
         api = SimpleNamespace(reserve_ai_draft=Mock())
-        for choice, ratio, size in (("1:1", "1:1", (1080, 1080)), ("9:16", "9:16", (1080, 1920)), ("1.91:1", "16:9", (1200, 628))):
+        for choice, ratio, size in (("1:1", "1:1", (1080, 1080)), ("1.91:1", "16:9", (1200, 628))):
             response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
                 "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
             with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
