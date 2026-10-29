@@ -2,12 +2,14 @@
 import json
 import base64
 import io
+import logging
 import os
 from contextlib import closing
 from datetime import date, datetime, timezone, timedelta
 
 import draft_outputs
 import growth
+import provider_search
 import social_publish
 import content_images
 
@@ -89,7 +91,7 @@ def recover_interrupted(db, run):
     # Do not invalidate an active request owned by another server during startup.
     cutoff = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat(timespec="seconds")
     run(db, "UPDATE content_rhythm_days SET state='failed',error='Preparation was interrupted. Retry today’s rhythm.' WHERE state='generating' AND (started_at='' OR started_at<?)", (cutoff,))
-    run(db, "UPDATE content_rhythm_posts SET preparation='failed',error='Preparation was interrupted. Request changes and reapprove to retry.' WHERE preparation='generating' AND (started_at='' OR started_at<?)", (cutoff,))
+    run(db, "UPDATE content_rhythm_posts SET preparation='failed',error='Preparation was interrupted. Tap Changes and send to make it again.' WHERE preparation='generating' AND (started_at='' OR started_at<?)", (cutoff,))
 
 
 def snapshot(db, run):
@@ -608,9 +610,13 @@ def prepare_approved(api):
                         raise growth.Conflict("Post changed during graphic generation; output discarded.")
                     api.run(db, "UPDATE content_rhythm_posts SET image_data=?,preparation='ready',error='' WHERE item_id=? AND idea_approved=1", (image,item["id"]))
         except Exception as exc:
+            # The post shows only a safe summary; the real cause goes to the server log (exception text never holds the API key).
+            logging.warning("Preparing content post %s failed: %s: %s", item["id"], type(exc).__name__, str(exc)[:300])
             with closing(api.connect()) as db, db:
-                reason = str(exc) if isinstance(exc,RuntimeError) and str(exc).startswith(("Google image generation returned HTTP", "Custom graphic generation failed", "The image model returned no graphic")) else "Could not prepare the graphic. Check configuration and monthly budget."
-                api.run(db, "UPDATE content_rhythm_posts SET preparation='failed', error=? WHERE item_id=? AND preparation='generating'", (reason + " Request changes and reapprove the idea to retry.", item["id"]))
+                # Gemini caption failures and budget blocks carry their own key-free reason, e.g. "Gemini returned HTTP 503".
+                safe = isinstance(exc, provider_search.DraftGenerationError) or type(exc).__name__ == "BudgetBlocked" or (isinstance(exc,RuntimeError) and str(exc).startswith(("Google image generation returned HTTP", "Custom graphic generation failed", "The image model returned no graphic")))
+                reason = str(exc)[:300] if safe else "Could not prepare the graphic. Check configuration and monthly budget."
+                api.run(db, "UPDATE content_rhythm_posts SET preparation='failed', error=? WHERE item_id=? AND preparation='generating'", (reason + " Tap Changes and send to make it again.", item["id"]))
     if not automation_enabled() or api.PUBLIC_NO_AUTH or not social_publish.status()["configured"]:
         return
     with closing(api.connect()) as db:

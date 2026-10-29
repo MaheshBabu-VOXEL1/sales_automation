@@ -57,6 +57,7 @@ class ImageGenerationTest(unittest.TestCase):
         self.assertIn("Clean the point cloud",text)
         self.assertIn(content_images.STYLE_DIRECTION["Editorial illustration"],text)
         self.assertNotIn(content_images.SAMPLE_GUIDE,text)
+        self.assertIn("never a grid",text)  # a carousel brief must not become all slides in one image
 
     def test_sample_screenshots_go_with_the_image_request(self):
         response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{

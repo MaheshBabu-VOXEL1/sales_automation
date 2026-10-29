@@ -57,7 +57,10 @@ def generate(api, item, brief, config, samples=()):
         "Voxel1 and voxel1.com; no other words, labels, numbers, captions, watermarks or lorem ipsum. "
         "Show the company name Voxel1 as plain typeset text only, with NO icon, cube mark, emblem or invented logo. "
         "Do not invent logos, clients, statistics, testimonials or delivered projects; any building or site is illustrative. "
-        "Leave generous margins so nothing touches the edges. Keep all meaning consistent with the caption. ")
+        "Leave generous margins so nothing touches the edges. Keep all meaning consistent with the caption. "
+        # A carousel note in the brief once made Gemini draw all slides in one image; this is only the post or its cover.
+        "Make exactly ONE graphic filling the whole canvas: never a grid, collage, split screen, several panels or several "
+        "slides in one image, even if the brief mentions a carousel; this image is the single post or the carousel cover. ")
     if samples:
         prompt = (
             "Create one finished " + shape + " social media graphic for Voxel1, a BIM and digital construction company in India. "

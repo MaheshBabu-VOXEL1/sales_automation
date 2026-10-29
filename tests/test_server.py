@@ -1,6 +1,7 @@
 import json
 import io
 import base64
+import os
 import sys
 import tempfile
 import types
@@ -292,6 +293,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(leads[0]["company"], "Old candidate")
         self.assertEqual(leads[0]["ai_screened"], 0)
 
+    @unittest.skipIf(os.environ.get("VOXEL1_TEST_DATABASE_URL"), "Uses a fake psycopg; tests/postgres_runner.py exercises the real one.")
     def test_postgres_url_selects_postgres_and_initializes_schema(self):
         connection = MagicMock()
         connection.__enter__.return_value = connection

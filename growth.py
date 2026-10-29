@@ -276,7 +276,8 @@ def save_item(db, run, item_id, payload):
             raise Conflict("This item changed since you opened it. Reload and try again.")
         if kind == "content" and action in ("reopen", "reject"):
             run(db, "UPDATE content_workflow SET reviewed=0, scheduled_at='',publish_state='',publish_error='' WHERE item_id=?", (current["id"],))
-            run(db, "UPDATE content_rhythm_posts SET idea_approved=0, preparation='', error='',image_data='',approved_png='',approved_slides='',approved_revision=0 WHERE item_id=?", (current["id"],))
+            # The text is unchanged, so the made caption and image stay; only the final approval is cleared and Undo brings the finished post back.
+            run(db, "UPDATE content_rhythm_posts SET approved_png='',approved_slides='',approved_revision=0 WHERE item_id=?", (current["id"],))
         if kind == "content" and action == "approve":
             rhythm = run(db, "SELECT item_id FROM content_rhythm_posts WHERE item_id=?", (current["id"],)).fetchone()
             if rhythm:
