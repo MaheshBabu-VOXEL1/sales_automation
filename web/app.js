@@ -833,7 +833,8 @@ function feedVisual(i, stage) {
     return `<div class="rf-visual"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-4.5-4.5L5 21"></path></svg><b>AI visual</b><span>${esc(what)}</span></div>`;
   }
   return isCarousel(i)
-    ? `<div class="rf-slides">${Array.from({ length: slideCount(i) }, (_, n) => `<img loading="lazy" src="${slideSrc(i, n + 1)}" alt="Slide ${n + 1} of ${slideCount(i)}">`).join("")}</div>`
+    ? `<div class="rf-carousel"><div class="rf-slides">${Array.from({ length: slideCount(i) }, (_, n) => `<img loading="lazy" src="${slideSrc(i, n + 1)}" alt="Slide ${n + 1} of ${slideCount(i)}">`).join("")}</div>
+      <span class="rf-dots" aria-hidden="true">${Array.from({ length: slideCount(i) }, (_, n) => `<i${n ? "" : ' class="on"'}></i>`).join("")}</span></div>`
     : `<img class="rf-image" loading="lazy" src="${slideSrc(i, 1)}" alt="Graphic for ${esc(i.title)}">`;
 }
 // The open tab's posts in feed order; Approved shows scheduled first, then posted.
@@ -861,14 +862,14 @@ function feedCard(i, nav = "") {
   let foot = "";
   if (stage === "rejected") foot = `<div class="rf-done"><span>Rejected — the agent will not post this</span><button type="button" class="rf-btn" data-item="reopen" data-id="${i.id}" data-busy="Undoing…">Undo</button></div>`;
   else if (stage === "revising") foot = `<div class="rf-revising">${notes.length ? "Agent is revising this post from your notes…" : "Agent is preparing the caption and graphic…"}</div>`;
-  else if (open) foot = `<div class="rf-note"><span class="rf-label">Post type</span><div class="rf-format" role="radiogroup" aria-label="Post type">${[["single", "Single image"], ["carousel", "Carousel"]].map(([v, t]) => `<button type="button" role="radio" data-act="feed-format" data-format="${v}" aria-checked="${feedFormat(i) === v}">${t}</button>`).join("")}</div>
+  else if (open) foot = `<div class="rf-note"><div class="rf-typerow"><span class="rf-label">Post type</span><div class="rf-format" role="radiogroup" aria-label="Post type">${[["single", "Single image"], ["carousel", "Carousel"]].map(([v, t]) => `<button type="button" role="radio" data-act="feed-format" data-format="${v}" aria-checked="${feedFormat(i) === v}">${t}</button>`).join("")}</div></div>
     <label for="rf-note-${i.id}">What should the agent change?</label><textarea id="rf-note-${i.id}" rows="3" maxlength="2000" placeholder="Shorter caption, drop the second hashtag">${esc(S.feedDraft || "")}</textarea>
     <p class="rf-hint" id="rf-note-error" role="alert" hidden>Choose a different post type or write a note first.</p>
-    <div class="rf-row"><button type="button" class="rf-btn" data-act="feed-cancel">Cancel</button><button type="button" class="rf-btn dark" data-item="feed-send" data-id="${i.id}" data-busy="Sending…" ${off}>Send to agent</button></div></div>`;
+    <div class="rf-row"><button type="button" class="rf-btn" data-act="feed-cancel">Cancel</button><button type="button" class="rf-btn dark" data-item="feed-send" data-id="${i.id}" data-busy="Sending…" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"></path><path d="M22 2 15 22l-4-9-9-4 20-7z"></path></svg>Send to agent</button></div></div>`;
   else foot = `${off ? '<p class="rf-hint">Paused. Tap Resume at the top to use these buttons.</p>' : stage === "failed" ? '<p class="rf-hint">Approve is off until the agent remakes this post. Tap Changes to send it back.</p>' : ""}<div class="rf-actions"><button type="button" class="rf-btn" data-item="reject" data-id="${i.id}" data-busy="Rejecting…" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>Reject</button>
     <button type="button" class="rf-btn line" data-act="feed-changes" data-post="${i.id}" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>Changes</button>
     <button type="button" class="rf-btn dark" data-item="${stage === "idea" ? "approve-idea" : "approve-final"}" data-id="${i.id}" data-busy="Approving…" ${off || stage === "failed" ? "disabled" : ""}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>Approve</button></div>`;
-  return `<article class="rf-card"><div class="rf-scroll" id="rf-scroll">
+  return `<article class="rf-card${open ? " is-changing" : ""}"><div class="rf-scroll" id="rf-scroll">
     <div class="rf-head"><div class="rf-who"><span class="rf-avatar">${initials}</span><span><b>${esc(agent)}</b><small>${stage === "post" ? "" : `<em class="rf-state ${badge[1]}">${badge[0]}</em> · `}v${i.revision} · ${esc(i.channel)} · ${esc(i.due ? `${dayLabel(i.due)}${i.due_time ? ", " + i.due_time : ""}` : ago(i.updated_at))}</small></span></div>${nav || `<span class="rf-badge ${badge[1]}">${badge[0]}</span>`}</div>
     ${feedVisual(i, stage)}
     ${notes.length && stage === "post" ? '<div class="rf-revised">Revised by the agent from your notes — review again.</div>' : ""}
@@ -1738,6 +1739,13 @@ document.addEventListener("change", async (e) => {
   }
 });
 document.addEventListener("input", (e) => { if (e.target.id === "lead-q") { S.q = e.target.value; render(); } });
+// Carousel dots follow the slide swiped into view.
+document.addEventListener("scroll", (e) => {
+  const row = e.target.matches?.(".rf-slides") && e.target;
+  if (!row) return;
+  const at = Math.round(row.scrollLeft / row.clientWidth);
+  row.parentElement.querySelectorAll(".rf-dots i").forEach((dot, n) => dot.classList.toggle("on", n === at));
+}, true);
 // Remember which rhythm activities are expanded so re-renders keep them open.
 document.addEventListener("toggle", (e) => { if (e.target.matches?.(".rhythm-activity[data-stage]")) (S.rhythmOpen ||= {})[e.target.dataset.stage] = e.target.open; }, true);
 

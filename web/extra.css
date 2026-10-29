@@ -700,3 +700,25 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .rf-state.failed { color: #B03A3A; }
 .rf.is-reel .rf-dock { padding-bottom: 8px; }
 .rf.is-reel .rf-foot { border-top: 0; padding-top: 2px; }
+
+/* Sir's Changes box: the post stays above, "Post type" and its switch on one row, a wide Send to agent. */
+.rf-typerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rf-typerow .rf-label { font-size: 13px; }
+.rf-typerow .rf-format { flex: 0 1 260px; border: 0; background: var(--rf-bg); padding: 3px; gap: 3px; }
+.rf-typerow .rf-format button { min-height: 34px; border-radius: 8px; background: transparent; }
+.rf-typerow .rf-format button + button { border-left: 0; }
+.rf-typerow .rf-format button[aria-checked="true"] { background: #fff; color: var(--rf-navy); box-shadow: 0 1px 2px rgba(11, 42, 74, .15); }
+.rf-note .rf-row { display: grid; grid-template-columns: 1fr 2fr; }
+.rf-note .rf-row .rf-btn { width: 100%; }
+.rf-card.is-changing .rf-caption p { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.rf-card.is-changing .rf-tags, .rf-card.is-changing .rf-comments { display: none; }
+/* Carousel: one slide at a time, dots show which one. */
+.rf-carousel { position: relative; margin: 0 16px; flex-shrink: 0; }
+.rf-carousel .rf-slides { padding: 0; gap: 0; scrollbar-width: none; }
+.rf-carousel .rf-slides::-webkit-scrollbar { display: none; }
+.rf-carousel .rf-slides img { flex: 0 0 100%; width: 100%; height: auto; max-width: none; }
+.rf.is-reel .rf-carousel { width: min(100% - 32px, 64cqh); align-self: center; margin: 0; }
+.rf.is-reel .rf-carousel .rf-slides img { height: auto; width: 100%; max-width: none; flex: 0 0 100%; }
+.rf-dots { position: absolute; right: 16px; bottom: 5.5%; display: flex; gap: 5px; pointer-events: none; }
+.rf-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .45); }
+.rf-dots i.on { background: #fff; }
