@@ -72,6 +72,19 @@ class ImageGenerationTest(unittest.TestCase):
         self.assertNotIn(content_images.STYLE_DIRECTION["Architectural diagram"],parts[1]["text"])
         self.assertNotIn("deep navy",parts[1]["text"])
 
+    def test_change_note_sends_the_current_image_to_edit(self):
+        response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
+            "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
+        api = SimpleNamespace(reserve_ai_draft=Mock())
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+            content_images.generate(api,{"title":"T","body":"C"},"Brief",{},["c2FtcGxl"],edit=("Y3VycmVudA==","Lighter background"))
+        parts = json.loads(network.call_args.args[0].data)["contents"][0]["parts"]
+        self.assertEqual(parts[0],{"inline_data":{"mime_type":"image/png","data":"Y3VycmVudA=="}})  # the graphic being edited comes first
+        self.assertEqual(parts[1]["inline_data"]["data"],"c2FtcGxl")
+        self.assertIn(content_images.EDIT_GUIDE,parts[2]["text"])
+        self.assertIn('"change_request": "Lighter background"',parts[2]["text"])
+        self.assertNotIn(content_images.STYLE_DIRECTION["Architectural diagram"],parts[2]["text"])
+
     def test_budget_failure_never_calls_google(self):
         api = SimpleNamespace(reserve_ai_draft=Mock(side_effect=ValueError("Budget exhausted")))
         with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}),patch.object(content_images.urllib.request,"urlopen") as network:

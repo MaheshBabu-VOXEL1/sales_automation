@@ -72,6 +72,10 @@ def init(db, run):
     if "samples" not in columns:
         # Sample screenshots sent with a change note: a JSON list of base64 JPEGs, used as a style example.
         run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN samples TEXT NOT NULL DEFAULT ''")
+    if "edit_image" not in columns:
+        # A change note on a made post edits its graphic (sir): the image it had and the latest note, until it is remade.
+        run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN edit_image TEXT NOT NULL DEFAULT ''")
+        run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN edit_note TEXT NOT NULL DEFAULT ''")
     run(db, """CREATE TABLE IF NOT EXISTS content_style_samples (
         id TEXT PRIMARY KEY, service TEXT NOT NULL, image TEXT NOT NULL, created_at TEXT NOT NULL)""")
     day_columns = [c[0] for c in run(db, "SELECT * FROM content_rhythm_days LIMIT 0").description]
@@ -200,7 +204,10 @@ def request_changes(db, run, item_id, payload):
     run(db, "UPDATE content_workflow SET brief=?, reviewed=0, scheduled_at='', publish_state='', publish_error='' WHERE item_id=?",
         (((brief["brief"] if brief else "") + "\n\nChange requested: " + note).strip()[:3000], item_id))
     if meta["idea_approved"]:
-        run(db, "UPDATE content_rhythm_posts SET preparation='', error='', image_data='', approved_png='', approved_slides='', approved_revision=0 WHERE item_id=?", (item_id,))
+        # Keep the made image so the remake edits it; a post whose remake failed keeps the earlier image and adds this note.
+        run(db, """UPDATE content_rhythm_posts SET edit_image=CASE WHEN image_data<>'' THEN image_data ELSE edit_image END,
+            edit_note=CASE WHEN image_data<>'' OR edit_note='' THEN ? ELSE edit_note || ' ' || ? END,
+            preparation='', error='', image_data='', approved_png='', approved_slides='', approved_revision=0 WHERE item_id=?""", (note, note, item_id))
     growth.event(db, run, item["service"], item_id, None, "content_change_requested", {"note": note[:300], "stage": "post" if meta["idea_approved"] else "idea"})
     return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone())
 
@@ -600,15 +607,20 @@ def prepare_approved(api):
                 # The saved graphic plan gives the image the exact headline and points the caption was written with.
                 graphic = json.loads(workflow["graphic"]) if workflow["graphic"] else {}
                 with closing(api.connect()) as db:
+                    edit = api.run(db, "SELECT edit_image, edit_note, samples FROM content_rhythm_posts WHERE item_id=?", (item["id"],)).fetchone()
                     samples = samples_for(db, api.run, item["id"], item["service"])
-                image = content_images.generate(api, {**output, "graphic": graphic}, workflow["brief"], config, samples)
+                if edit["edit_image"]:
+                    # Editing: the current image already has the house style; only samples sent with this note go along.
+                    samples = json.loads(edit["samples"]) if edit["samples"] else []
+                image = content_images.generate(api, {**output, "graphic": graphic}, workflow["brief"], config, samples,
+                                                edit=(edit["edit_image"], edit["edit_note"]) if edit["edit_image"] else None)
                 with closing(api.connect()) as db, db:
                     if growth.is_paused(db, api.run, item["service"]):
                         raise ValueError("Workspace paused during graphic generation.")
                     updated = api.run(db, "UPDATE growth_items SET revision=revision+1,updated_at=? WHERE id=? AND revision=? AND state='pending'", (growth.stamp(),item["id"],output["revision"]))
                     if updated.rowcount != 1:
                         raise growth.Conflict("Post changed during graphic generation; output discarded.")
-                    api.run(db, "UPDATE content_rhythm_posts SET image_data=?,preparation='ready',error='' WHERE item_id=? AND idea_approved=1", (image,item["id"]))
+                    api.run(db, "UPDATE content_rhythm_posts SET image_data=?,preparation='ready',error='',edit_image='',edit_note='' WHERE item_id=? AND idea_approved=1", (image,item["id"]))
         except Exception as exc:
             # The post shows only a safe summary; the real cause goes to the server log (exception text never holds the API key).
             logging.warning("Preparing content post %s failed: %s: %s", item["id"], type(exc).__name__, str(exc)[:300])

@@ -33,7 +33,7 @@ class ContentRhythmTest(DraftOutputsTest):
 
     def test_stale_image_is_discarded_if_idea_changes_during_generation(self):
         item=self.propose()
-        def changed(api,output,brief,config,samples=()):
+        def changed(api,output,brief,config,samples=(),edit=None):
             with closing(server.connect()) as db,db:
                 growth.save_item(db,server.run,item["id"],{**output,"title":"Revised idea"})
             return "discarded-image"
@@ -48,7 +48,7 @@ class ContentRhythmTest(DraftOutputsTest):
         from test_content_images import image_bytes
         import base64
         image = content_images.normalize(image_bytes())
-        def render(api,output,brief,config,samples=()):
+        def render(api,output,brief,config,samples=(),edit=None):
             with self.assertRaises(ValueError):
                 self.action(output,"approve-final")
             return image
@@ -316,6 +316,23 @@ class ContentRhythmTest(DraftOutputsTest):
         self.assertFalse(workflow["published_at"])
         with closing(server.connect()) as db:
             self.assertFalse(content_rhythm.snapshot(db, server.run)["delivery_enabled"])
+
+    def test_change_note_edits_the_made_image(self):
+        # Sir: a change note changes only what it asks, so the remake gets the image the post had.
+        item = self.propose()
+        calls = []
+        def render(api, output, brief, config, samples=(), edit=None):
+            calls.append(edit)
+            return f"image-{len(calls)}"
+        with patch.dict(os.environ, {"GEMINI_IMAGE_MODEL": "test-image", "GEMINI_API_KEY": "key"}), patch.object(draft_outputs, "generate", return_value=GOOD), patch.object(content_images, "generate", side_effect=render):
+            content_rhythm.prepare_approved(server)
+            item = self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]
+            with closing(server.connect()) as db, db:
+                content_rhythm.request_changes(db, server.run, item["id"], {"revision": item["revision"], "note": "Lighter background"})
+            content_rhythm.prepare_approved(server)
+        self.assertEqual(calls, [None, ("image-1", "Lighter background")])
+        row = self.sql("SELECT image_data, edit_image, edit_note FROM content_rhythm_posts WHERE item_id=?", (item["id"],))[0]
+        self.assertEqual((row["image_data"], row["edit_image"], row["edit_note"]), ("image-2", "", ""))
 
     def test_edit_invalidates_both_approvals(self):
         item = self.propose()
