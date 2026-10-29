@@ -334,6 +334,32 @@ class ContentRhythmTest(DraftOutputsTest):
         row = self.sql("SELECT image_data, edit_image, edit_note FROM content_rhythm_posts WHERE item_id=?", (item["id"],))[0]
         self.assertEqual((row["image_data"], row["edit_image"], row["edit_note"]), ("image-2", "", ""))
 
+    def test_carousel_slides_are_ai_images_made_from_the_cover(self):
+        # Sir: the same background on every slide, so slides 2 onwards are made from the finished cover.
+        import base64
+        item = self.propose()
+        self.sql("UPDATE content_rhythm_posts SET format='carousel' WHERE item_id=?", (item["id"],))
+        cover, slide = base64.b64encode(PNG).decode(), base64.b64encode(PNG[:-1] + b"").decode()
+        with patch.dict(os.environ, {"GEMINI_IMAGE_MODEL": "test-image", "GEMINI_API_KEY": "key"}), patch.object(draft_outputs, "generate", return_value=GOOD),                 patch.object(content_images, "generate", return_value=cover), patch.object(content_images, "generate_slide", return_value=slide) as make_slide:
+            content_rhythm.prepare_approved(server)
+        with closing(server.connect()) as db:
+            count = content_rhythm.slide_count(db, server.run, item["id"])
+        self.assertEqual(make_slide.call_count, count - 1)
+        self.assertEqual(make_slide.call_args_list[0].args[1], cover)  # each slide is made from the cover
+        row = self.sql("SELECT slide_images FROM content_rhythm_posts WHERE item_id=?", (item["id"],))[0]
+        self.assertEqual(json.loads(row["slide_images"]), [slide] * (count - 1))
+        ready = self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]
+        with closing(server.connect()) as db, db:  # the browser's copies are replaced by the server-owned AI slides
+            content_rhythm.approve_final(db, server.run, item["id"], ready["revision"], [PNG] * count)
+        approved = self.sql("SELECT approved_slides FROM content_rhythm_posts WHERE item_id=?", (item["id"],))[0]
+        self.assertEqual(json.loads(approved["approved_slides"]), [slide] * (count - 1))
+        with closing(server.connect()) as db, db:
+            growth.content_action(db, server.run, item["id"], {"action": "unapprove", "revision": ready["revision"] + 1})
+        ready = self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]
+        with closing(server.connect()) as db, db:  # a change note clears the slides, so they are made again from the new cover
+            content_rhythm.request_changes(db, server.run, item["id"], {"revision": ready["revision"], "note": "Same background on all slides"})
+        self.assertEqual(self.sql("SELECT slide_images FROM content_rhythm_posts WHERE item_id=?", (item["id"],))[0]["slide_images"], "")
+
     def test_edit_invalidates_both_approvals(self):
         item = self.propose()
         with patch.object(draft_outputs, "generate", return_value=GOOD):

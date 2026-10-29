@@ -311,7 +311,7 @@ def save_item(db, run, item_id, payload):
         if changed.rowcount != 1:
             raise Conflict("This item changed since you opened it. Reload and try again.")
     if kind == "content":
-        run(db, "UPDATE content_rhythm_posts SET idea_approved=0, preparation='', error='',image_data='',approved_png='',approved_slides='',approved_revision=0 WHERE item_id=?", (item_id,))
+        run(db, "UPDATE content_rhythm_posts SET idea_approved=0, preparation='', error='',image_data='',slide_images='',approved_png='',approved_slides='',approved_revision=0 WHERE item_id=?", (item_id,))
         run(db, "INSERT INTO content_workflow (item_id) VALUES (?) ON CONFLICT(item_id) DO NOTHING", (item_id,))
         run(db, "UPDATE content_workflow SET reviewed=0, scheduled_at='',publish_state='',publish_error='' WHERE item_id=?", (item_id,))
         if brief is not None:

@@ -114,6 +114,21 @@ class ImageGenerationTest(unittest.TestCase):
             self.assertGreater(min(image.getpixel((60,image.height-60))),230)  # badge bottom left
             self.assertEqual(image.getpixel((image.width-60,60)),(11,37,69))  # top right left alone
 
+    def test_carousel_slide_is_made_from_the_cover(self):
+        response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
+            "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
+        api = SimpleNamespace(reserve_ai_draft=Mock())
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+            content_images.generate_slide(api,"Y292ZXI=",{"title":"T","body":"C","graphic":{"headline":"Scan to BIM"}},3,
+                                          ["1. Scan the site ✓","2. Clean the point cloud ✓","3. Model in Revit"],"Brief",{},"Same background")
+        api.reserve_ai_draft.assert_called_once_with(operation="content_image")
+        parts = json.loads(network.call_args.args[0].data)["contents"][0]["parts"]
+        self.assertEqual(parts[0],{"inline_data":{"mime_type":"image/png","data":"Y292ZXI="}})  # the cover is the template
+        self.assertIn("slide 3 of 4",parts[1]["text"])
+        self.assertIn('"point": "Clean the point cloud"',parts[1]["text"])  # list number and tick dropped; the slide has "02"
+        self.assertIn('"number": "02"',parts[1]["text"])
+        self.assertIn('"change_request": "Same background"',parts[1]["text"])
+
     def test_budget_failure_never_calls_google(self):
         api = SimpleNamespace(reserve_ai_draft=Mock(side_effect=ValueError("Budget exhausted")))
         with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}),patch.object(content_images.urllib.request,"urlopen") as network:

@@ -789,7 +789,7 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as db:
                 item = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='content' AND channel IN ('LinkedIn','Instagram','Facebook')", (int(parts[3][:-4]),)).fetchone()
                 meta = item and run(db, "SELECT graphic FROM content_workflow WHERE item_id=?", (item["id"],)).fetchone()
-                custom = item and run(db, "SELECT image_data FROM content_rhythm_posts WHERE item_id=?", (item["id"],)).fetchone()
+                custom = item and run(db, "SELECT image_data, slide_images FROM content_rhythm_posts WHERE item_id=?", (item["id"],)).fetchone()
             if not item:
                 return self.respond(404, {"error": "Graphic draft not found."})
             requested = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("revision", [""])[0]
@@ -798,10 +798,15 @@ class Handler(BaseHTTPRequestHandler):
             # Any edit makes a new revision, so a link naming the current one can stay in the phone's cache;
             # without it the feed downloaded the graphic again on every redraw.
             cache = "private, max-age=604800, immutable" if requested else "no-store"
+            slide = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("slide", [""])[0]
+            slide = int(slide) if slide.isdigit() else 1
+            # The AI image for this slide: the cover, or a carousel slide made from it.
+            ai_slides = json.loads(custom["slide_images"]) if custom and custom["slide_images"] else []
+            png = (custom["image_data"] if slide == 1 else ai_slides[slide - 2] if 2 <= slide <= len(ai_slides) + 1 else "") if custom else ""
             if parts[3].endswith(".png"):
-                if not custom or not custom["image_data"]:
+                if not png:
                     return self.respond(404, {"error": "Custom graphic is not ready."})
-                body = base64.b64decode(custom["image_data"])
+                body = base64.b64decode(png)
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png")
                 self.send_header("Cache-Control", cache)
@@ -811,15 +816,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
             graphic = json.loads(meta["graphic"]) if meta and meta["graphic"] else None
-            slide = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("slide", [""])[0]
-            if slide.isdigit() and int(slide) >= 2:  # carousel slides after the cover
+            if png:
+                width, height = struct.unpack(">II", base64.b64decode(png[:32])[16:24])  # any Agent settings image size
+                body = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><image width="{width}" height="{height}" href="data:image/png;base64,' + png + '"/></svg>').encode()
+            elif slide >= 2:  # carousel slides after the cover, before (or without) AI slides
                 try:
-                    body = draft_outputs.slide_svg(item["title"], item["body"], graphic, item["service"], int(slide)).encode()
+                    body = draft_outputs.slide_svg(item["title"], item["body"], graphic, item["service"], slide).encode()
                 except ValueError:
                     return self.respond(404, {"error": "No such slide."})
-            elif custom and custom["image_data"]:
-                width, height = struct.unpack(">II", base64.b64decode(custom["image_data"][:32])[16:24])  # any Agent settings image size
-                body = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><image width="{width}" height="{height}" href="data:image/png;base64,' + custom["image_data"] + '"/></svg>').encode()
             else:
                 body = draft_outputs.graphic_svg(item["title"], item["body"], graphic, item["service"]).encode()
             self.send_response(200)

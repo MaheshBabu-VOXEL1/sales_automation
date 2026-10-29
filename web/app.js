@@ -735,7 +735,8 @@ function slideCount(i) {
   if (points.length < 2) points = (i.body.split("\n\n")[0] || "").split(/(?<=[.!?])\s+/).map((v) => v.trim()).filter(Boolean).slice(0, 3);
   return 1 + points.length;
 }
-const slideSrc = (i, n) => n === 1 ? `/api/growth/graphics/${i.id}.${contentRhythmPost(i.id)?.custom_graphic ? "png" : "svg"}?revision=${i.revision}` : `/api/growth/graphics/${i.id}.svg?revision=${i.revision}&slide=${n}`;
+// AI images are served as PNG: the cover once made, and carousel slides 2 onwards once made from it.
+const slideSrc = (i, n) => n === 1 ? `/api/growth/graphics/${i.id}.${contentRhythmPost(i.id)?.custom_graphic ? "png" : "svg"}?revision=${i.revision}` : `/api/growth/graphics/${i.id}.${contentRhythmPost(i.id)?.custom_slides ? "png" : "svg"}?revision=${i.revision}&slide=${n}`;
 const formatLabel = (i) => isCarousel(i) ? `Carousel${i.body.trim() ? ` · ${slideCount(i)} slides` : " · 4 slides"}` : "Single image";
 const waitingPosts = (service) => items(service, "content").filter((i) => contentRhythmPost(i.id) && weekDays().includes(i.due) && postStatus(i).you).sort(byDue);
 const firstLine = (text) => (text || "").split(/\n|(?<=[.!?])\s/).find((v) => v.trim()) || "";
@@ -1305,11 +1306,12 @@ async function cardPng(i) {
   } finally { URL.revokeObjectURL(source); }
 }
 
-// Carousel slide n as a 1080 × 1080 PNG, rendered from the server's SVG for this revision.
+// Carousel slide n as a PNG: the AI slide as made, or a 1080 × 1080 render of the server's SVG for this revision.
 async function slidePng(i, n) {
   if (n === 1) return cardPng(i);
   const response = await fetch(slideSrc(i, n));
   if (!response.ok) throw new Error("Could not load a carousel slide. Refresh and try again.");
+  if (contentRhythmPost(i.id)?.custom_slides) return response.blob();
   const source = URL.createObjectURL(await response.blob());
   try {
     const picture = new Image(); picture.src = source; await picture.decode();

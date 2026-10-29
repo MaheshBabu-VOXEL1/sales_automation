@@ -76,6 +76,9 @@ def init(db, run):
         # A change note on a made post edits its graphic (sir): the image it had and the latest note, until it is remade.
         run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN edit_image TEXT NOT NULL DEFAULT ''")
         run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN edit_note TEXT NOT NULL DEFAULT ''")
+    if "slide_images" not in columns:
+        # Carousel slides 2 onwards as AI images made from the cover (sir: the same background on every slide); a JSON list.
+        run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN slide_images TEXT NOT NULL DEFAULT ''")
     run(db, """CREATE TABLE IF NOT EXISTS content_style_samples (
         id TEXT PRIMARY KEY, service TEXT NOT NULL, image TEXT NOT NULL, created_at TEXT NOT NULL)""")
     day_columns = [c[0] for c in run(db, "SELECT * FROM content_rhythm_days LIMIT 0").description]
@@ -100,7 +103,7 @@ def recover_interrupted(db, run):
 
 def snapshot(db, run):
     posts, config, days = growth.fetch_many(db, run, [
-        ("SELECT item_id,idea_approved,preparation,error,approved_revision,format,CASE WHEN image_data<>'' THEN 1 ELSE 0 END AS custom_graphic,CASE WHEN samples<>'' THEN 1 ELSE 0 END AS has_samples FROM content_rhythm_posts",),
+        ("SELECT item_id,idea_approved,preparation,error,approved_revision,format,CASE WHEN image_data<>'' THEN 1 ELSE 0 END AS custom_graphic,CASE WHEN slide_images<>'' THEN 1 ELSE 0 END AS custom_slides,CASE WHEN samples<>'' THEN 1 ELSE 0 END AS has_samples FROM content_rhythm_posts",),
         ("SELECT * FROM content_rhythm_config",), ("SELECT * FROM content_rhythm_days ORDER BY day DESC LIMIT 60",)])
     return {"posts": [dict(r) for r in posts],
             "config": [{"service": r["service"], "revision": r["revision"], **json.loads(r["config"])} for r in config],
@@ -170,10 +173,12 @@ def approve_final(db, run, item_id, revision, pngs):
         social_publish.check_png(png)
     if len(pngs) != slide_count(db, run, item_id):
         raise ValueError("Send every slide of this post, in order, then approve again.")
-    image = run(db, "SELECT image_data FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
+    image = run(db, "SELECT image_data, slide_images FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
     if image and image["image_data"]:
         # For a custom image, the server-owned original is the approved artifact.
         pngs[0] = base64.b64decode(image["image_data"])
+    if image and image["slide_images"] and len(json.loads(image["slide_images"])) == len(pngs) - 1:
+        pngs[1:] = [base64.b64decode(s) for s in json.loads(image["slide_images"])]
     approved = growth.content_action(db, run, item_id, {"action": "approve-final", "revision": revision})
     encode = lambda png: base64.b64encode(png).decode("ascii")
     run(db, "UPDATE content_rhythm_posts SET approved_png=?,approved_slides=?,approved_revision=? WHERE item_id=?",
@@ -207,7 +212,7 @@ def request_changes(db, run, item_id, payload):
         # Keep the made image so the remake edits it; a post whose remake failed keeps the earlier image and adds this note.
         run(db, """UPDATE content_rhythm_posts SET edit_image=CASE WHEN image_data<>'' THEN image_data ELSE edit_image END,
             edit_note=CASE WHEN image_data<>'' OR edit_note='' THEN ? ELSE edit_note || ' ' || ? END,
-            preparation='', error='', image_data='', approved_png='', approved_slides='', approved_revision=0 WHERE item_id=?""", (note, note, item_id))
+            preparation='', error='', image_data='', slide_images='', approved_png='', approved_slides='', approved_revision=0 WHERE item_id=?""", (note, note, item_id))
     growth.event(db, run, item["service"], item_id, None, "content_change_requested", {"note": note[:300], "stage": "post" if meta["idea_approved"] else "idea"})
     return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone())
 
@@ -614,13 +619,21 @@ def prepare_approved(api):
                     samples = json.loads(edit["samples"]) if edit["samples"] else []
                 image = content_images.generate(api, {**output, "graphic": graphic}, workflow["brief"], config, samples,
                                                 edit=(edit["edit_image"], edit["edit_note"]) if edit["edit_image"] else None)
+                slides = []
+                with closing(api.connect()) as db:
+                    carousel = api.run(db, "SELECT format FROM content_rhythm_posts WHERE item_id=?", (item["id"],)).fetchone()["format"] == "carousel"
+                if carousel:
+                    # Slides 2 onwards are made from the finished cover, so all share its background, template and logo.
+                    points = draft_outputs.carousel_points(graphic, output["body"])
+                    slides = [content_images.generate_slide(api, image, {**output, "graphic": graphic}, n, points, workflow["brief"], config, edit["edit_note"])
+                              for n in range(2, len(points) + 2)]
                 with closing(api.connect()) as db, db:
                     if growth.is_paused(db, api.run, item["service"]):
                         raise ValueError("Workspace paused during graphic generation.")
                     updated = api.run(db, "UPDATE growth_items SET revision=revision+1,updated_at=? WHERE id=? AND revision=? AND state='pending'", (growth.stamp(),item["id"],output["revision"]))
                     if updated.rowcount != 1:
                         raise growth.Conflict("Post changed during graphic generation; output discarded.")
-                    api.run(db, "UPDATE content_rhythm_posts SET image_data=?,preparation='ready',error='',edit_image='',edit_note='' WHERE item_id=? AND idea_approved=1", (image,item["id"]))
+                    api.run(db, "UPDATE content_rhythm_posts SET image_data=?,slide_images=?,preparation='ready',error='',edit_image='',edit_note='' WHERE item_id=? AND idea_approved=1", (image,json.dumps(slides) if slides else "",item["id"]))
         except Exception as exc:
             # The post shows only a safe summary; the real cause goes to the server log (exception text never holds the API key).
             logging.warning("Preparing content post %s failed: %s: %s", item["id"], type(exc).__name__, str(exc)[:300])
