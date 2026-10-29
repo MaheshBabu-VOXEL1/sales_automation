@@ -151,6 +151,68 @@ class ContentRhythmTest(DraftOutputsTest):
         handler.do_POST()
         self.assertEqual((handler.code, json.loads(handler.wfile.getvalue())), (200, {"samples": 1, "kept": True}))
 
+    def agent(self, **changes):
+        with closing(server.connect()) as db, db:
+            revision = server.run(db, "SELECT revision FROM content_rhythm_config WHERE service='bim'").fetchone()["revision"]
+            return content_rhythm.save_agent(db, server.run, "bim", {"revision": revision, "agent": {**content_rhythm.AGENT_DEFAULTS, **changes}})
+
+    def test_agent_settings_validate_and_save_per_offering(self):
+        for bad in ({"days": []}, {"mix": {"educational": 50, "capability": 30, "cta": 30}}, {"formats": []}, {"post_time": "25:00"}, {"weeks_ahead": 6}, {"goal": "Sales"}):
+            with self.assertRaises(ValueError):
+                self.agent(**bad)
+        saved = self.agent(days=[1, 3], post_time="10:30", weeks_ahead=1)
+        with closing(server.connect()) as db:
+            snap = content_rhythm.snapshot(db, server.run)
+        self.assertEqual(snap["agents_saved"], ["bim"])
+        self.assertEqual(snap["agents"]["bim"]["days"], [1, 3])
+        self.assertEqual(next(c for c in snap["config"] if c["service"] == "bim")["publish"], "10:30")
+        self.assertNotIn("vitals", snap["agents_saved"])  # other offerings keep their own (default) settings
+        with closing(server.connect()) as db, db, self.assertRaises(growth.Conflict):  # stale revision
+            content_rhythm.save_agent(db, server.run, "bim", {"revision": saved["revision"] - 1, "agent": content_rhythm.AGENT_DEFAULTS})
+
+    def test_agent_days_plan_one_post_per_posting_day(self):
+        self.agent(days=[0], weeks_ahead=2, post_time="11:00", formats=["single"])
+        with closing(server.connect()) as db:
+            rhythm = json.loads(server.run(db, "SELECT config FROM content_rhythm_config WHERE service='bim'").fetchone()["config"])
+        days = content_rhythm.plan_days(rhythm)
+        self.assertEqual(len(days), 2)
+        self.assertTrue(all(datetime.fromisoformat(d).weekday() == 0 for d in days))
+        post = lambda title: {"title": title, "brief": "Brief", "time": "16:00", "channel": "Facebook", "format": "carousel"}
+        response = {"title": "Daily rhythm", "body": json.dumps([post("One"), post("Two")]), "model": "test"}
+        with patch.object(draft_outputs, "generate", return_value=response) as generate:
+            self.assertEqual(content_rhythm.proposals(server, "bim", days[0])["created"], 1)
+        self.assertIn("agent_settings", generate.call_args.args[2])
+        row = self.sql("SELECT i.due_time, p.format FROM growth_items i JOIN content_rhythm_posts p ON p.item_id=i.id")[0]
+        self.assertEqual((row["due_time"], row["format"]), ("11:00", "single"))
+
+    def test_agent_hashtag_limit_and_inactive_agent(self):
+        self.assertEqual(draft_outputs.tidy_post("Text.\n\n#A #B #C", "bim", 1), "Text.\n\n#A")
+        self.assertEqual(draft_outputs.tidy_post("Text.\n\n#A #B", "bim", 0), "Text.")
+        self.agent(active=False)
+        with closing(server.connect()) as db, db:
+            server.run(db, "UPDATE agent_campaigns SET config=? WHERE service='bim'", (json.dumps({"content_targets": {"Facebook": 1}}),))
+            server.run(db, "UPDATE content_rhythm_config SET config=? WHERE service='bim'", (json.dumps({**json.loads(server.run(db, "SELECT config FROM content_rhythm_config WHERE service='bim'").fetchone()["config"]), "ideas": "00:00"}),))
+        with patch.dict(os.environ, {"VOXEL1_CONTENT_AUTOMATION": "1"}), patch.object(server, "PUBLIC_NO_AUTH", False), patch.object(content_rhythm, "propose_week") as propose_week:
+            content_rhythm.prepare_approved(server)
+            propose_week.assert_not_called()
+
+    def test_auto_publish_off_holds_approved_posts(self):
+        item = self.action(self.propose(), "approve-idea")
+        with patch.object(draft_outputs, "generate", return_value=GOOD):
+            content_rhythm.prepare_approved(server)
+        item = self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]
+        with closing(server.connect()) as db, db:
+            content_rhythm.approve_final(db, server.run, item["id"], item["revision"], PNG)
+            server.run(db, "UPDATE content_workflow SET scheduled_at='2020-01-01T00:00:00+00:00' WHERE item_id=?", (item["id"],))
+        self.agent(auto_publish=False)
+        import social_publish
+        with patch.dict(os.environ, {"VOXEL1_CONTENT_AUTOMATION": "1"}), patch.object(server, "PUBLIC_NO_AUTH", False), patch.object(social_publish, "status", return_value={"configured": True}), patch.object(social_publish, "publish_facebook") as publish:
+            content_rhythm.prepare_approved(server)
+            publish.assert_not_called()
+            self.agent(auto_publish=True)
+            content_rhythm.prepare_approved(server)
+            publish.assert_called_once()
+
     def test_posts_beyond_channel_targets_are_dropped_not_the_whole_day(self):
         with closing(server.connect()) as db,db:
             server.run(db,"UPDATE agent_campaigns SET config=? WHERE service='bim'", (json.dumps({"content_targets":{"Facebook":1}}),))

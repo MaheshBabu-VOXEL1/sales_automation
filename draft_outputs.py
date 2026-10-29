@@ -99,7 +99,7 @@ def room_candidates(api, service, day):
     return result
 
 
-def generate(kind, service, facts, guidance, samples=()):
+def generate(kind, service, facts, guidance, samples=(), max_tags=3):
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         raise ValueError("Set GEMINI_API_KEY on the server to prepare drafts.")
@@ -189,7 +189,7 @@ def generate(kind, service, facts, guidance, samples=()):
         raise DraftGenerationError(f"Gemini draft failed: {draft_failure(exc)}. No output was saved.") from None
     graphic = valid_graphic(answer.get("graphic")) if kind in ("linkedin", "instagram", "facebook") else None
     if kind in ("linkedin", "instagram", "facebook"):
-        title, body = short_name(title), tidy_post(body, service)
+        title, body = short_name(title), tidy_post(body, service, max_tags)
         if graphic:
             graphic = {"headline": short_name(graphic["headline"]), "points": [short_name(p) for p in graphic["points"]]}
     reason = ai_draft.check_rules(title, body) or (ai_draft.check_rules(graphic["headline"], " ".join(graphic["points"])) if graphic else "")
@@ -211,7 +211,7 @@ def short_name(text):
     return LEGAL_NAME.sub("Voxel1", text)
 
 
-def tidy_post(body, service):
+def tidy_post(body, service, max_tags=3):
     """House style for social captions, applied in code: short brand name, each numbered
     item on its own line, and two or three hashtags on a final line."""
     body = short_name(body)
@@ -225,10 +225,10 @@ def tidy_post(body, service):
     seen = {t.lower() for t in re.findall(r"#\w+", text)}
     chosen = []
     for tag in tags + FALLBACK_TAGS.get(service, FALLBACK_TAGS["bim"]):
-        if tag.lower() not in seen and len(chosen) < 3 and (len(chosen) < 2 or tag in tags):
+        if tag.lower() not in seen and len(chosen) < max_tags and (len(chosen) < min(2, max_tags) or tag in tags):
             chosen.append(tag)
             seen.add(tag.lower())
-    return text + "\n\n" + " ".join(chosen)
+    return text + "\n\n" + " ".join(chosen) if chosen else text
 
 
 def valid_graphic(value):
@@ -326,15 +326,21 @@ def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, rev
             guidance += f"\nPost format ({post_format[0]}): {post_format[1]}"
             if planned and rhythm and rhythm["format"] == "carousel":
                 guidance += "\nCarousel: the graphic plan must have exactly three short points; each becomes its own slide after the cover."
-        samples = ()
+        samples, max_tags = (), 3
         if planned and rhythm:
             import content_rhythm
             with closing(api.connect()) as db:
                 samples = content_rhythm.samples_for(db, api.run, item_id, service)
+                agent = content_rhythm.agent_of(json.loads(api.run(db, "SELECT config FROM content_rhythm_config WHERE service=?", (service,)).fetchone()["config"]))
             if samples:
                 guidance += "\n" + content_rhythm.SAMPLE_GUIDE
+            if agent:
+                facts["agent_settings"] = content_rhythm.agent_facts(agent)
+                max_tags = agent["max_hashtags"]
+                guidance += (f"\nFollow agent_settings: write for its audience and regions, end with its call to action, keep its tone, "
+                             f"never mention what it forbids, and use at most {max_tags} hashtags.")
         api.reserve_ai_draft(operation=kind + "_draft")
-        output = generate(kind, service, facts, guidance, samples)
+        output = generate(kind, service, facts, guidance, samples, max_tags)
         with closing(api.connect()) as db, db:
             if growth.is_paused(db, api.run, service):
                 raise ValueError("Workspace paused during generation. Output was not saved; the request still counts against the budget.")

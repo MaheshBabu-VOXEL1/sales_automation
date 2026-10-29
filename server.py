@@ -770,6 +770,20 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         parts = path.strip("/").split("/")
+        if len(parts) == 5 and parts[:3] == ["api", "growth", "style-samples"] and parts[3] in SERVICES and parts[4].endswith(".jpg"):
+            with connect() as db:
+                row = run(db, "SELECT image FROM content_style_samples WHERE service=? AND id=?", (parts[3], parts[4][:-4])).fetchone()
+            if not row:
+                return self.respond(404, {"error": "Sample not found."})
+            body = base64.b64decode(row["image"])
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Cache-Control", "private, max-age=3600")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if len(parts) == 4 and parts[:3] == ["api", "growth", "graphics"] and parts[3].endswith((".svg", ".png")) and parts[3][:-4].isdigit():
             with connect() as db:
                 item = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='content' AND channel IN ('LinkedIn','Instagram','Facebook')", (int(parts[3][:-4]),)).fetchone()
@@ -1115,6 +1129,28 @@ class Handler(BaseHTTPRequestHandler):
                 keep = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("keep", [""])[0] == "1"
                 with closing(connect()) as db, db:
                     result = content_rhythm.save_samples(db, run, int(parts[3]), images, keep)
+                self.respond(200, result)
+                return True
+            if len(parts) == 6 and parts[2] == "content" and parts[3] == "style-samples" and parts[4] in SERVICES and parts[5] == "add" and method == "POST":
+                import content_rhythm
+                size = int(self.headers.get("Content-Length", "0") or 0)
+                if self.headers.get("Content-Type") != "application/x-image-list" or not 0 < size <= 12 * 1024 * 1024:
+                    raise ValueError("Add up to three screenshots, 4 MB each.")
+                data, images = self.rfile.read(size), []
+                while data:
+                    length = int.from_bytes(data[:4], "big")
+                    if length <= 0 or len(data) < 4 + length or len(images) == content_rhythm.MAX_SAMPLES:
+                        raise ValueError("The screenshots could not be read. Add them again.")
+                    images.append(data[4:4 + length])
+                    data = data[4 + length:]
+                with closing(connect()) as db, db:
+                    result = content_rhythm.add_style_samples(db, run, parts[4], images)
+                self.respond(200, result)
+                return True
+            if len(parts) == 7 and parts[2] == "content" and parts[3] == "style-samples" and parts[4] in SERVICES and parts[5] == "remove" and method == "POST":
+                import content_rhythm
+                with closing(connect()) as db, db:
+                    result = content_rhythm.remove_style_sample(db, run, parts[4], parts[6])
                 self.respond(200, result)
                 return True
             if len(parts) == 5 and parts[2] == "content" and parts[3] == "style-samples" and parts[4] in SERVICES and method == "POST":

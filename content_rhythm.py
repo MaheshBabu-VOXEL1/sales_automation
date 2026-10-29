@@ -4,7 +4,7 @@ import base64
 import io
 import os
 from contextlib import closing
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 
 import draft_outputs
 import growth
@@ -78,6 +78,13 @@ def init(db, run):
     recover_interrupted(db, run)
 
 
+def _sample_ids(db, run):
+    ids = {}
+    for r in run(db, "SELECT id, service FROM content_style_samples ORDER BY created_at DESC, id"):
+        ids.setdefault(r["service"], []).append(r["id"])
+    return ids
+
+
 def recover_interrupted(db, run):
     # Do not invalidate an active request owned by another server during startup.
     cutoff = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat(timespec="seconds")
@@ -93,6 +100,9 @@ def snapshot(db, run):
             "config": [{"service": r["service"], "revision": r["revision"], **json.loads(r["config"])} for r in config],
             "days": [dict(r) for r in days],
             "style_samples": {r["service"]: r["n"] for r in run(db, "SELECT service, COUNT(*) AS n FROM content_style_samples GROUP BY service")},
+            "style_sample_ids": _sample_ids(db, run),
+            "agents": {r["service"]: agent_of(json.loads(r["config"])) or AGENT_DEFAULTS for r in config},
+            "agents_saved": [r["service"] for r in config if agent_of(json.loads(r["config"]))],
             "delivery_enabled": automation_enabled() and social_publish.status()["configured"],
             "automation_enabled": automation_enabled(), "ai_images": content_images.configured()}
 
@@ -289,20 +299,142 @@ def samples_for(db, run, item_id, service):
     return (own + [x for x in saved if x not in own])[:4]
 
 
+# Sir's Agent settings, one set per offering. Saved under "agent" in the offering's rhythm config;
+# an offering without them keeps the original rhythm (every day, one to six posts).
+AGENT_DEFAULTS = {
+    "active": True, "auto_publish": False,
+    "goal": "Leads", "monthly_target": 0, "send_to": "", "cta": "Book a scoping call",
+    "audience": [{"name": n, "on": on} for n, on in (("Developers", True), ("Contractors", True), ("PMCs", True), ("Architects", False), ("MEP consultants", False))],
+    "regions": [{"name": "India", "on": True}, {"name": "GCC", "on": True}],
+    "days": [0, 2, 4], "post_time": "16:00", "weeks_ahead": 2,
+    "mix": {"educational": 50, "capability": 30, "cta": 20},
+    "formats": ["single", "carousel"],
+    "tone": "Simple, professional, never aggressive",
+    "never_mention": "Pricing, discounts, free pilots or trials, client names without approval",
+    "max_hashtags": 3,
+}
+
+
+def agent_of(rhythm):
+    """The offering's saved agent settings over the defaults, or None when none were saved."""
+    saved = rhythm.get("agent")
+    return {**AGENT_DEFAULTS, **saved} if isinstance(saved, dict) else None
+
+
+def _chips(value, label):
+    if not isinstance(value, list) or len(value) > 20:
+        raise ValueError(f"Choose up to 20 {label}.")
+    chips, seen = [], set()
+    for chip in value:
+        name = chip.get("name", "").strip() if isinstance(chip, dict) and isinstance(chip.get("name"), str) else ""
+        if not name or len(name) > 40 or type(chip.get("on")) is not bool or name.lower() in seen:
+            raise ValueError(f"Each of the {label} needs a short, distinct name.")
+        seen.add(name.lower())
+        chips.append({"name": name, "on": chip["on"]})
+    return chips
+
+
+def save_agent(db, run, service, payload):
+    if service not in growth.SERVICES:
+        raise ValueError("Choose an offering.")
+    current = run(db, "SELECT config, revision FROM content_rhythm_config WHERE service=?", (service,)).fetchone()
+    if type(payload.get("revision")) is not int or payload["revision"] != current["revision"]:
+        raise growth.Conflict("The settings changed. Reload before saving.")
+    a = payload.get("agent")
+    if not isinstance(a, dict):
+        raise ValueError("Send the agent settings.")
+    if type(a.get("active")) is not bool or type(a.get("auto_publish")) is not bool:
+        raise ValueError("Agent active and auto-publish must be on or off.")
+    if a.get("goal") not in ("Leads", "Awareness", "Enquiries"):
+        raise ValueError("Choose Leads, Awareness or Enquiries as the goal.")
+    if type(a.get("monthly_target")) is not int or not 0 <= a["monthly_target"] <= 100000:
+        raise ValueError("Enter a monthly target between 0 and 100000.")
+    days = a.get("days")
+    if not isinstance(days, list) or not days or any(type(d) is not int or not 0 <= d <= 6 for d in days) or len(set(days)) != len(days):
+        raise ValueError("Choose at least one posting day.")
+    time = a.get("post_time")
+    try:
+        if not isinstance(time, str) or datetime.strptime(time, "%H:%M").strftime("%H:%M") != time:
+            raise ValueError
+    except ValueError:
+        raise ValueError("Use a valid HH:MM post time.") from None
+    if a.get("weeks_ahead") not in (1, 2, 3, 4):
+        raise ValueError("Plan drafts one to four weeks ahead.")
+    mix = a.get("mix")
+    if not isinstance(mix, dict) or sorted(mix) != ["capability", "cta", "educational"] or any(type(v) is not int or v < 0 for v in mix.values()) or sum(mix.values()) != 100:
+        raise ValueError("The content mix must add up to 100%.")
+    formats = a.get("formats")
+    if not isinstance(formats, list) or not formats or any(f not in ("single", "carousel") for f in formats) or len(set(formats)) != len(formats):
+        raise ValueError("Choose at least one format.")
+    if type(a.get("max_hashtags")) is not int or not 0 <= a["max_hashtags"] <= 10:
+        raise ValueError("Use between 0 and 10 hashtags.")
+    agent = {"active": a["active"], "auto_publish": a["auto_publish"], "goal": a["goal"], "monthly_target": a["monthly_target"],
+             "send_to": growth.text(a, "send_to", 200), "cta": growth.text(a, "cta", 120),
+             "audience": _chips(a.get("audience"), "audiences"), "regions": _chips(a.get("regions"), "regions"),
+             "days": sorted(days), "post_time": time, "weeks_ahead": a["weeks_ahead"], "mix": mix, "formats": formats,
+             "tone": growth.text(a, "tone", 200), "never_mention": growth.text(a, "never_mention", 500), "max_hashtags": a["max_hashtags"]}
+    config = {**json.loads(current["config"]), "agent": agent, "publish": time}
+    updated = run(db, "UPDATE content_rhythm_config SET config=?, revision=revision+1 WHERE service=? AND revision=?", (json.dumps(config), service, current["revision"]))
+    if updated.rowcount != 1:
+        raise growth.Conflict("The settings changed. Reload before saving.")
+    growth.event(db, run, service, None, None, "content_agent_saved", {k: agent[k] for k in ("active", "auto_publish", "goal", "days", "weeks_ahead")})
+    return {"service": service, "revision": current["revision"] + 1, "agent": agent}
+
+
+def agent_facts(agent):
+    """What Gemini is told about the offering's goal, audience and voice."""
+    return {"goal": agent["goal"], "call_to_action": agent["cta"],
+            "audience": [c["name"] for c in agent["audience"] if c["on"]], "regions": [c["name"] for c in agent["regions"] if c["on"]],
+            "content_mix_percent": agent["mix"], "tone": agent["tone"], "never_mention": agent["never_mention"]}
+
+
+def plan_days(rhythm, today=None):
+    """The days to keep proposed: every day of the coming week, or the agent's posting days over its weeks ahead."""
+    agent = agent_of(rhythm)
+    if not agent:
+        return week(today)
+    span = week(today, agent["weeks_ahead"] * 7)
+    return [d for d in span if date.fromisoformat(d).weekday() in agent["days"]]
+
+
+def add_style_samples(db, run, service, images):
+    """Quality samples added from Agent settings, without a post; the newest six are kept."""
+    if service not in growth.SERVICES:
+        raise ValueError("Choose an offering.")
+    if not 1 <= len(images) <= MAX_SAMPLES:
+        raise ValueError(f"Add one to {MAX_SAMPLES} screenshots at a time.")
+    import uuid
+    for jpeg in [sample_jpeg(data) for data in images]:
+        run(db, "INSERT INTO content_style_samples(id, service, image, created_at) VALUES (?, ?, ?, ?)", (uuid.uuid4().hex, service, jpeg, growth.stamp()))
+    old = [r["id"] for r in run(db, "SELECT id FROM content_style_samples WHERE service=? ORDER BY created_at DESC, id", (service,))][MAX_STYLE_SAMPLES:]
+    for sample_id in old:
+        run(db, "DELETE FROM content_style_samples WHERE id=?", (sample_id,))
+    growth.event(db, run, service, None, None, "content_style_samples_added", {"count": len(images)})
+    return {"service": service}
+
+
+def remove_style_sample(db, run, service, sample_id):
+    if not run(db, "DELETE FROM content_style_samples WHERE service=? AND id=?", (service, sample_id)).rowcount:
+        raise ValueError("That sample was already removed.")
+    growth.event(db, run, service, None, None, "content_style_sample_removed", {})
+    return {"service": service}
+
+
 WEEK_DAYS = 7
 
 
-def week(today=None):
-    """Today and the next six days (IST), the span people approve in one sitting."""
+def week(today=None, span=WEEK_DAYS):
+    """Today and the next six days (IST), the span people approve in one sitting; span widens it."""
     start = today or datetime.now(growth.IST).date()
-    return [(start + timedelta(days=n)).isoformat() for n in range(WEEK_DAYS)]
+    return [(start + timedelta(days=n)).isoformat() for n in range(span)]
 
 
 def propose_week(api, service, retry=False):
     """Propose every day of the coming week that has no post yet; one budgeted AI request per day."""
     if service not in growth.SERVICES:
         raise ValueError("Choose an offering.")
-    days = week()
+    with closing(api.connect()) as db:
+        days = plan_days(json.loads(api.run(db, "SELECT config FROM content_rhythm_config WHERE service=?", (service,)).fetchone()["config"]))
     if retry:
         with closing(api.connect()) as db, db:
             for day in days:
@@ -323,8 +455,10 @@ def proposals(api, service, day=None):
     if service not in growth.SERVICES:
         raise ValueError("Choose an offering.")
     day = day or datetime.now(growth.IST).date().isoformat()
-    if day not in week():
-        raise ValueError("Ideas can be prepared for today and the next six days only.")
+    with closing(api.connect()) as db:
+        span = plan_days(json.loads(api.run(db, "SELECT config FROM content_rhythm_config WHERE service=?", (service,)).fetchone()["config"]))
+    if day not in span and day not in week():
+        raise ValueError("Ideas can be prepared only for the days this offering plans ahead.")
     with closing(api.connect()) as db, db:
         if growth.is_paused(db, api.run, service):
             raise ValueError("Resume this workspace before generating content.")
@@ -337,13 +471,21 @@ def proposals(api, service, day=None):
         strategy = api.run(db, "SELECT strategy FROM growth_settings WHERE service=?", (service,)).fetchone()["strategy"]
         topics = [r["title"] for r in api.run(db, "SELECT title FROM growth_items WHERE service=? AND kind='content' ORDER BY id DESC LIMIT 12", (service,))]
         rhythm = json.loads(api.run(db, "SELECT config FROM content_rhythm_config WHERE service=?", (service,)).fetchone()["config"])
+    agent = agent_of(rhythm)
+    facts = {"day": day, "timezone": "Asia/Kolkata", "strategy": strategy,
+             "objective": config.get("objective", ""), "content_targets": config.get("content_targets", {}),
+             "recent_topics": topics, "daily_rhythm_IST": {k: v for k, v in rhythm.items() if k != "agent"}}
+    guidance = ("Suggest a useful daily content rhythm; select topics, channels and publication times. Use the saved publishing time as the preferred slot. "
+                "For each post also choose a format: \"carousel\" (a cover plus three slides, one point each) for steps, lists or comparisons, otherwise \"single\".")
+    if agent:
+        facts["agent_settings"] = agent_facts(agent)
+        guidance += (f" Propose exactly one post for this day, published at {agent['post_time']}. Follow agent_settings: write for its audience and regions, "
+                     "serve its goal and call to action, keep its tone, never mention what it forbids, and pick the post's type so the week follows its content mix.")
+        if agent["formats"] != ["single", "carousel"] and len(agent["formats"]) == 1:
+            guidance += f" Every post's format must be \"{agent['formats'][0]}\"."
     try:
         api.reserve_ai_draft(operation="content_rhythm")
-        result = draft_outputs.generate("content_rhythm", service,
-            {"day": day, "timezone": "Asia/Kolkata", "strategy": strategy,
-             "objective": config.get("objective", ""), "content_targets": config.get("content_targets", {}),
-             "recent_topics": topics, "daily_rhythm_IST": rhythm}, "Suggest a useful daily content rhythm; select topics, channels and publication times. Use the saved publishing time as the preferred slot. "
-             "For each post also choose a format: \"carousel\" (a cover plus three slides, one point each) for steps, lists or comparisons, otherwise \"single\".")
+        result = draft_outputs.generate("content_rhythm", service, facts, guidance)
         rows = json.loads(result["body"])
         if not isinstance(rows, list) or not 1 <= len(rows) <= 6:
             raise ValueError("AI must propose between one and six posts.")
@@ -359,6 +501,9 @@ def proposals(api, service, day=None):
             if not kept:
                 raise ValueError("AI proposals did not match the saved channel targets; no proposals were saved.")
             rows = kept
+        if agent:  # one post per posting day, at the agent's time, in an allowed format
+            rows = [{**row, "time": agent["post_time"], "format": row.get("format") if row.get("format") in agent["formats"] else agent["formats"][0]}
+                    for row in rows if isinstance(row, dict)][:1]
         with closing(api.connect()) as db, db:
             if growth.is_paused(db, api.run, service):
                 raise ValueError("Workspace paused during generation. No proposals saved.")
@@ -417,6 +562,8 @@ def prepare_approved(api):
             with closing(api.connect()) as db:
                 campaign = api.run(db, "SELECT config FROM agent_campaigns WHERE service=?", (row["service"],)).fetchone()
                 enabled = campaign and any(v > 0 for v in json.loads(campaign["config"]).get("content_targets", {}).values())
+            if agent_of(c) and not agent_of(c)["active"]:
+                enabled = False  # Agent settings: "Agent active" is off for this offering
             if enabled and local.strftime("%H:%M") >= c["ideas"]:
                 try:
                     propose_week(api, row["service"])  # keeps the coming week proposed, so it can be approved in one sitting
@@ -461,9 +608,11 @@ def prepare_approved(api):
             WHERE i.state='approved' AND i.channel='Facebook' AND p.idea_approved=1
             AND p.approved_revision=i.revision AND p.approved_png<>'' AND w.scheduled_at<>''
             AND w.publish_state NOT IN ('sending','uncertain','failed','sent')""")]
+    with closing(api.connect()) as db:
+        held = {r["service"] for r in api.run(db, "SELECT service, config FROM content_rhythm_config") if (agent_of(json.loads(r["config"])) or {"auto_publish": True})["auto_publish"] is False}
     for item in due:
-        if datetime.fromisoformat(item["scheduled_at"]) > datetime.now(timezone.utc):
-            continue
+        if datetime.fromisoformat(item["scheduled_at"]) > datetime.now(timezone.utc) or item["service"] in held:
+            continue  # not due yet, or Agent settings hold this offering's approved posts for release
         try:
             social_publish.publish_facebook(api, item["id"], item["revision"], base64.b64decode(item["approved_png"]))
         except (ValueError, RuntimeError):

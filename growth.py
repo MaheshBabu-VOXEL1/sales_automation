@@ -520,6 +520,9 @@ def tick_rhythms(db, run, instant=None):
 
 def mutate(db, run, method, parts, payload, log_lead_event):
     """Writes below /api/growth; callers enforce session and same-origin checks."""
+    if len(parts) == 3 and parts[:2] == ["content", "agent"] and method == "PUT":
+        import content_rhythm
+        return content_rhythm.save_agent(db, run, parts[2], payload)
     if len(parts) == 3 and parts[:2] == ["content", "rhythm-settings"] and method == "PUT":
         import content_rhythm
         return content_rhythm.save_rhythm(db, run, parts[2], payload)

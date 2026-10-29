@@ -799,6 +799,127 @@ function content(s) {
     ${history.length ? `<details class="panel content-history"><summary>Earlier posts and other drafts · ${history.length}</summary><div class="content-list">${history.map(contentDecisionCard).join("")}</div></details>` : ""}`;
 }
 
+/* ---------- Agent settings (sir's design): one set per offering ---------- */
+const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
+const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const MIX = [["educational", "Educational"], ["capability", "Capability"], ["cta", "Call to action"]];
+const savedAgent = (service) => JSON.parse(JSON.stringify(S.growth.content_rhythm?.agents?.[service] || {}));
+function openAgent(service) {
+  S.agentPage = service; S.agentDraft = savedAgent(service);
+  window.scrollTo({ top: 0 }); render();
+}
+const agentChanged = () => S.agentPage && JSON.stringify(S.agentDraft) !== JSON.stringify(savedAgent(S.agentPage));
+const agToggle = (key, label, help) => `<div class="ag-row"><span><b>${label}</b><small>${help}</small></span><button type="button" class="ag-switch" role="switch" aria-checked="${Boolean(S.agentDraft[key])}" aria-label="${label}" data-act="ag-flip" data-key="${key}"></button></div>`;
+const agChips = (key, label) => `${S.agentDraft[key].map((c, n) => `<button type="button" class="ag-chip" aria-pressed="${c.on}" data-act="ag-chip" data-key="${key}" data-n="${n}">${esc(c.name)}</button>`).join("")}<button type="button" class="ag-chip add" data-act="ag-chip-add" data-key="${key}" aria-label="Add ${label}">+ Add</button>`;
+function agentPage() {
+  const a = S.agentDraft, service = S.agentPage, ids = S.growth.content_rhythm?.style_sample_ids?.[service] || [];
+  const total = MIX.reduce((sum, [k]) => sum + (Number(a.mix[k]) || 0), 0);
+  return `<div class="rf ag">
+    <header class="ag-top"><button type="button" class="ag-back" data-act="ag-back" aria-label="Back to posts"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg></button><b>Agent settings</b>
+      <span class="rf-select"><select id="ag-service" aria-label="Offering">${SERVICES.map((s) => `<option value="${s.id}" ${service === s.id ? "selected" : ""}>${esc(svc(s.id).name)}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></header>
+    <div class="ag-body">
+    <section class="ag-card">${agToggle("active", "Agent active", "Drafts new posts on schedule")}${agToggle("auto_publish", "Auto-publish approved posts", a.auto_publish ? "On: approved Facebook posts publish at their time" : "Off: approved posts wait for you to release")}</section>
+    <section class="ag-card"><h3>Goal</h3>
+      <div class="ag-seg" role="radiogroup" aria-label="Goal">${["Leads", "Awareness", "Enquiries"].map((g) => `<button type="button" role="radio" aria-checked="${a.goal === g}" data-act="ag-goal" data-goal="${g}">${g}</button>`).join("")}</div>
+      <div class="ag-two"><label>Monthly target<input type="number" min="0" max="100000" inputmode="numeric" data-ag="monthly_target" value="${esc(a.monthly_target)}"></label>
+      <label>Send leads to<input type="text" maxlength="200" data-ag="send_to" placeholder="Email or CRM" value="${esc(a.send_to)}"></label></div>
+      <label>Call to action<input type="text" maxlength="120" data-ag="cta" value="${esc(a.cta)}"></label></section>
+    <section class="ag-card"><h3>Audience</h3><div class="ag-chips">${agChips("audience", "an audience")}</div>
+      <div class="ag-regions"><span>Regions</span><div class="ag-chips">${agChips("regions", "a region")}</div></div></section>
+    <section class="ag-card"><h3>Frequency</h3>
+      <div class="ag-row"><b>Posts per week</b><span class="ag-step"><button type="button" data-act="ag-posts" data-step="-1" aria-label="Fewer posts" ${a.days.length <= 1 ? "disabled" : ""}>−</button><output>${a.days.length}</output><button type="button" data-act="ag-posts" data-step="1" aria-label="More posts" ${a.days.length >= 7 ? "disabled" : ""}>+</button></span></div>
+      <div class="ag-days">${DAY_LETTERS.map((l, d) => `<button type="button" aria-pressed="${a.days.includes(d)}" aria-label="${DAY_NAMES[d]}" data-act="ag-day" data-day="${d}">${l}</button>`).join("")}</div>
+      <div class="ag-two"><label>Post time (IST)<input type="time" data-ag="post_time" value="${esc(a.post_time)}"></label>
+      <label>Drafts ahead<select data-ag="weeks_ahead">${[1, 2, 3, 4].map((w) => `<option value="${w}" ${a.weeks_ahead === w ? "selected" : ""}>${w} week${w > 1 ? "s" : ""}</option>`).join("")}</select></label></div></section>
+    <section class="ag-card"><h3>Content mix</h3>
+      <div class="ag-bar" aria-hidden="true">${MIX.map(([k]) => `<i data-mixbar="${k}" style="flex:${Number(a.mix[k]) || 0}"></i>`).join("")}</div>
+      <div class="ag-mix">${MIX.map(([k, label]) => `<label><span><input type="number" min="0" max="100" inputmode="numeric" data-mix="${k}" value="${esc(a.mix[k])}">%</span>${label}</label>`).join("")}</div>
+      <p class="ag-warn" id="ag-mix-warn" ${total === 100 ? "hidden" : ""}>The mix adds up to <b>${total}%</b>; make it 100%.</p>
+      <div class="ag-row"><b>Formats</b><span class="ag-chips">${[["single", "Single image"], ["carousel", "Carousel"]].map(([f, label]) => `<button type="button" class="ag-chip" aria-pressed="${a.formats.includes(f)}" data-act="ag-format" data-format="${f}">${label}</button>`).join("")}</span></div></section>
+    <section class="ag-card"><h3>Voice &amp; rules</h3>
+      <label>Tone<input type="text" maxlength="200" data-ag="tone" value="${esc(a.tone)}"></label>
+      <label>Never mention<textarea rows="2" maxlength="500" data-ag="never_mention">${esc(a.never_mention)}</textarea></label>
+      <div class="ag-row"><b>Max hashtags</b><span class="ag-step"><button type="button" data-act="ag-tags" data-step="-1" aria-label="Fewer hashtags" ${a.max_hashtags <= 0 ? "disabled" : ""}>−</button><output>${a.max_hashtags}</output><button type="button" data-act="ag-tags" data-step="1" aria-label="More hashtags" ${a.max_hashtags >= 10 ? "disabled" : ""}>+</button></span></div></section>
+    <section class="ag-card"><div class="ag-head"><h3>Quality samples</h3><small>${ids.length} saved</small></div>
+      <div class="ag-samples">${ids.map((id) => `<span class="ag-sample"><img src="/api/growth/style-samples/${service}/${id}.jpg" alt="Saved quality sample"><button type="button" data-act="ag-sample-remove" data-id="${id}" aria-label="Remove sample">×</button></span>`).join("")}
+        ${ids.length < 6 ? `<label class="ag-sample add" aria-label="Add quality samples"><input type="file" id="ag-sample-input" accept="image/png,image/jpeg,image/webp" multiple hidden>+</label>` : ""}</div>
+      <p class="ag-note">The agent matches new drafts to these. Samples attached in Changes with "Also use for future posts" are added here.</p></section>
+    </div>
+    <footer class="ag-foot"><button type="button" class="rf-btn" data-act="ag-discard">Discard</button><button type="button" class="rf-btn dark" data-act="ag-save" data-busy="Saving…">Save settings</button></footer></div>`;
+}
+document.addEventListener("input", (e) => {
+  if (!S.agentPage) return;
+  const key = e.target.dataset?.ag, mix = e.target.dataset?.mix;
+  if (key) S.agentDraft[key] = ["monthly_target", "weeks_ahead"].includes(key) ? Number(e.target.value) : e.target.value;
+  if (mix) {
+    S.agentDraft.mix[mix] = Number(e.target.value);
+    const total = MIX.reduce((sum, [k]) => sum + (Number(S.agentDraft.mix[k]) || 0), 0);
+    MIX.forEach(([k]) => { const bar = document.querySelector(`[data-mixbar="${k}"]`); if (bar) bar.style.flex = Number(S.agentDraft.mix[k]) || 0; });
+    const warn = $("ag-mix-warn");
+    if (warn) { warn.hidden = total === 100; warn.innerHTML = `The mix adds up to <b>${total}%</b>; make it 100%.`; }
+  }
+});
+document.addEventListener("change", async (e) => {
+  if (e.target.id === "ag-service") {
+    if (agentChanged() && !confirm("Discard the unsaved changes for this offering?")) { e.target.value = S.agentPage; return; }
+    openAgent(e.target.value); return;
+  }
+  if (e.target.dataset?.ag === "weeks_ahead") S.agentDraft.weeks_ahead = Number(e.target.value);
+  if (e.target.id !== "ag-sample-input") return;
+  const files = [...e.target.files].slice(0, 3);
+  if (!files.length) return;
+  const blobs = [];
+  for (const file of files) { try { blobs.push(await sampleJpeg(file)); } catch { notice(`${file.name} could not be read. Add a PNG, JPEG or WebP screenshot.`, true); } }
+  if (blobs.length) await run(async () => api(`/api/growth/content/style-samples/${S.agentPage}/add`, { method: "POST", headers: { "Content-Type": "application/x-image-list" }, body: await sizedList(blobs) }), `${blobs.length} quality sample${blobs.length > 1 ? "s" : ""} added.`).catch(() => {});
+});
+async function agentAct(d) {
+  const a = S.agentDraft;
+  switch (d.act) {
+    case "ag-flip": a[d.key] = !a[d.key]; break;
+    case "ag-goal": a.goal = d.goal; break;
+    case "ag-chip": a[d.key][Number(d.n)].on = !a[d.key][Number(d.n)].on; break;
+    case "ag-chip-add": {
+      const name = (prompt(d.key === "regions" ? "Add a region" : "Add an audience") || "").trim().slice(0, 40);
+      if (!name) return;
+      if (a[d.key].some((c) => c.name.toLowerCase() === name.toLowerCase())) { notice(`${name} is already in the list.`, true); return; }
+      a[d.key].push({ name, on: true }); break;
+    }
+    case "ag-day": {
+      const day = Number(d.day);
+      if (a.days.includes(day)) { if (a.days.length > 1) a.days = a.days.filter((x) => x !== day); }
+      else a.days = [...a.days, day].sort();
+      break;
+    }
+    case "ag-posts": {
+      if (Number(d.step) > 0) { const free = [0, 2, 4, 1, 3, 5, 6].find((x) => !a.days.includes(x)); if (free !== undefined) a.days = [...a.days, free].sort(); }
+      else if (a.days.length > 1) a.days = a.days.slice(0, -1);
+      break;
+    }
+    case "ag-format": {
+      const on = a.formats.includes(d.format);
+      if (on && a.formats.length === 1) { notice("Keep at least one format.", true); return; }
+      a.formats = on ? a.formats.filter((f) => f !== d.format) : ["single", "carousel"].filter((f) => f === d.format || a.formats.includes(f));
+      break;
+    }
+    case "ag-tags": a.max_hashtags = Math.max(0, Math.min(10, a.max_hashtags + Number(d.step))); break;
+    case "ag-sample-remove":
+      if (!confirm("Remove this quality sample?")) return;
+      await run(() => api(`/api/growth/content/style-samples/${S.agentPage}/remove/${d.id}`, { method: "POST" }), "Sample removed.").catch(() => {});
+      return;
+    case "ag-back": case "ag-discard":
+      if (agentChanged() && !confirm("Discard your changes?")) return;
+      S.agentPage = null; S.agentDraft = null; window.scrollTo({ top: 0 }); break;
+    case "ag-save": {
+      const revision = S.growth.content_rhythm.config.find((c) => c.service === S.agentPage).revision;
+      await run(() => api(`/api/growth/content/agent/${S.agentPage}`, { method: "PUT", body: JSON.stringify({ revision, agent: a }) }), `Settings saved for ${svc(S.agentPage).name}.`)
+        .then(() => { S.agentDraft = savedAgent(S.agentPage); render(); }).catch(() => {});
+      return;
+    }
+    default: return;
+  }
+  render();
+}
+
 /* ---------- review feed (sir's Content design: one feed for every offering) ---------- */
 const AGENTS = { bim: ["BS", "BIM Services agent", "Voxel1 BIM Services"], vitals: ["VT", "VITALS agent", "VITALS"], xim: ["XI", "XIM agent", "XIM Platform"], training: ["AC", "Academy agent", "Voxel1 Academy"] };
 const FEED_DECISIONS = ["approve-idea", "approve-final", "reject", "feed-send"];
@@ -903,6 +1024,7 @@ function feedRejectedRow(i) {
     <button type="button" class="rf-btn" data-item="reopen" data-id="${i.id}" data-busy="Undoing…">Undo</button></div>`;
 }
 function feed() {
+  if (S.agentPage) return agentPage();
   const target = S.feedTarget || "all", tab = S.feedTab || "review", pool = feedPool();
   const count = (t) => pool.filter((i) => feedTab(i) === t).length;
   const list = feedList(tab), reel = tab === "review" && list.length;
@@ -914,7 +1036,7 @@ function feed() {
   const empty = { review: "All caught up — the agents will drop new drafts here.", approved: "Approved posts will appear here.", rejected: "Nothing rejected." }[tab];
   return `<div class="rf${reel ? " is-reel" : ""}">
     <header class="rf-top"><div class="rf-brandrow"><div class="rf-brand"><button type="button" class="rf-logo" data-act="feed-nav" aria-label="${S.feedNav ? "Hide" : "Show"} the menu (Leads, Emails, Content)" aria-expanded="${Boolean(S.feedNav)}">V1</button><b>Growth Engine</b></div>
-      <span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></div>
+      <span class="rf-tools"><button type="button" class="rf-gear" data-act="ag-open" aria-label="Agent settings"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button><span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></span></div>
       <nav class="rf-tabs" aria-label="Post status">${FEED_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${count(id)}</span></button>`).join("")}</nav></header>
     ${stopped.length ? `<div class="rf-banner"><span>${settings("global").paused ? "Everything is paused" : `${esc(stopped.map((id) => svc(id).name).join(", "))} ${stopped.length === 1 ? "is" : "are"} paused`}. Approving is blocked until you resume.</span><button type="button" class="rf-btn" data-act="feed-resume" data-service="${settings("global").paused ? "global" : stopped[0]}" data-busy="Resuming…">Resume</button></div>` : ""}
     ${failed.length && tab === "review" ? `<div class="rf-banner warn"><span>Couldn't prepare ideas for ${failed.length} ${failed.length === 1 ? "day" : "days"}. ${esc(failed[0].error)}</span><button type="button" class="rf-btn" data-act="feed-retry" data-service="${failed[0].service}" data-busy="Preparing…">Try again</button></div>` : ""}
@@ -1435,6 +1557,7 @@ function reviewEditor(l, decision) {
 
 async function act(el) {
   const d = el.dataset;
+  if (d.act?.startsWith("ag-") && d.act !== "ag-open") { await agentAct(d); return; }
   const s = svc(S.sel);
   if (el.id === "outlook") { S.page = "outlook"; S.lead = null; render(); return; }
   if (el.id === "approvals") { S.page = "approvals"; S.lead = null; window.scrollTo({ top: 0 }); render(); return; }
@@ -1578,6 +1701,7 @@ async function act(el) {
     }
     case "post": { const id = Number(d.post); S.openPost = S.openPost === id ? null : id; render(); return; }
     case "feed-nav": S.feedNav = !S.feedNav; render(); return;
+    case "ag-open": openAgent(S.feedTarget && S.feedTarget !== "all" ? S.feedTarget : SERVICES[0].id); return;
     case "feed-tab": S.feedTab = d.tab; S.feedOpen = null; S.feedCur = null; S.feedIdx = 0; render(); return;
     case "feed-changes": S.feedOpen = Number(d.post); S.feedPick = null; S.feedDraft = ""; clearSamples(); render(); $(`rf-note-${d.post}`)?.focus(); return;
     case "feed-cancel": S.feedOpen = null; S.feedPick = null; S.feedDraft = ""; clearSamples(); render(); return;
