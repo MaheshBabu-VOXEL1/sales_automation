@@ -98,6 +98,22 @@ class ImageGenerationTest(unittest.TestCase):
             self.assertGreater(min(image.getpixel((image.width-60,60))),230)  # the white logo badge sits on the navy test image
             self.assertEqual(image.getpixel((60,image.height-60)),(11,37,69))
 
+    def test_logo_stays_top_right_unless_a_note_moves_or_resizes_it(self):
+        place = content_images.logo_placement
+        self.assertEqual(place(""), ("top-right", 1.0))
+        self.assertEqual(place("Brief\n\nChange requested: Lighter background, crane on the right"), ("top-right", 1.0))  # not about the logo
+        self.assertEqual(place("Change requested: put the logo bottom-left"), ("bottom-left", 1.0))
+        self.assertEqual(place("Change requested: logo at the bottom\n\nChange requested: make the logo bigger"), ("bottom-right", 1.3))
+        response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
+            "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
+        api = SimpleNamespace(reserve_ai_draft=Mock())
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+            encoded = content_images.generate(api,{"title":"T","body":"C"},"Brief\n\nChange requested: logo bottom left",{})
+        self.assertIn(content_images.logo_space("bottom-left"),json.loads(network.call_args.args[0].data)["contents"][0]["parts"][0]["text"])
+        with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
+            self.assertGreater(min(image.getpixel((60,image.height-60))),230)  # badge bottom left
+            self.assertEqual(image.getpixel((image.width-60,60)),(11,37,69))  # top right left alone
+
     def test_budget_failure_never_calls_google(self):
         api = SimpleNamespace(reserve_ai_draft=Mock(side_effect=ValueError("Budget exhausted")))
         with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}),patch.object(content_images.urllib.request,"urlopen") as network:

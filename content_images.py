@@ -12,8 +12,39 @@ from provider_search import GEMINI
 
 # The real Voxel1 logo (sir), placed on every AI image by the app itself: Gemini cannot draw it faithfully.
 LOGO = Path(__file__).resolve().parent / "brand" / "voxel1-logo.png"
-LOGO_SPACE = ("Leave the TOP-RIGHT corner (the right third of the top eighth of the canvas) completely empty background: "
-    "no text, icons or important detail there, because the real Voxel1 logo is added there afterwards. ")
+# Top right by default; a change note that names a place or size for the logo moves or resizes it on that post.
+LOGO_AREA = {"top-right": "the right third of the top eighth", "top-left": "the left third of the top eighth",
+             "bottom-right": "the right third of the bottom eighth", "bottom-left": "the left third of the bottom eighth",
+             "top-center": "the middle third of the top eighth", "bottom-center": "the middle third of the bottom eighth"}
+
+
+def logo_space(corner="top-right"):
+    return (f"Leave the {corner.upper()} area ({LOGO_AREA[corner]} of the canvas) completely empty background: "
+        "no text, icons or important detail there, because the real Voxel1 logo is added there afterwards. ")
+
+
+LOGO_SPACE = logo_space()
+
+
+def logo_placement(brief):
+    """(corner, scale) for the logo from the change notes in the brief, oldest first; top right at normal size otherwise."""
+    corner, scale = "top-right", 1.0
+    for note in re.findall(r"Change requested: (.*)", brief or ""):
+        note = note.lower()
+        if "logo" not in note:
+            continue
+        word = lambda pattern: re.search(r"\b(" + pattern + r")\b", note)
+        vertical = "bottom" if word("bottom|lower|footer") else "top" if word("top|upper|header") else None
+        horizontal = "center" if word("center|centre|middle") else "left" if word("left") else "right" if word("right") else None
+        if vertical or horizontal:
+            corner = f"{vertical or corner.split('-')[0]}-{horizontal or ('right' if vertical else corner.split('-')[1])}"
+        if word("much bigger|much larger|very big|lot bigger"):
+            scale *= 1.6
+        elif word("bigger|larger|increase|enlarge"):
+            scale *= 1.3
+        elif word("smaller|reduce|decrease|shrink"):
+            scale *= 0.75
+    return corner, min(1.8, max(0.5, scale))
 
 
 # With samples, they lead the design (sir: the house style was overriding them); the fixed art direction is dropped.
@@ -53,7 +84,7 @@ EDIT_GUIDE = ("The FIRST attached image is the current version of this post's gr
     "Keep its layout, background, pictures, illustrations, colours, typography and overall look the same, and change ONLY "
     "what the change_request in the JSON below asks. Update its words to the headline and points in the JSON. "
     "Any further attached images are reference samples sent with the change request; use them only as it says. "
-    "The white logo badge in its top-right corner is added by the app afterwards: leave that corner as empty background.")
+    "Its white logo badge is added by the app afterwards: remove it and leave the logo area named below as empty background.")
 
 
 def generate(api, item, brief, config, samples=(), edit=None):
@@ -64,13 +95,14 @@ def generate(api, item, brief, config, samples=(), edit=None):
         raise ValueError("Configure the Gemini image model and API key for custom graphics.")
     style = config.get("graphic_style", "Architectural diagram")
     size, ratio, shape = SIZES.get((config.get("agent") or {}).get("image_size"), SIZES["4:5"])
+    corner, scale = logo_placement(brief)
     plan = item.get("graphic") if isinstance(item.get("graphic"), dict) else {}
     headline = plan.get("headline") or item["title"]
     points = [p for p in plan.get("points", []) if isinstance(p, str) and p.strip()][:3]
     rules = (
         "Spell every visible word exactly as given, letter for letter. Visible text must ONLY be the headline, the points "
         "and voxel1.com; no other words, labels, numbers, captions, watermarks or lorem ipsum. "
-        "Do NOT write the name Voxel1 and do NOT draw any logo, icon, cube mark or emblem for it anywhere. " + LOGO_SPACE +
+        "Do NOT write the name Voxel1 and do NOT draw any logo, icon, cube mark or emblem for it anywhere. " + logo_space(corner) +
         "Do not invent logos, clients, statistics, testimonials or delivered projects; any building or site is illustrative. "
         "Leave generous margins so nothing touches the edges. Keep all meaning consistent with the caption. "
         # A carousel note in the brief once made Gemini draw all slides in one image; this is only the post or its cover.
@@ -117,7 +149,7 @@ def generate(api, item, brief, config, samples=(), edit=None):
                 image = part.get("inlineData") or part.get("inline_data") or {}
                 if (image.get("mimeType") or image.get("mime_type")) not in ("image/png", "image/jpeg"):
                     continue
-                return normalize(base64.b64decode(image["data"], validate=True), size)
+                return normalize(base64.b64decode(image["data"], validate=True), size, (corner, scale))
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"Google image generation returned HTTP {exc.code}. Check image-model quota and billing before retrying.") from None
     except Exception:
@@ -126,7 +158,7 @@ def generate(api, item, brief, config, samples=(), edit=None):
     raise RuntimeError("The image model returned no graphic. Retry preparation or update the brief.")
 
 
-def normalize(data, size=SIZE):
+def normalize(data, size=SIZE, logo=("top-right", 1.0)):
     from PIL import Image, ImageOps
     if not 0 < len(data) <= 8 * 1024 * 1024:
         raise ValueError("Invalid graphic size")
@@ -137,7 +169,7 @@ def normalize(data, size=SIZE):
         source = ImageOps.exif_transpose(source).convert("RGB")
         # Preserve the whole graphic and its text, never crop generated copy.
         # Any gap is filled with the graphic's own corner colour, so a dark design gets no white bars.
-        image = add_logo(ImageOps.pad(source, size, color=source.getpixel((0, 0)), method=Image.Resampling.LANCZOS))
+        image = add_logo(ImageOps.pad(source, size, color=source.getpixel((0, 0)), method=Image.Resampling.LANCZOS), *logo)
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
     if len(output.getvalue()) > 5 * 1024 * 1024:
@@ -145,17 +177,20 @@ def normalize(data, size=SIZE):
     return base64.b64encode(output.getvalue()).decode("ascii")
 
 
-def add_logo(image):
-    """The real logo in the top-right corner, on a white rounded badge so its dark lettering reads on any background."""
+def add_logo(image, corner="top-right", scale=1.0):
+    """The real logo in the given corner, on a white rounded badge so its dark lettering reads on any background."""
     from PIL import Image, ImageDraw
     with Image.open(LOGO) as source:
         logo = source.convert("RGBA")
-    width = round(image.width * 0.24)
+    width = round(image.width * 0.24 * scale)
     logo = logo.resize((width, round(logo.height * width / logo.width)), Image.Resampling.LANCZOS)
     pad, margin = round(width * 0.07), round(image.width * 0.04)
     badge = Image.new("RGBA", (logo.width + 2 * pad, logo.height + 2 * pad), (0, 0, 0, 0))
     ImageDraw.Draw(badge).rounded_rectangle((0, 0, badge.width - 1, badge.height - 1), radius=pad, fill=(255, 255, 255, 240))
     badge.alpha_composite(logo, (pad, pad))
     image = image.convert("RGBA")
-    image.alpha_composite(badge, (image.width - badge.width - margin, margin))
+    vertical, horizontal = corner.split("-")
+    x = {"left": margin, "center": (image.width - badge.width) // 2, "right": image.width - badge.width - margin}[horizontal]
+    y = margin if vertical == "top" else image.height - badge.height - margin
+    image.alpha_composite(badge, (x, y))
     return image.convert("RGB")
