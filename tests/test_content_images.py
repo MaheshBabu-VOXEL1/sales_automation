@@ -85,6 +85,19 @@ class ImageGenerationTest(unittest.TestCase):
         self.assertIn('"change_request": "Lighter background"',parts[2]["text"])
         self.assertNotIn(content_images.STYLE_DIRECTION["Architectural diagram"],parts[2]["text"])
 
+    def test_real_logo_is_placed_top_right_and_gemini_draws_none(self):
+        response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
+            "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
+        api = SimpleNamespace(reserve_ai_draft=Mock())
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+            encoded = content_images.generate(api,{"title":"T","body":"C"},"Brief",{})
+        text = json.loads(network.call_args.args[0].data)["contents"][0]["parts"][0]["text"]
+        self.assertIn(content_images.LOGO_SPACE,text)
+        self.assertIn("do NOT draw any logo",text)
+        with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
+            self.assertGreater(min(image.getpixel((image.width-60,60))),230)  # the white logo badge sits on the navy test image
+            self.assertEqual(image.getpixel((60,image.height-60)),(11,37,69))
+
     def test_budget_failure_never_calls_google(self):
         api = SimpleNamespace(reserve_ai_draft=Mock(side_effect=ValueError("Budget exhausted")))
         with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}),patch.object(content_images.urllib.request,"urlopen") as network:

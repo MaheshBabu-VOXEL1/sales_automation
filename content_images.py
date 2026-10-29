@@ -6,8 +6,14 @@ import os
 import re
 import urllib.request
 import urllib.error
+from pathlib import Path
 
 from provider_search import GEMINI
+
+# The real Voxel1 logo (sir), placed on every AI image by the app itself: Gemini cannot draw it faithfully.
+LOGO = Path(__file__).resolve().parent / "brand" / "voxel1-logo.png"
+LOGO_SPACE = ("Leave the TOP-RIGHT corner (the right third of the top eighth of the canvas) completely empty background: "
+    "no text, icons or important detail there, because the real Voxel1 logo is added there afterwards. ")
 
 
 # With samples, they lead the design (sir: the house style was overriding them); the fixed art direction is dropped.
@@ -46,7 +52,8 @@ def configured():
 EDIT_GUIDE = ("The FIRST attached image is the current version of this post's graphic. Edit it; do not design a new one. "
     "Keep its layout, background, pictures, illustrations, colours, typography and overall look the same, and change ONLY "
     "what the change_request in the JSON below asks. Update its words to the headline and points in the JSON. "
-    "Any further attached images are reference samples sent with the change request; use them only as it says.")
+    "Any further attached images are reference samples sent with the change request; use them only as it says. "
+    "The white logo badge in its top-right corner is added by the app afterwards: leave that corner as empty background.")
 
 
 def generate(api, item, brief, config, samples=(), edit=None):
@@ -61,9 +68,9 @@ def generate(api, item, brief, config, samples=(), edit=None):
     headline = plan.get("headline") or item["title"]
     points = [p for p in plan.get("points", []) if isinstance(p, str) and p.strip()][:3]
     rules = (
-        "Spell every visible word exactly as given, letter for letter. Visible text must ONLY be the headline, the points, "
-        "Voxel1 and voxel1.com; no other words, labels, numbers, captions, watermarks or lorem ipsum. "
-        "Show the company name Voxel1 as plain typeset text only, with NO icon, cube mark, emblem or invented logo. "
+        "Spell every visible word exactly as given, letter for letter. Visible text must ONLY be the headline, the points "
+        "and voxel1.com; no other words, labels, numbers, captions, watermarks or lorem ipsum. "
+        "Do NOT write the name Voxel1 and do NOT draw any logo, icon, cube mark or emblem for it anywhere. " + LOGO_SPACE +
         "Do not invent logos, clients, statistics, testimonials or delivered projects; any building or site is illustrative. "
         "Leave generous margins so nothing touches the edges. Keep all meaning consistent with the caption. "
         # A carousel note in the brief once made Gemini draw all slides in one image; this is only the post or its cover.
@@ -75,7 +82,7 @@ def generate(api, item, brief, config, samples=(), edit=None):
     elif samples:
         prompt = (
             "Create one finished " + shape + " social media graphic for Voxel1, a BIM and digital construction company in India. "
-            + SAMPLE_GUIDE + " Put the headline large and readable, any points as short lines, 'Voxel1' small in a corner "
+            + SAMPLE_GUIDE + " Put the headline large and readable, any points as short lines "
             "and 'voxel1.com' small at the bottom. " + rules)
     else:
         prompt = (
@@ -83,7 +90,7 @@ def generate(api, item, brief, config, samples=(), edit=None):
             "at the quality of a top architecture-firm or engineering-brand Instagram post. "
             "Art direction: " + STYLE_DIRECTION.get(style, STYLE_DIRECTION["Architectural diagram"]) + " "
             "Layout: one strong focal visual that explains the topic, filling at least half the canvas; the headline large and bold "
-            "in a clear area with high contrast; any points as short, evenly spaced lines; 'Voxel1' small in a top corner and "
+            "in a clear area with high contrast; any points as short, evenly spaced lines; "
             "'voxel1.com' small at the bottom. "
             "Palette: deep navy, white and steel blue, with one bright cyan accent. Modern geometric sans-serif typography. "
             "Avoid clichés: no handshakes, no generic smiling stock people, no floating glowing holograms, no cluttered collage. "
@@ -130,9 +137,25 @@ def normalize(data, size=SIZE):
         source = ImageOps.exif_transpose(source).convert("RGB")
         # Preserve the whole graphic and its text, never crop generated copy.
         # Any gap is filled with the graphic's own corner colour, so a dark design gets no white bars.
-        image = ImageOps.pad(source, size, color=source.getpixel((0, 0)), method=Image.Resampling.LANCZOS)
+        image = add_logo(ImageOps.pad(source, size, color=source.getpixel((0, 0)), method=Image.Resampling.LANCZOS))
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
     if len(output.getvalue()) > 5 * 1024 * 1024:
         raise ValueError("Generated graphic exceeds publishing limit")
     return base64.b64encode(output.getvalue()).decode("ascii")
+
+
+def add_logo(image):
+    """The real logo in the top-right corner, on a white rounded badge so its dark lettering reads on any background."""
+    from PIL import Image, ImageDraw
+    with Image.open(LOGO) as source:
+        logo = source.convert("RGBA")
+    width = round(image.width * 0.24)
+    logo = logo.resize((width, round(logo.height * width / logo.width)), Image.Resampling.LANCZOS)
+    pad, margin = round(width * 0.07), round(image.width * 0.04)
+    badge = Image.new("RGBA", (logo.width + 2 * pad, logo.height + 2 * pad), (0, 0, 0, 0))
+    ImageDraw.Draw(badge).rounded_rectangle((0, 0, badge.width - 1, badge.height - 1), radius=pad, fill=(255, 255, 255, 240))
+    badge.alpha_composite(logo, (pad, pad))
+    image = image.convert("RGBA")
+    image.alpha_composite(badge, (image.width - badge.width - margin, margin))
+    return image.convert("RGB")
