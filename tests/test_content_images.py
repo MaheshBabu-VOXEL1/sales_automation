@@ -27,9 +27,9 @@ class ImageGenerationTest(unittest.TestCase):
         request = network.call_args.args[0]
         payload = json.loads(request.data)
         self.assertIn("BIM model review",payload["contents"][0]["parts"][0]["text"])
-        self.assertEqual(payload["generationConfig"]["imageConfig"]["aspectRatio"],"1:1")
+        self.assertEqual(payload["generationConfig"]["imageConfig"]["aspectRatio"],"4:5")
         with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
-            self.assertEqual(image.size,(1080,1080))
+            self.assertEqual(image.size,(1080,1350))
 
     def test_prompt_uses_saved_graphic_plan_and_style_direction(self):
         response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
@@ -51,8 +51,11 @@ class ImageGenerationTest(unittest.TestCase):
         with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
             content_images.generate(api,{"title":"T","body":"C"},"Brief",{},["c2FtcGxl"])
         parts = json.loads(network.call_args.args[0].data)["contents"][0]["parts"]
-        self.assertIn(content_images.SAMPLE_GUIDE,parts[0]["text"])
-        self.assertEqual(parts[1],{"inline_data":{"mime_type":"image/jpeg","data":"c2FtcGxl"}})
+        # The samples come first and lead the design: the house style and palette are left out.
+        self.assertEqual(parts[0],{"inline_data":{"mime_type":"image/jpeg","data":"c2FtcGxl"}})
+        self.assertIn(content_images.SAMPLE_GUIDE,parts[1]["text"])
+        self.assertNotIn(content_images.STYLE_DIRECTION["Architectural diagram"],parts[1]["text"])
+        self.assertNotIn("deep navy",parts[1]["text"])
 
     def test_budget_failure_never_calls_google(self):
         api = SimpleNamespace(reserve_ai_draft=Mock(side_effect=ValueError("Budget exhausted")))

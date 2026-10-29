@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import base64
+import struct
 import binascii
 import hmac
 import secrets
@@ -817,7 +818,8 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     return self.respond(404, {"error": "No such slide."})
             elif custom and custom["image_data"]:
-                body = ('<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080"><image width="1080" height="1080" href="data:image/png;base64,' + custom["image_data"] + '"/></svg>').encode()
+                width, height = struct.unpack(">II", base64.b64decode(custom["image_data"][:32])[16:24])  # square or portrait
+                body = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><image width="{width}" height="{height}" href="data:image/png;base64,' + custom["image_data"] + '"/></svg>').encode()
             else:
                 body = draft_outputs.graphic_svg(item["title"], item["body"], graphic, item["service"]).encode()
             self.send_response(200)

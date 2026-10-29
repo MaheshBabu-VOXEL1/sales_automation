@@ -56,12 +56,12 @@ def safe_error(exc):
 
 
 def check_png(data):
-    """A real 1080 × 1080 PNG under the size limit."""
+    """A real 1080 × 1080 (card) or 1080 × 1350 (portrait AI image) PNG under the size limit."""
     if not isinstance(data, (bytes, bytearray)) or not 0 < len(data) <= MAX_PNG or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
         raise ValueError("Send the post's graphic as a PNG up to 5 MB.")
     width, height = struct.unpack(">II", data[16:24])
-    if (width, height) != (1080, 1080):
-        raise ValueError("The graphic must be 1080 × 1080 pixels.")
+    if (width, height) not in ((1080, 1080), (1080, 1350)):
+        raise ValueError("The graphic must be 1080 × 1080 or 1080 × 1350 pixels.")
 
 
 def check_connection():

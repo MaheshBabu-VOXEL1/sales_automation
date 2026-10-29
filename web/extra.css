@@ -325,7 +325,7 @@ a, .linkish { color: var(--link); }
 .pv-avatar { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--brand); color: #fff; font-weight: 700; }
 .pv-text { padding: 2px 14px 12px; font-size: 14px; line-height: 1.55; white-space: pre-line; color: var(--fg); }
 .pv-idea b { font-size: 15px; }
-.pv-image { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-top: 1px solid var(--line); background: var(--sub); }
+.pv-image { display: block; width: 100%; aspect-ratio: auto 1; object-fit: cover; border-top: 1px solid var(--line); background: var(--sub); }
 .pv-slides { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; border-top: 1px solid var(--line); background: var(--sub); scrollbar-width: none; }
 .pv-slides::-webkit-scrollbar { display: none; }
 .pv-slides img { flex: none; width: 82%; aspect-ratio: 1; scroll-snap-align: start; border-right: 1px solid var(--line); }
@@ -548,7 +548,7 @@ body, button, input, select, textarea { font-family: var(--sans); }
 .rf-visual { margin: 0 16px; height: 200px; border-radius: 14px; background: var(--rf-tint); border: 1px solid var(--rf-line); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--rf-blue); }
 .rf-visual b { font-size: 13px; color: var(--rf-navy); }
 .rf-visual span { font-size: 12px; color: var(--rf-ink2); text-align: center; padding: 0 24px; }
-.rf-image { display: block; margin: 0 16px; width: calc(100% - 32px); aspect-ratio: 1; object-fit: cover; border-radius: 14px; border: 1px solid var(--rf-line); background: var(--rf-tint); }
+.rf-image { display: block; margin: 0 16px; width: calc(100% - 32px); aspect-ratio: auto 1; object-fit: cover; border-radius: 14px; border: 1px solid var(--rf-line); background: var(--rf-tint); }
 .rf-slides { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 0 16px; }
 .rf-slides img { flex: 0 0 86%; aspect-ratio: 1; border-radius: 14px; border: 1px solid var(--rf-line); scroll-snap-align: center; background: var(--rf-tint); }
 .rf-revised { margin: 0 16px; padding: 8px 12px; border-radius: 10px; background: var(--rf-bg); color: var(--rf-navy); font-size: 12px; font-weight: 500; }
