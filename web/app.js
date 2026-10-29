@@ -845,9 +845,10 @@ function feedAt(list) {
   S.feedCur = list[at].id; S.feedIdx = at;
   return at;
 }
-const feedNav = (list, at) => `<div class="rf-nav"><button type="button" class="rf-btn" data-act="feed-move" data-step="-1" ${at ? "" : "disabled"}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg>Previous</button>
-  <span>${at + 1} of ${list.length}</span>
-  <button type="button" class="rf-btn" data-act="feed-move" data-step="1" ${at < list.length - 1 ? "" : "disabled"}>Next<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg></button></div>`;
+// Previous / Next as small arrows beside the post's agent, with "2/30" between them.
+const feedNav = (list, at) => `<div class="rf-step"><button type="button" data-act="feed-move" data-step="-1" aria-label="Previous post" ${at ? "" : "disabled"}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg></button>
+  <span>${at + 1}/${list.length}</span>
+  <button type="button" data-act="feed-move" data-step="1" aria-label="Next post" ${at < list.length - 1 ? "" : "disabled"}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg></button></div>`;
 // The post type picked in the open Changes box, else the post's own.
 const feedFormat = (i) => S.feedPick || (isCarousel(i) ? "carousel" : "single");
 function feedCard(i, nav = "") {
@@ -868,13 +869,13 @@ function feedCard(i, nav = "") {
     <button type="button" class="rf-btn line" data-act="feed-changes" data-post="${i.id}" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>Changes</button>
     <button type="button" class="rf-btn dark" data-item="${stage === "idea" ? "approve-idea" : "approve-final"}" data-id="${i.id}" data-busy="Approving…" ${off || stage === "failed" ? "disabled" : ""}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>Approve</button></div>`;
   return `<article class="rf-card"><div class="rf-scroll" id="rf-scroll">
-    <div class="rf-head"><div class="rf-who"><span class="rf-avatar">${initials}</span><span><b>${esc(agent)}</b><small>Draft v${i.revision} · ${esc(i.channel)} · ${esc(i.due ? `${dayLabel(i.due)}${i.due_time ? ", " + i.due_time : ""}` : ago(i.updated_at))}</small></span></div><span class="rf-badge ${badge[1]}">${badge[0]}</span></div>
+    <div class="rf-head"><div class="rf-who"><span class="rf-avatar">${initials}</span><span><b>${esc(agent)}</b><small>${stage === "post" ? "" : `<em class="rf-state ${badge[1]}">${badge[0]}</em> · `}v${i.revision} · ${esc(i.channel)} · ${esc(i.due ? `${dayLabel(i.due)}${i.due_time ? ", " + i.due_time : ""}` : ago(i.updated_at))}</small></span></div>${nav || `<span class="rf-badge ${badge[1]}">${badge[0]}</span>`}</div>
     ${feedVisual(i, stage)}
     ${notes.length && stage === "post" ? '<div class="rf-revised">Revised by the agent from your notes — review again.</div>' : ""}
     <div class="rf-caption"><p>${body}</p>${cap.tags && stage !== "revising" ? `<span class="rf-tags">${esc(cap.tags)}</span>` : ""}</div>
     ${notes.length ? `<div class="rf-comments">${notes.map((n) => `<div><span><b>You</b>  ${esc(n)}</span><small>${stage === "revising" ? "Sent to agent" : "Applied"}</small></div>`).join("")}</div>` : ""}
     ${contentRhythmPost(i.id)?.error ? `<p class="rf-error" role="alert">${esc(contentRhythmPost(i.id).error)}</p>` : ""}</div>
-    <div class="rf-dock">${foot}${nav}</div></article>`;
+    <div class="rf-dock">${foot}</div></article>`;
 }
 function feedRow(i) {
   const [, , offer] = AGENTS[i.service], m = contentMeta(i.id), posted = i.state === "done", url = safeUrl(m.posted_url);
@@ -897,15 +898,14 @@ function feed() {
   const next = waiting.filter((i) => !contentMeta(i.id).publish_state).map((i) => contentMeta(i.id).scheduled_at).filter(Boolean).sort()[0];
   const empty = { review: "All caught up — the agents will drop new drafts here.", approved: "Approved posts will appear here.", rejected: "Nothing rejected." }[tab];
   return `<div class="rf${reel ? " is-reel" : ""}">
-    <header class="rf-top"><div class="rf-brandrow"><div class="rf-brand"><button type="button" class="rf-logo" data-act="feed-nav" aria-label="${S.feedNav ? "Hide" : "Show"} the menu (Leads, Emails, Content)" aria-expanded="${Boolean(S.feedNav)}">V1</button><span><b>Growth Engine</b>
-      <span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></span></div>
-      <span class="rf-count">${count("review")} to review</span></div>
+    <header class="rf-top"><div class="rf-brandrow"><div class="rf-brand"><button type="button" class="rf-logo" data-act="feed-nav" aria-label="${S.feedNav ? "Hide" : "Show"} the menu (Leads, Emails, Content)" aria-expanded="${Boolean(S.feedNav)}">V1</button><b>Growth Engine</b></div>
+      <span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></div>
       <nav class="rf-tabs" aria-label="Post status">${FEED_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${count(id)}</span></button>`).join("")}</nav></header>
     ${stopped.length ? `<div class="rf-banner"><span>${settings("global").paused ? "Everything is paused" : `${esc(stopped.map((id) => svc(id).name).join(", "))} ${stopped.length === 1 ? "is" : "are"} paused`}. Approving is blocked until you resume.</span><button type="button" class="rf-btn" data-act="feed-resume" data-service="${settings("global").paused ? "global" : stopped[0]}" data-busy="Resuming…">Resume</button></div>` : ""}
     ${failed.length && tab === "review" ? `<div class="rf-banner warn"><span>Couldn't prepare ideas for ${failed.length} ${failed.length === 1 ? "day" : "days"}. ${esc(failed[0].error)}</span><button type="button" class="rf-btn" data-act="feed-retry" data-service="${failed[0].service}" data-busy="Preparing…">Try again</button></div>` : ""}
     <div class="rf-main">${!list.length ? `<div class="rf-empty"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><b>Nothing here</b><span>${empty}</span></div>`
       : tab === "approved" ? `<div class="rf-lines">${list.map(feedRow).join("")}</div>` : (() => { const at = feedAt(list); return feedCard(list[at], feedNav(list, at)); })()}</div>
-    <footer class="rf-foot"><span><b>${waiting.length}</b> waiting to post · ${stopped.length ? "paused" : S.growth.content_rhythm?.delivery_enabled ? "publishing to Facebook" : "auto-publishing is off"}</span><span>${next ? `Next post ${esc(slotText(next))}` : "Nothing scheduled"}</span></footer></div>`;
+    <footer class="rf-foot"><span><b>${waiting.length}</b> waiting · ${stopped.length ? "paused" : S.growth.content_rhythm?.delivery_enabled ? "publishing to Facebook" : "auto-publish off"}</span><span>${next ? `Next post ${esc(slotText(next))}` : "Nothing scheduled"}</span></footer></div>`;
 }
 
 /* ---------- lead room ---------- */
