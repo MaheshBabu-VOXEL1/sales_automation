@@ -670,3 +670,17 @@ tbody tr.click:hover td { background: transparent; }
 .rf.is-reel .rf-foot span:last-child { font-size: 11px; }
 .rf.is-reel .rf-scroll { gap: 10px; padding-top: 10px; }
 .rf.is-reel .rf-scroll > * { flex-shrink: 0; }
+
+/* Content feed on the whole screen (sir): no app top bar, a compact header, the buttons at the very bottom. */
+body.rf-full > .topbar { display: none; }
+body.rf-full .shell { min-height: 0; }
+body.rf-full .main { padding-top: 0; padding-bottom: 0; }
+body.rf-full .rf { margin-top: 0; margin-bottom: 0; }
+body.rf-full .rf.is-reel { height: 100dvh; min-height: 0; }
+button.rf-logo { border: 0; padding: 0; cursor: pointer; }
+.rf-top { gap: 6px; padding: 10px 16px 0; }
+.rf-logo { width: 32px; height: 32px; font-size: 13px; border-radius: 9px; }
+.rf-brand b { font-size: 16px; }
+.rf-select select { min-height: 28px; font-size: 12px; }
+.rf-tabs button { min-height: 38px; }
+.rf.is-reel .rf-head { padding-top: 0; }

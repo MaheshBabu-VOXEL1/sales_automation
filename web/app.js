@@ -897,7 +897,7 @@ function feed() {
   const next = waiting.filter((i) => !contentMeta(i.id).publish_state).map((i) => contentMeta(i.id).scheduled_at).filter(Boolean).sort()[0];
   const empty = { review: "All caught up — the agents will drop new drafts here.", approved: "Approved posts will appear here.", rejected: "Nothing rejected." }[tab];
   return `<div class="rf${reel ? " is-reel" : ""}">
-    <header class="rf-top"><div class="rf-brandrow"><div class="rf-brand"><span class="rf-logo">V1</span><span><b>Growth Engine</b>
+    <header class="rf-top"><div class="rf-brandrow"><div class="rf-brand"><button type="button" class="rf-logo" data-act="feed-nav" aria-label="${S.feedNav ? "Hide" : "Show"} the menu (Leads, Emails, Content)" aria-expanded="${Boolean(S.feedNav)}">V1</button><span><b>Growth Engine</b>
       <span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></span></div>
       <span class="rf-count">${count("review")} to review</span></div>
       <nav class="rf-tabs" aria-label="Post status">${FEED_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${count(id)}</span></button>`).join("")}</nav></header>
@@ -1060,6 +1060,8 @@ function render() {
   const read = $("rf-scroll") && [S.feedCur, $("rf-scroll").scrollTop];
   topbar(); side(); main();
   if (read && read[0] === S.feedCur && $("rf-scroll")) $("rf-scroll").scrollTop = read[1];
+  // The Content feed uses the whole screen; tapping V1 shows the app's top bar again.
+  document.body.classList.toggle("rf-full", Boolean(document.querySelector(".rf")) && !S.feedNav);
   if (focus === "lead-q" && $("lead-q")) { $("lead-q").focus(); $("lead-q").setSelectionRange(caret, caret); }
 }
 
@@ -1556,6 +1558,7 @@ async function act(el) {
       saveDemo(); render(); return;
     }
     case "post": { const id = Number(d.post); S.openPost = S.openPost === id ? null : id; render(); return; }
+    case "feed-nav": S.feedNav = !S.feedNav; render(); return;
     case "feed-tab": S.feedTab = d.tab; S.feedOpen = null; S.feedCur = null; S.feedIdx = 0; render(); return;
     case "feed-changes": S.feedOpen = Number(d.post); S.feedPick = null; S.feedDraft = ""; render(); $(`rf-note-${d.post}`)?.focus(); return;
     case "feed-cancel": S.feedOpen = null; S.feedPick = null; S.feedDraft = ""; render(); return;
