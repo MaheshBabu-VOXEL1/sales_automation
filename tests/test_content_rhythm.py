@@ -33,7 +33,7 @@ class ContentRhythmTest(DraftOutputsTest):
 
     def test_stale_image_is_discarded_if_idea_changes_during_generation(self):
         item=self.action(self.propose(),"approve-idea")
-        def changed(api,output,brief,config):
+        def changed(api,output,brief,config,samples=()):
             with closing(server.connect()) as db,db:
                 growth.save_item(db,server.run,item["id"],{**output,"title":"Revised idea"})
             return "discarded-image"
@@ -48,7 +48,7 @@ class ContentRhythmTest(DraftOutputsTest):
         from test_content_images import image_bytes
         import base64
         image = content_images.normalize(image_bytes())
-        def render(api,output,brief,config):
+        def render(api,output,brief,config,samples=()):
             with self.assertRaises(ValueError):
                 self.action(output,"approve-final")
             return image
@@ -104,6 +104,52 @@ class ContentRhythmTest(DraftOutputsTest):
             self.assertIn(days[1], [c.args[2] for c in proposals.call_args_list])
         with self.assertRaises(ValueError):
             content_rhythm.proposals(server,"bim","2020-01-01")
+
+    def test_sample_screenshots_are_shrunk_kept_and_sent_to_gemini(self):
+        import io
+        from PIL import Image
+        def shot(colour, size=(1600, 2000)):
+            out = io.BytesIO(); Image.new("RGB", size, colour).save(out, format="PNG"); return out.getvalue()
+        item = self.action(self.propose(), "approve-idea")
+        with closing(server.connect()) as db, db:
+            with self.assertRaises(ValueError):
+                content_rhythm.save_samples(db, server.run, item["id"], [b"not an image"])
+            with self.assertRaises(ValueError):
+                content_rhythm.save_samples(db, server.run, item["id"], [shot("red")] * 4)
+            content_rhythm.save_samples(db, server.run, item["id"], [shot("red"), shot("blue")], keep=True)
+            own = content_rhythm.samples_for(db, server.run, item["id"], "bim")
+        self.assertEqual(len(own), 2)
+        import base64
+        with Image.open(io.BytesIO(base64.b64decode(own[0]))) as image:
+            self.assertEqual((image.format, max(image.size)), ("JPEG", 1024))
+        with closing(server.connect()) as db:
+            self.assertEqual(content_rhythm.snapshot(db, server.run)["style_samples"], {"bim": 2})
+        with patch.object(draft_outputs, "generate", return_value=GOOD) as generate:
+            content_rhythm.prepare_approved(server)
+        self.assertEqual(generate.call_args.args[4], own)
+        self.assertIn(content_rhythm.SAMPLE_GUIDE, generate.call_args.args[3])
+        with closing(server.connect()) as db, db:
+            for _ in range(4):  # only the newest six are kept for future posts
+                content_rhythm.save_samples(db, server.run, item["id"], [shot("green")], keep=True)
+            self.assertEqual(server.run(db, "SELECT COUNT(*) AS n FROM content_style_samples").fetchone()["n"], 6)
+            content_rhythm.clear_style_samples(db, server.run, "bim")
+            self.assertEqual(server.run(db, "SELECT COUNT(*) AS n FROM content_style_samples").fetchone()["n"], 0)
+
+    def test_sample_upload_route_reads_the_length_prefixed_list(self):
+        import io
+        from PIL import Image
+        out = io.BytesIO(); Image.new("RGB", (40, 40), "red").save(out, format="PNG"); png = out.getvalue()
+        item = self.action(self.propose(), "approve-idea")
+        body = len(png).to_bytes(4, "big") + png
+        handler = object.__new__(server.Handler)
+        handler.path = f"/api/growth/content/{item['id']}/samples?keep=1"
+        handler.headers = {"Content-Length": str(len(body)), "Content-Type": "application/x-image-list"}
+        handler.rfile, handler.wfile = io.BytesIO(body), io.BytesIO()
+        handler.send_response = lambda code: setattr(handler, "code", code)
+        handler.send_header = lambda name, value: None
+        handler.end_headers = lambda: None
+        handler.do_POST()
+        self.assertEqual((handler.code, json.loads(handler.wfile.getvalue())), (200, {"samples": 1, "kept": True}))
 
     def test_posts_beyond_channel_targets_are_dropped_not_the_whole_day(self):
         with closing(server.connect()) as db,db:

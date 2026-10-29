@@ -10,6 +10,9 @@ import urllib.error
 from provider_search import GEMINI
 
 
+SAMPLE_GUIDE = ("The attached images are sample posts the team likes: follow their layout, colours, typography and mood, "
+    "but create an original graphic; never copy their text, logos, people or brand marks.")
+
 # Concrete art direction for each graphic style offered in Edit rhythm.
 STYLE_DIRECTION = {
     "Architectural diagram": "a clean isometric or exploded-axonometric technical illustration of the subject (building elements, "
@@ -25,7 +28,7 @@ def configured():
     return bool(os.environ.get("GEMINI_IMAGE_MODEL") and os.environ.get("GEMINI_API_KEY"))
 
 
-def generate(api, item, brief, config):
+def generate(api, item, brief, config, samples=()):
     model = os.environ.get("GEMINI_IMAGE_MODEL", "")
     key = os.environ.get("GEMINI_API_KEY", "")
     if not key or not re.fullmatch(r"[A-Za-z0-9._-]+", model):
@@ -55,7 +58,8 @@ def generate(api, item, brief, config):
     api.reserve_ai_draft(operation="content_image")
     request = urllib.request.Request(GEMINI + model + ":generateContent", method="POST",
         headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-        data=json.dumps({"contents": [{"parts": [{"text": prompt}]}],
+        data=json.dumps({"contents": [{"parts": [{"text": prompt + ("\n" + SAMPLE_GUIDE if samples else "")},
+            *({"inline_data": {"mime_type": "image/jpeg", "data": sample}} for sample in samples)]}],
             "generationConfig": {"responseModalities": ["TEXT", "IMAGE"],
             "imageConfig": {"aspectRatio": "1:1", "imageSize": config.get("image_quality", "1K")}}}).encode())
     try:

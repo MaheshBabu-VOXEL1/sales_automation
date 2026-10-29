@@ -1099,6 +1099,30 @@ class Handler(BaseHTTPRequestHandler):
                     result = content_rhythm.approve_final(db, run, int(parts[3]), int(revision) if revision.isdigit() else None, pngs)
                 self.respond(200, result)
                 return True
+            if len(parts) == 5 and parts[2] == "content" and parts[3].isdigit() and parts[4] == "samples" and method == "POST":
+                import content_rhythm
+                # Sample screenshots for the agent to follow: each image preceded by its 4-byte big-endian length.
+                size = int(self.headers.get("Content-Length", "0") or 0)
+                if self.headers.get("Content-Type") != "application/x-image-list" or not 0 < size <= 12 * 1024 * 1024:
+                    raise ValueError("Attach up to three screenshots, 4 MB each.")
+                data, images = self.rfile.read(size), []
+                while data:
+                    length = int.from_bytes(data[:4], "big")
+                    if length <= 0 or len(data) < 4 + length or len(images) == content_rhythm.MAX_SAMPLES:
+                        raise ValueError("The screenshots could not be read. Attach them again.")
+                    images.append(data[4:4 + length])
+                    data = data[4 + length:]
+                keep = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("keep", [""])[0] == "1"
+                with closing(connect()) as db, db:
+                    result = content_rhythm.save_samples(db, run, int(parts[3]), images, keep)
+                self.respond(200, result)
+                return True
+            if len(parts) == 5 and parts[2] == "content" and parts[3] == "style-samples" and parts[4] in SERVICES and method == "POST":
+                import content_rhythm
+                with closing(connect()) as db, db:
+                    result = content_rhythm.clear_style_samples(db, run, parts[4])
+                self.respond(200, result)
+                return True
             if len(parts) == 6 and parts[2] == "content" and parts[3].isdigit() and parts[4:] == ["facebook", "publish"] and method == "POST":
                 # The 1080 × 1080 PNG is the raw body (too large for the JSON limit); revision and confirmation are query values.
                 size = int(self.headers.get("Content-Length", "0") or 0)

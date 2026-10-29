@@ -865,7 +865,11 @@ function feedCard(i, nav = "") {
   else if (stage === "revising") foot = `<div class="rf-revising">${notes.length ? "Agent is revising this post from your notes…" : "Agent is preparing the caption and graphic…"}</div>`;
   else if (open) foot = `<div class="rf-note"><div class="rf-typerow"><span class="rf-label">Post type</span><div class="rf-format" role="radiogroup" aria-label="Post type">${[["single", "Single image"], ["carousel", "Carousel"]].map(([v, t]) => `<button type="button" role="radio" data-act="feed-format" data-format="${v}" aria-checked="${feedFormat(i) === v}">${t}</button>`).join("")}</div></div>
     <label for="rf-note-${i.id}">What should the agent change?</label><textarea id="rf-note-${i.id}" rows="3" maxlength="2000" placeholder="Shorter caption, drop the second hashtag">${esc(S.feedDraft || "")}</textarea>
-    <p class="rf-hint" id="rf-note-error" role="alert" hidden>Choose a different post type or write a note first.</p>
+    <p class="rf-hint" id="rf-note-error" role="alert" hidden>Choose a different post type, write a note or attach a sample first.</p>
+    <div class="rf-attach"><label class="rf-attach-btn"><input type="file" id="rf-sample-input" accept="image/png,image/jpeg,image/webp" multiple hidden ${(S.feedSamples || []).length >= 3 ? "disabled" : ""}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>Attach sample</label>
+      ${(S.feedSamples || []).map((x, n) => `<span class="rf-chip"><img src="${x.url}" alt=""><span><b>${esc(x.name)}</b><small>Quality reference</small></span><button type="button" data-act="feed-sample-remove" data-n="${n}" aria-label="Remove ${esc(x.name)}">×</button></span>`).join("")}</div>
+    ${(S.feedSamples || []).length ? `<label class="rf-keep"><input type="checkbox" id="rf-keep" ${S.feedKeep ? "checked" : ""}> Also use for future ${esc(svc(i.service).name)} posts</label>` : ""}
+    ${S.growth.content_rhythm?.style_samples?.[i.service] ? `<p class="rf-saved">${S.growth.content_rhythm.style_samples[i.service]} saved style samples guide new ${esc(svc(i.service).name)} posts. <button type="button" class="linkish" data-act="feed-clear-style" data-service="${i.service}">Clear</button></p>` : ""}
     <div class="rf-row"><button type="button" class="rf-btn" data-act="feed-cancel">Cancel</button><button type="button" class="rf-btn dark" data-item="feed-send" data-id="${i.id}" data-busy="Sending…" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"></path><path d="M22 2 15 22l-4-9-9-4 20-7z"></path></svg>Send to agent</button></div></div>`;
   else foot = `${off ? '<p class="rf-hint">Paused. Tap Resume at the top to use these buttons.</p>' : stage === "failed" ? '<p class="rf-hint">Approve is off until the agent remakes this post. Tap Changes to send it back.</p>' : ""}<div class="rf-actions"><button type="button" class="rf-btn" data-item="reject" data-id="${i.id}" data-busy="Rejecting…" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>Reject</button>
     <button type="button" class="rf-btn line" data-act="feed-changes" data-post="${i.id}" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>Changes</button>
@@ -889,10 +893,19 @@ function feedRow(i) {
     <span class="rf-pill ${posted ? "posted" : trouble ? "failed" : ""}">${esc(pill)}</span>
     ${posted ? (url ? `<a class="rf-meta" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open the ${esc(i.channel)} post ↗</a>` : '<small class="rf-meta">Post link not recorded</small>') : `<small class="rf-meta">${trouble ? esc(m.publish_error || "No clear answer from Facebook. Check the Page before retrying.") : i.channel !== "Facebook" ? `${esc(i.channel)} publishing is not connected yet` : m.scheduled_at ? "Interactions show once it goes live" : "Not scheduled. Undo, then approve again to schedule it."}</small>`}</span>${action}</div>`;
 }
+// Rejected posts as rows, like the Approved list; Undo puts one back in To review.
+function feedRejectedRow(i) {
+  const [, , offer] = AGENTS[i.service];
+  const thumb = i.body.trim() ? `<img src="${slideSrc(i, 1)}" alt="" loading="lazy">` : `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-4.5-4.5L5 21"></path></svg>`;
+  return `<div class="rf-line"><span class="rf-thumb">${thumb}</span><span class="rf-mid"><b>${esc(offer)}</b><span class="rf-clip">${esc(i.title)}</span>
+    <span class="rf-pill rejected">Rejected · ${esc(ago(i.updated_at))}</span>
+    <small class="rf-meta">${esc(i.channel)}${i.due ? ` · ${esc(dayLabel(i.due))}${i.due_time ? ", " + esc(i.due_time) : ""}` : ""} · the agent will not post this</small></span>
+    <button type="button" class="rf-btn" data-item="reopen" data-id="${i.id}" data-busy="Undoing…">Undo</button></div>`;
+}
 function feed() {
   const target = S.feedTarget || "all", tab = S.feedTab || "review", pool = feedPool();
   const count = (t) => pool.filter((i) => feedTab(i) === t).length;
-  const list = feedList(tab), reel = tab !== "approved" && list.length;
+  const list = feedList(tab), reel = tab === "review" && list.length;
   const services = target === "all" ? SERVICES.map((s) => s.id) : [target];
   const stopped = services.filter((id) => paused(id));
   const failed = (S.growth.content_rhythm?.days || []).filter((d) => services.includes(d.service) && d.state === "failed" && weekDays().includes(d.day));
@@ -906,7 +919,7 @@ function feed() {
     ${stopped.length ? `<div class="rf-banner"><span>${settings("global").paused ? "Everything is paused" : `${esc(stopped.map((id) => svc(id).name).join(", "))} ${stopped.length === 1 ? "is" : "are"} paused`}. Approving is blocked until you resume.</span><button type="button" class="rf-btn" data-act="feed-resume" data-service="${settings("global").paused ? "global" : stopped[0]}" data-busy="Resuming…">Resume</button></div>` : ""}
     ${failed.length && tab === "review" ? `<div class="rf-banner warn"><span>Couldn't prepare ideas for ${failed.length} ${failed.length === 1 ? "day" : "days"}. ${esc(failed[0].error)}</span><button type="button" class="rf-btn" data-act="feed-retry" data-service="${failed[0].service}" data-busy="Preparing…">Try again</button></div>` : ""}
     <div class="rf-main">${!list.length ? `<div class="rf-empty"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><b>Nothing here</b><span>${empty}</span></div>`
-      : tab === "approved" ? `<div class="rf-lines">${list.map(feedRow).join("")}</div>` : (() => { const at = feedAt(list); return feedCard(list[at], feedNav(list, at)); })()}</div>
+      : tab !== "review" ? `<div class="rf-lines">${list.map(tab === "approved" ? feedRow : feedRejectedRow).join("")}</div>` : (() => { const at = feedAt(list); return feedCard(list[at], feedNav(list, at)); })()}</div>
     <footer class="rf-foot"><span><b>${waiting.length}</b> waiting · ${stopped.length ? "paused" : S.growth.content_rhythm?.delivery_enabled ? "publishing to Facebook" : "auto-publish off"}</span><span>${next ? `Next post ${esc(slotText(next))}` : "Nothing scheduled"}</span></footer></div>`;
 }
 
@@ -1193,12 +1206,16 @@ async function itemAction(action, id, data = {}) {
     return;
   }
   if (action === "feed-send") {
-    const note = $(`rf-note-${i.id}`)?.value.trim() || "";
+    const samples = S.feedSamples || [];
     const format = feedFormat(i), switched = format !== (isCarousel(i) ? "carousel" : "single");
+    const note = $(`rf-note-${i.id}`)?.value.trim() || (samples.length && !switched ? "Follow the style of the attached sample posts." : "");
     if (!note && !switched) { $("rf-note-error").hidden = false; return; }
     const sent = switched ? "set-format" : "request-changes";
-    await run(() => workflow(sent, switched ? { format, note } : { note }), switched && !contentRhythmPost(i.id)?.idea_approved ? `This idea will be a ${format === "carousel" ? "carousel" : "single image"}.` : "Sent to the agent. The post comes back here for review.")
-      .then(() => { S.feedOpen = null; S.feedPick = null; S.feedDraft = ""; render(); }).catch(() => {});
+    await run(async () => {
+      if (samples.length) await api(`/api/growth/content/${i.id}/samples?keep=${S.feedKeep ? 1 : 0}`, { method: "POST", headers: { "Content-Type": "application/x-image-list" }, body: await sizedList(samples.map((x) => x.blob)) });
+      return workflow(sent, switched ? { format, note } : { note });
+    }, switched && !contentRhythmPost(i.id)?.idea_approved ? `This idea will be a ${format === "carousel" ? "carousel" : "single image"}.` : `Sent to the agent${samples.length ? " with your samples" : ""}. The post comes back here for review.`)
+      .then(() => { S.feedOpen = null; S.feedPick = null; S.feedDraft = ""; clearSamples(); render(); }).catch(() => {});
     return;
   }
   if (action === "unapprove") {
@@ -1562,12 +1579,18 @@ async function act(el) {
     case "post": { const id = Number(d.post); S.openPost = S.openPost === id ? null : id; render(); return; }
     case "feed-nav": S.feedNav = !S.feedNav; render(); return;
     case "feed-tab": S.feedTab = d.tab; S.feedOpen = null; S.feedCur = null; S.feedIdx = 0; render(); return;
-    case "feed-changes": S.feedOpen = Number(d.post); S.feedPick = null; S.feedDraft = ""; render(); $(`rf-note-${d.post}`)?.focus(); return;
-    case "feed-cancel": S.feedOpen = null; S.feedPick = null; S.feedDraft = ""; render(); return;
+    case "feed-changes": S.feedOpen = Number(d.post); S.feedPick = null; S.feedDraft = ""; clearSamples(); render(); $(`rf-note-${d.post}`)?.focus(); return;
+    case "feed-cancel": S.feedOpen = null; S.feedPick = null; S.feedDraft = ""; clearSamples(); render(); return;
+    case "feed-sample-remove": S.feedDraft = $(`rf-note-${S.feedOpen}`)?.value || ""; URL.revokeObjectURL(S.feedSamples[Number(d.n)].url); S.feedSamples.splice(Number(d.n), 1); render(); return;
+    case "feed-clear-style": {
+      if (!confirm(`Stop using the saved style samples for new ${svc(d.service).name} posts?`)) return;
+      await run(() => api(`/api/growth/content/style-samples/${d.service}`, { method: "POST" }), "Saved style samples cleared.").catch(() => {});
+      return;
+    }
     case "feed-format": S.feedDraft = $(`rf-note-${S.feedOpen}`)?.value || ""; S.feedPick = d.format; render(); return;
     case "feed-move": {
       const list = feedList(), next = list[list.findIndex((i) => i.id === S.feedCur) + Number(d.step)];
-      if (next) { S.feedCur = next.id; S.feedOpen = null; S.feedPick = null; render(); }
+      if (next) { S.feedCur = next.id; S.feedOpen = null; S.feedPick = null; clearSamples(); render(); }
       return;
     }
     case "feed-resume": {
@@ -1740,6 +1763,41 @@ document.addEventListener("change", async (e) => {
   }
 });
 document.addEventListener("input", (e) => { if (e.target.id === "lead-q") { S.q = e.target.value; render(); } });
+// Sample screenshots for the agent: shrunk to 1024 px JPEGs in the browser before they are sent.
+async function sampleJpeg(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
+}
+// Each blob preceded by its 4-byte length, as the server's list uploads expect.
+async function sizedList(blobs) {
+  const parts = [];
+  for (const blob of blobs) {
+    const head = new Uint8Array(4); new DataView(head.buffer).setUint32(0, blob.size);
+    parts.push(head, blob);
+  }
+  return new Blob(parts);
+}
+function clearSamples() {
+  (S.feedSamples || []).forEach((x) => URL.revokeObjectURL(x.url));
+  S.feedSamples = []; S.feedKeep = false;
+}
+document.addEventListener("change", async (e) => {
+  if (e.target.id === "rf-keep") { S.feedKeep = e.target.checked; return; }
+  if (e.target.id !== "rf-sample-input") return;
+  S.feedDraft = $(`rf-note-${S.feedOpen}`)?.value || "";
+  S.feedSamples ||= [];
+  for (const file of [...e.target.files].slice(0, 3 - S.feedSamples.length)) {
+    try {
+      const blob = await sampleJpeg(file);
+      S.feedSamples.push({ name: file.name, blob, url: URL.createObjectURL(blob) });
+    } catch { notice(`${file.name} could not be read. Attach a PNG, JPEG or WebP screenshot.`, true); }
+  }
+  render();
+});
 // Carousel dots follow the slide swiped into view.
 document.addEventListener("scroll", (e) => {
   const row = e.target.matches?.(".rf-slides") && e.target;

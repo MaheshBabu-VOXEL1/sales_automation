@@ -99,7 +99,7 @@ def room_candidates(api, service, day):
     return result
 
 
-def generate(kind, service, facts, guidance):
+def generate(kind, service, facts, guidance, samples=()):
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         raise ValueError("Set GEMINI_API_KEY on the server to prepare drafts.")
@@ -174,7 +174,8 @@ def generate(kind, service, facts, guidance):
     instruction += "\nFacts: " + json.dumps(facts, ensure_ascii=False)
     request = urllib.request.Request(GEMINI + model + ":generateContent", method="POST",
         headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-        data=json.dumps({"contents": [{"parts": [{"text": instruction}]}], "generationConfig": gemini_config(model, 4000)}).encode())
+        data=json.dumps({"contents": [{"parts": [{"text": instruction},
+            *({"inline_data": {"mime_type": "image/jpeg", "data": sample}} for sample in samples)]}], "generationConfig": gemini_config(model, 4000)}).encode())
     try:
         with urllib.request.urlopen(request, timeout=40) as response:
             result = json.load(response)
@@ -325,8 +326,15 @@ def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, rev
             guidance += f"\nPost format ({post_format[0]}): {post_format[1]}"
             if planned and rhythm and rhythm["format"] == "carousel":
                 guidance += "\nCarousel: the graphic plan must have exactly three short points; each becomes its own slide after the cover."
+        samples = ()
+        if planned and rhythm:
+            import content_rhythm
+            with closing(api.connect()) as db:
+                samples = content_rhythm.samples_for(db, api.run, item_id, service)
+            if samples:
+                guidance += "\n" + content_rhythm.SAMPLE_GUIDE
         api.reserve_ai_draft(operation=kind + "_draft")
-        output = generate(kind, service, facts, guidance)
+        output = generate(kind, service, facts, guidance, samples)
         with closing(api.connect()) as db, db:
             if growth.is_paused(db, api.run, service):
                 raise ValueError("Workspace paused during generation. Output was not saved; the request still counts against the budget.")

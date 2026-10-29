@@ -42,6 +42,17 @@ class ImageGenerationTest(unittest.TestCase):
         self.assertIn("Scan to BIM in 3 steps",text)
         self.assertIn("Clean the point cloud",text)
         self.assertIn(content_images.STYLE_DIRECTION["Editorial illustration"],text)
+        self.assertNotIn(content_images.SAMPLE_GUIDE,text)
+
+    def test_sample_screenshots_go_with_the_image_request(self):
+        response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
+            "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
+        api = SimpleNamespace(reserve_ai_draft=Mock())
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+            content_images.generate(api,{"title":"T","body":"C"},"Brief",{},["c2FtcGxl"])
+        parts = json.loads(network.call_args.args[0].data)["contents"][0]["parts"]
+        self.assertIn(content_images.SAMPLE_GUIDE,parts[0]["text"])
+        self.assertEqual(parts[1],{"inline_data":{"mime_type":"image/jpeg","data":"c2FtcGxl"}})
 
     def test_budget_failure_never_calls_google(self):
         api = SimpleNamespace(reserve_ai_draft=Mock(side_effect=ValueError("Budget exhausted")))

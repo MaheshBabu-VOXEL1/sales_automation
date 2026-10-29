@@ -1,6 +1,7 @@
 """AI daily content, two approvals, custom graphics and opt-in scheduled delivery."""
 import json
 import base64
+import io
 import os
 from contextlib import closing
 from datetime import datetime, timezone, timedelta
@@ -66,6 +67,11 @@ def init(db, run):
         # single = one graphic; carousel = a cover plus one slide per key point (published as one multi-photo post).
         run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN format TEXT NOT NULL DEFAULT 'single'")
         run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN approved_slides TEXT NOT NULL DEFAULT ''")
+    if "samples" not in columns:
+        # Sample screenshots sent with a change note: a JSON list of base64 JPEGs, used as a style example.
+        run(db, "ALTER TABLE content_rhythm_posts ADD COLUMN samples TEXT NOT NULL DEFAULT ''")
+    run(db, """CREATE TABLE IF NOT EXISTS content_style_samples (
+        id TEXT PRIMARY KEY, service TEXT NOT NULL, image TEXT NOT NULL, created_at TEXT NOT NULL)""")
     day_columns = [c[0] for c in run(db, "SELECT * FROM content_rhythm_days LIMIT 0").description]
     if "started_at" not in day_columns:
         run(db, "ALTER TABLE content_rhythm_days ADD COLUMN started_at TEXT NOT NULL DEFAULT ''")
@@ -81,11 +87,12 @@ def recover_interrupted(db, run):
 
 def snapshot(db, run):
     posts, config, days = growth.fetch_many(db, run, [
-        ("SELECT item_id,idea_approved,preparation,error,approved_revision,format,CASE WHEN image_data<>'' THEN 1 ELSE 0 END AS custom_graphic FROM content_rhythm_posts",),
+        ("SELECT item_id,idea_approved,preparation,error,approved_revision,format,CASE WHEN image_data<>'' THEN 1 ELSE 0 END AS custom_graphic,CASE WHEN samples<>'' THEN 1 ELSE 0 END AS has_samples FROM content_rhythm_posts",),
         ("SELECT * FROM content_rhythm_config",), ("SELECT * FROM content_rhythm_days ORDER BY day DESC LIMIT 60",)])
     return {"posts": [dict(r) for r in posts],
             "config": [{"service": r["service"], "revision": r["revision"], **json.loads(r["config"])} for r in config],
             "days": [dict(r) for r in days],
+            "style_samples": {r["service"]: r["n"] for r in run(db, "SELECT service, COUNT(*) AS n FROM content_style_samples GROUP BY service")},
             "delivery_enabled": automation_enabled() and social_publish.status()["configured"],
             "automation_enabled": automation_enabled(), "ai_images": content_images.configured()}
 
@@ -216,6 +223,70 @@ def set_format(db, run, item_id, payload):
     run(db, "UPDATE content_rhythm_posts SET format=? WHERE item_id=?", (payload["format"], item_id))
     growth.event(db, run, item["service"], item_id, None, "content_format_set", {"format": payload["format"]})
     return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone())
+
+
+MAX_SAMPLES = 3        # sample screenshots per change note
+MAX_STYLE_SAMPLES = 6  # kept per offering for future posts
+SAMPLE_GUIDE = ("The attached images are sample social posts the team likes. Follow their style: layout, colours, "
+                "typography, mood, tone and length. Create original work; never copy their text, names, logos, people or claims.")
+
+
+def sample_jpeg(data):
+    """A screenshot as a base64 JPEG of at most 1024 px, or ValueError for anything that is not a picture."""
+    from PIL import Image, ImageOps
+    if not 0 < len(data) <= 4 * 1024 * 1024:
+        raise ValueError("Each sample must be an image up to 4 MB.")
+    try:
+        with Image.open(io.BytesIO(data)) as source:
+            if source.format not in ("PNG", "JPEG", "WEBP") or source.width * source.height > 40_000_000:
+                raise ValueError
+            source.load()
+            image = ImageOps.exif_transpose(source).convert("RGB")
+    except Exception:
+        raise ValueError("A sample could not be read. Attach PNG, JPEG or WebP screenshots.") from None
+    image.thumbnail((1024, 1024))
+    out = io.BytesIO()
+    image.save(out, format="JPEG", quality=85, optimize=True)
+    return base64.b64encode(out.getvalue()).decode("ascii")
+
+
+def save_samples(db, run, item_id, images, keep=False):
+    """Attach sample screenshots to a post, replacing earlier ones; keep=True also saves them for the offering's future posts."""
+    item = run(db, "SELECT service, state FROM growth_items WHERE id=?", (item_id,)).fetchone()
+    if not item or not run(db, "SELECT item_id FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone():
+        raise ValueError("Content rhythm post not found.")
+    if item["state"] not in ("pending", "approved") or growth.is_paused(db, run, item["service"]):
+        raise ValueError("Only a waiting or scheduled post in an active workspace can take samples.")
+    if not 1 <= len(images) <= MAX_SAMPLES:
+        raise ValueError(f"Attach one to {MAX_SAMPLES} sample screenshots.")
+    jpegs = [sample_jpeg(data) for data in images]
+    run(db, "UPDATE content_rhythm_posts SET samples=? WHERE item_id=?", (json.dumps(jpegs), item_id))
+    if keep:
+        import uuid
+        for jpeg in jpegs:
+            run(db, "INSERT INTO content_style_samples(id, service, image, created_at) VALUES (?, ?, ?, ?)",
+                (uuid.uuid4().hex, item["service"], jpeg, growth.stamp()))
+        old = [r["id"] for r in run(db, "SELECT id FROM content_style_samples WHERE service=? ORDER BY created_at DESC, id", (item["service"],))][MAX_STYLE_SAMPLES:]
+        for sample_id in old:
+            run(db, "DELETE FROM content_style_samples WHERE id=?", (sample_id,))
+    growth.event(db, run, item["service"], item_id, None, "content_samples_attached", {"count": len(jpegs), "kept": bool(keep)})
+    return {"samples": len(jpegs), "kept": bool(keep)}
+
+
+def clear_style_samples(db, run, service):
+    if service not in growth.SERVICES:
+        raise ValueError("Choose an offering.")
+    run(db, "DELETE FROM content_style_samples WHERE service=?", (service,))
+    growth.event(db, run, service, None, None, "content_style_samples_cleared", {})
+    return {"service": service, "style_samples": 0}
+
+
+def samples_for(db, run, item_id, service):
+    """This post's samples first, then the offering's saved style samples; four at most."""
+    row = run(db, "SELECT samples FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
+    own = json.loads(row["samples"]) if row and row["samples"] else []
+    saved = [r["image"] for r in run(db, "SELECT image FROM content_style_samples WHERE service=? ORDER BY created_at DESC, id", (service,))]
+    return (own + [x for x in saved if x not in own])[:4]
 
 
 WEEK_DAYS = 7
@@ -368,7 +439,9 @@ def prepare_approved(api):
                     config = json.loads(api.run(db, "SELECT config FROM content_rhythm_config WHERE service=?", (item["service"],)).fetchone()["config"])
                 # The saved graphic plan gives the image the exact headline and points the caption was written with.
                 graphic = json.loads(workflow["graphic"]) if workflow["graphic"] else {}
-                image = content_images.generate(api, {**output, "graphic": graphic}, workflow["brief"], config)
+                with closing(api.connect()) as db:
+                    samples = samples_for(db, api.run, item["id"], item["service"])
+                image = content_images.generate(api, {**output, "graphic": graphic}, workflow["brief"], config, samples)
                 with closing(api.connect()) as db, db:
                     if growth.is_paused(db, api.run, item["service"]):
                         raise ValueError("Workspace paused during graphic generation.")
