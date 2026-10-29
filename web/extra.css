@@ -802,3 +802,6 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .rf-title { font-size: 16px; font-weight: 700; line-height: 1.3; color: var(--rf-navy); overflow-wrap: anywhere; }
 .rf-pill.rejected { background: #EEF0F3; color: var(--rf-ink2); }
 .rf-chip > .rf-spin { display: block; flex: none; margin: 0 10px; color: var(--rf-blue); }
+
+/* Empty Review: start the agent's ideas by hand (sir's "create fresh ones") */
+.rf-make { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; width: 100%; max-width: 300px; }
