@@ -402,7 +402,7 @@ def content_action(db, run, item_id, payload):
     if type(payload.get("revision")) is not int or payload["revision"] != item["revision"]:
         raise Conflict("This content changed. Reload and review the latest version.")
     action = payload.get("action")
-    if action in ("approve-idea", "request-changes", "approve-final", "unapprove"):
+    if action in ("approve-idea", "request-changes", "set-format", "approve-final", "unapprove"):
         import content_rhythm
         content_rhythm.adopt(db, run, item_id)
     if action == "unapprove":

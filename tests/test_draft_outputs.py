@@ -130,6 +130,19 @@ class DraftOutputsTest(unittest.TestCase):
         self.assertEqual(out["body"], "Intro.\n\n1. One tip.\n2. Two tip.\n\n#BIM #BIMServices")
         self.assertEqual(out["graphic"]["headline"], "Voxel1")
 
+    def test_daily_ideas_sent_as_a_bare_list_are_accepted_but_other_drafts_are_not(self):
+        posts = [{"title": "Scan to BIM basics", "brief": "Explain the steps.", "channel": "Facebook", "time": "16:00", "format": "carousel"}]
+        reply = {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps(posts)}]}}]}
+
+        class Reply(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test"}), patch.object(draft_outputs.urllib.request, "urlopen", side_effect=lambda *a, **k: Reply(json.dumps(reply).encode())):
+            out = draft_outputs.generate("content_rhythm", "bim", {}, "")
+            self.assertEqual(json.loads(out["body"]), posts)
+            with self.assertRaises(draft_outputs.DraftGenerationError):
+                draft_outputs.generate("facebook", "bim", {}, "")
+
     def test_invalid_model_card_plan_falls_back_to_caption(self):
         self.assertIsNone(draft_outputs.valid_graphic({"headline": "", "points": ["x"]}))
         self.assertIsNone(draft_outputs.valid_graphic({"headline": "H", "points": "not a list"}))

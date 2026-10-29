@@ -105,6 +105,18 @@ class ContentRhythmTest(DraftOutputsTest):
         with self.assertRaises(ValueError):
             content_rhythm.proposals(server,"bim","2020-01-01")
 
+    def test_posts_beyond_channel_targets_are_dropped_not_the_whole_day(self):
+        with closing(server.connect()) as db,db:
+            server.run(db,"UPDATE agent_campaigns SET config=? WHERE service='bim'", (json.dumps({"content_targets":{"Facebook":1}}),))
+        post = lambda title, channel: {"title": title, "brief": "Brief", "time": "16:00", "channel": channel}
+        response = {"title": "Daily rhythm", "body": json.dumps([post("First", "Facebook"), post("Second", "Facebook"), post("Other", "LinkedIn")]), "model": "test"}
+        with patch.object(draft_outputs, "generate", return_value=response):
+            self.assertEqual(content_rhythm.proposals(server, "bim")["created"], 1)
+        self.assertEqual([r["title"] for r in self.sql("SELECT title FROM growth_items WHERE kind='content'")], ["First"])
+        only_other = {**response, "body": json.dumps([post("Other", "LinkedIn")])}
+        with patch.object(draft_outputs, "generate", return_value=only_other), self.assertRaises(ValueError):
+            content_rhythm.proposals(server, "bim", content_rhythm.week()[1])
+
     def test_graphic_layouts_are_distinct_and_do_not_change_caption(self):
         graphic = {"headline":"Review the model", "points":["Define requirements","Check coordination"]}
         standard = draft_outputs.graphic_svg("Title","Caption",graphic)

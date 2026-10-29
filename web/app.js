@@ -801,6 +801,7 @@ function content(s) {
 
 /* ---------- review feed (sir's Content design: one feed for every offering) ---------- */
 const AGENTS = { bim: ["BS", "BIM Services agent", "Voxel1 BIM Services"], vitals: ["VT", "VITALS agent", "VITALS"], xim: ["XI", "XIM agent", "XIM Platform"], training: ["AC", "Academy agent", "Voxel1 Academy"] };
+const FEED_DECISIONS = ["approve-idea", "approve-final", "reject", "feed-send"];
 const FEED_TABS = [["review", "To review"], ["approved", "Approved"], ["rejected", "Rejected"]];
 const ago = (iso) => {
   const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -835,7 +836,21 @@ function feedVisual(i, stage) {
     ? `<div class="rf-slides">${Array.from({ length: slideCount(i) }, (_, n) => `<img loading="lazy" src="${slideSrc(i, n + 1)}" alt="Slide ${n + 1} of ${slideCount(i)}">`).join("")}</div>`
     : `<img class="rf-image" loading="lazy" src="${slideSrc(i, 1)}" alt="Graphic for ${esc(i.title)}">`;
 }
-function feedCard(i) {
+// The open tab's posts in feed order; Approved shows scheduled first, then posted.
+const feedList = (tab = S.feedTab || "review") => feedPool().filter((i) => feedTab(i) === tab).sort(tab === "approved" ? (a, b) => (a.state === "done") - (b.state === "done") || byDue(a, b) : byDue);
+// One post on screen at a time. Stay on the same post across reloads; when it leaves the tab, show the one now in its place.
+function feedAt(list) {
+  let at = list.findIndex((i) => i.id === S.feedCur);
+  if (at < 0) at = Math.min(S.feedIdx || 0, list.length - 1);
+  S.feedCur = list[at].id; S.feedIdx = at;
+  return at;
+}
+const feedNav = (list, at) => `<div class="rf-nav"><button type="button" class="rf-btn" data-act="feed-move" data-step="-1" ${at ? "" : "disabled"}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg>Previous</button>
+  <span>${at + 1} of ${list.length}</span>
+  <button type="button" class="rf-btn" data-act="feed-move" data-step="1" ${at < list.length - 1 ? "" : "disabled"}>Next<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg></button></div>`;
+// The post type picked in the open Changes box, else the post's own.
+const feedFormat = (i) => S.feedPick || (isCarousel(i) ? "carousel" : "single");
+function feedCard(i, nav = "") {
   const [initials, agent, offer] = AGENTS[i.service], stage = feedStage(i), m = contentMeta(i.id), off = paused(i.service) ? "disabled" : "";
   const notes = feedNotes(i).slice(1);
   const badge = { idea: ["Idea to review", "review"], post: ["Post to review", "review"], revising: [notes.length ? "Revising" : "Preparing", "revising"], failed: ["Needs attention", "failed"], rejected: ["Rejected", "rejected"] }[stage];
@@ -845,19 +860,21 @@ function feedCard(i) {
   let foot = "";
   if (stage === "rejected") foot = `<div class="rf-done"><span>Rejected — the agent will not post this</span><button type="button" class="rf-btn" data-item="reopen" data-id="${i.id}" data-busy="Undoing…">Undo</button></div>`;
   else if (stage === "revising") foot = `<div class="rf-revising">${notes.length ? "Agent is revising this post from your notes…" : "Agent is preparing the caption and graphic…"}</div>`;
-  else if (open) foot = `<div class="rf-note"><label for="rf-note-${i.id}">What should the agent change?</label><textarea id="rf-note-${i.id}" rows="3" maxlength="2000" placeholder="e.g. Shorter caption, drop the second hashtag, use a site photo instead"></textarea>
+  else if (open) foot = `<div class="rf-note"><span class="rf-label">Post type</span><div class="rf-format" role="radiogroup" aria-label="Post type">${[["single", "Single image"], ["carousel", "Carousel"]].map(([v, t]) => `<button type="button" role="radio" data-act="feed-format" data-format="${v}" aria-checked="${feedFormat(i) === v}">${t}</button>`).join("")}</div>
+    <label for="rf-note-${i.id}">What should the agent change?</label><textarea id="rf-note-${i.id}" rows="3" maxlength="2000" placeholder="Shorter caption, drop the second hashtag">${esc(S.feedDraft || "")}</textarea>
+    <p class="rf-hint" id="rf-note-error" role="alert" hidden>Choose a different post type or write a note first.</p>
     <div class="rf-row"><button type="button" class="rf-btn" data-act="feed-cancel">Cancel</button><button type="button" class="rf-btn dark" data-item="feed-send" data-id="${i.id}" data-busy="Sending…" ${off}>Send to agent</button></div></div>`;
   else foot = `${off ? '<p class="rf-hint">Paused. Tap Resume at the top to use these buttons.</p>' : stage === "failed" ? '<p class="rf-hint">Approve is off until the agent remakes this post. Tap Changes to send it back.</p>' : ""}<div class="rf-actions"><button type="button" class="rf-btn" data-item="reject" data-id="${i.id}" data-busy="Rejecting…" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>Reject</button>
     <button type="button" class="rf-btn line" data-act="feed-changes" data-post="${i.id}" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>Changes</button>
     <button type="button" class="rf-btn dark" data-item="${stage === "idea" ? "approve-idea" : "approve-final"}" data-id="${i.id}" data-busy="Approving…" ${off || stage === "failed" ? "disabled" : ""}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>Approve</button></div>`;
-  return `<article class="rf-card">
+  return `<article class="rf-card"><div class="rf-scroll" id="rf-scroll">
     <div class="rf-head"><div class="rf-who"><span class="rf-avatar">${initials}</span><span><b>${esc(agent)}</b><small>Draft v${i.revision} · ${esc(i.channel)} · ${esc(i.due ? `${dayLabel(i.due)}${i.due_time ? ", " + i.due_time : ""}` : ago(i.updated_at))}</small></span></div><span class="rf-badge ${badge[1]}">${badge[0]}</span></div>
     ${feedVisual(i, stage)}
     ${notes.length && stage === "post" ? '<div class="rf-revised">Revised by the agent from your notes — review again.</div>' : ""}
     <div class="rf-caption"><p>${body}</p>${cap.tags && stage !== "revising" ? `<span class="rf-tags">${esc(cap.tags)}</span>` : ""}</div>
     ${notes.length ? `<div class="rf-comments">${notes.map((n) => `<div><span><b>You</b>  ${esc(n)}</span><small>${stage === "revising" ? "Sent to agent" : "Applied"}</small></div>`).join("")}</div>` : ""}
-    ${contentRhythmPost(i.id)?.error ? `<p class="rf-error" role="alert">${esc(contentRhythmPost(i.id).error)}</p>` : ""}
-    ${foot}</article>`;
+    ${contentRhythmPost(i.id)?.error ? `<p class="rf-error" role="alert">${esc(contentRhythmPost(i.id).error)}</p>` : ""}</div>
+    <div class="rf-dock">${foot}${nav}</div></article>`;
 }
 function feedRow(i) {
   const [, , offer] = AGENTS[i.service], m = contentMeta(i.id), posted = i.state === "done", url = safeUrl(m.posted_url);
@@ -872,14 +889,14 @@ function feedRow(i) {
 function feed() {
   const target = S.feedTarget || "all", tab = S.feedTab || "review", pool = feedPool();
   const count = (t) => pool.filter((i) => feedTab(i) === t).length;
-  const list = pool.filter((i) => feedTab(i) === tab).sort(tab === "approved" ? (a, b) => (a.state === "done") - (b.state === "done") || byDue(a, b) : byDue);
+  const list = feedList(tab), reel = tab !== "approved" && list.length;
   const services = target === "all" ? SERVICES.map((s) => s.id) : [target];
   const stopped = services.filter((id) => paused(id));
   const failed = (S.growth.content_rhythm?.days || []).filter((d) => services.includes(d.service) && d.state === "failed" && weekDays().includes(d.day));
   const waiting = pool.filter((i) => i.state === "approved");
   const next = waiting.filter((i) => !contentMeta(i.id).publish_state).map((i) => contentMeta(i.id).scheduled_at).filter(Boolean).sort()[0];
   const empty = { review: "All caught up — the agents will drop new drafts here.", approved: "Approved posts will appear here.", rejected: "Nothing rejected." }[tab];
-  return `<div class="rf">
+  return `<div class="rf${reel ? " is-reel" : ""}">
     <header class="rf-top"><div class="rf-brandrow"><div class="rf-brand"><span class="rf-logo">V1</span><span><b>Growth Engine</b>
       <span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></span></div>
       <span class="rf-count">${count("review")} to review</span></div>
@@ -887,7 +904,7 @@ function feed() {
     ${stopped.length ? `<div class="rf-banner"><span>${settings("global").paused ? "Everything is paused" : `${esc(stopped.map((id) => svc(id).name).join(", "))} ${stopped.length === 1 ? "is" : "are"} paused`}. Approving is blocked until you resume.</span><button type="button" class="rf-btn" data-act="feed-resume" data-service="${settings("global").paused ? "global" : stopped[0]}" data-busy="Resuming…">Resume</button></div>` : ""}
     ${failed.length && tab === "review" ? `<div class="rf-banner warn"><span>Couldn't prepare ideas for ${failed.length} ${failed.length === 1 ? "day" : "days"}. ${esc(failed[0].error)}</span><button type="button" class="rf-btn" data-act="feed-retry" data-service="${failed[0].service}" data-busy="Preparing…">Try again</button></div>` : ""}
     <div class="rf-main">${!list.length ? `<div class="rf-empty"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><b>Nothing here</b><span>${empty}</span></div>`
-      : tab === "approved" ? `<div class="rf-lines">${list.map(feedRow).join("")}</div>` : list.map(feedCard).join("")}</div>
+      : tab === "approved" ? `<div class="rf-lines">${list.map(feedRow).join("")}</div>` : (() => { const at = feedAt(list); return feedCard(list[at], feedNav(list, at)); })()}</div>
     <footer class="rf-foot"><span><b>${waiting.length}</b> waiting to post · ${stopped.length ? "paused" : S.growth.content_rhythm?.delivery_enabled ? "publishing to Facebook" : "auto-publishing is off"}</span><span>${next ? `Next post ${esc(slotText(next))}` : "Nothing scheduled"}</span></footer></div>`;
 }
 
@@ -1039,7 +1056,10 @@ function render() {
   if (!S.growth) return;
   const focus = document.activeElement?.id;
   const caret = focus === "lead-q" ? document.activeElement.selectionStart : null;
+  // Keep the reading position when the same post is drawn again (auto-refresh, opening Changes).
+  const read = $("rf-scroll") && [S.feedCur, $("rf-scroll").scrollTop];
   topbar(); side(); main();
+  if (read && read[0] === S.feedCur && $("rf-scroll")) $("rf-scroll").scrollTop = read[1];
   if (focus === "lead-q" && $("lead-q")) { $("lead-q").focus(); $("lead-q").setSelectionRange(caret, caret); }
 }
 
@@ -1169,9 +1189,12 @@ async function itemAction(action, id, data = {}) {
     return;
   }
   if (action === "feed-send") {
-    const note = $(`rf-note-${i.id}`)?.value.trim();
-    if (!note) return;
-    await run(() => workflow("request-changes", { note }), "Sent to the agent. The post comes back here for review.").then(() => { S.feedOpen = null; render(); }).catch(() => {});
+    const note = $(`rf-note-${i.id}`)?.value.trim() || "";
+    const format = feedFormat(i), switched = format !== (isCarousel(i) ? "carousel" : "single");
+    if (!note && !switched) { $("rf-note-error").hidden = false; return; }
+    const sent = switched ? "set-format" : "request-changes";
+    await run(() => workflow(sent, switched ? { format, note } : { note }), switched && !contentRhythmPost(i.id)?.idea_approved ? `This idea will be a ${format === "carousel" ? "carousel" : "single image"}.` : "Sent to the agent. The post comes back here for review.")
+      .then(() => { S.feedOpen = null; S.feedPick = null; S.feedDraft = ""; render(); }).catch(() => {});
     return;
   }
   if (action === "unapprove") {
@@ -1414,7 +1437,15 @@ async function act(el) {
   if (d.lead) { openLead(S.sel, Number(d.lead)); return; }
   if (d.lf) { S.lf = d.lf; render(); return; }
   if (d.af) { const [k, v] = d.af.split(":"); S.af[k] = v; render(); return; }
-  if (d.item) { await itemAction(d.item, Number(d.id), d); return; }
+  if (d.item) {
+    // In the one-post view, a decision that went through moves on to the next post.
+    const id = Number(d.id), before = FEED_DECISIONS.includes(d.item) && el.closest(".rf-card") ? item(id) : null;
+    const list = before ? feedList() : [], after = list[list.findIndex((i) => i.id === id) + 1];
+    await itemAction(d.item, id, d);
+    const now = item(id);
+    if (before && after && (now?.revision !== before.revision || now?.state !== before.state)) { S.feedCur = after.id; render(); }
+    return;
+  }
   if (d.stage) {
     const det = detail(S.lead);
     await run(() => api(`/api/growth/leads/${S.lead}`, { method: "PUT", body: JSON.stringify({ service: S.sel, stage: d.stage, owner: det.owner, room_notes: det.room_notes }) }), `Stage set to ${STAGE_NAMES[d.stage]}.`).catch(() => {});
@@ -1525,9 +1556,15 @@ async function act(el) {
       saveDemo(); render(); return;
     }
     case "post": { const id = Number(d.post); S.openPost = S.openPost === id ? null : id; render(); return; }
-    case "feed-tab": S.feedTab = d.tab; S.feedOpen = null; render(); return;
-    case "feed-changes": S.feedOpen = Number(d.post); render(); $(`rf-note-${d.post}`)?.focus(); return;
-    case "feed-cancel": S.feedOpen = null; render(); return;
+    case "feed-tab": S.feedTab = d.tab; S.feedOpen = null; S.feedCur = null; S.feedIdx = 0; render(); return;
+    case "feed-changes": S.feedOpen = Number(d.post); S.feedPick = null; S.feedDraft = ""; render(); $(`rf-note-${d.post}`)?.focus(); return;
+    case "feed-cancel": S.feedOpen = null; S.feedPick = null; S.feedDraft = ""; render(); return;
+    case "feed-format": S.feedDraft = $(`rf-note-${S.feedOpen}`)?.value || ""; S.feedPick = d.format; render(); return;
+    case "feed-move": {
+      const list = feedList(), next = list[list.findIndex((i) => i.id === S.feedCur) + Number(d.step)];
+      if (next) { S.feedCur = next.id; S.feedOpen = null; S.feedPick = null; render(); }
+      return;
+    }
     case "feed-resume": {
       const name = d.service === "global" ? "all offerings" : svc(d.service).name;
       if (!confirm(`Resume ${name}? The worker starts preparing posts again (using AI requests within the monthly allowance), and approved Facebook posts that are due will publish.`)) return;
@@ -1689,7 +1726,7 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("change", async (e) => {
   if (e.target.id === "show-approved") { S.af.show = e.target.checked; render(); }
   if (e.target.id === "show-done-tasks") { S.showDoneTasks = e.target.checked; render(); }
-  if (e.target.id === "feed-target") { S.feedTarget = e.target.value; S.feedOpen = null; render(); }
+  if (e.target.id === "feed-target") { S.feedTarget = e.target.value; S.feedOpen = null; S.feedCur = null; S.feedIdx = 0; render(); }
   if (e.target.id === "interest") {
     const l = lead(S.lead), status = e.target.value;
     const note = status === "new" ? "" : prompt("Optional: a short note about the actual response.", l.notes || "");

@@ -187,20 +187,32 @@ def request_changes(db, run, item_id, payload):
 
 
 def set_format(db, run, item_id, payload):
-    """Switch a proposed idea between a single graphic and a carousel, before the idea is approved."""
+    """Switch a post between a single graphic and a carousel, with an optional change note.
+
+    Idea not yet approved: only the format changes (and the note is added to the idea).
+    Prepared or scheduled post: it is remade in the new format, like a change note, and comes back for approval."""
     if payload.get("format") not in ("single", "carousel"):
         raise ValueError("Choose single image or carousel.")
+    note = growth.text(payload, "note", 2000)
     item = run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone()
-    meta = run(db, "SELECT idea_approved FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
+    meta = run(db, "SELECT idea_approved, format FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone()
     if not item or not meta:
         raise ValueError("Content rhythm post not found.")
     if type(payload.get("revision")) is not int or payload["revision"] != item["revision"]:
         raise growth.Conflict("This post changed. Reload and review it again.")
-    if item["state"] != "pending" or meta["idea_approved"]:
-        raise ValueError("The format can only change before the idea is approved.")
-    changed = run(db, "UPDATE growth_items SET revision=revision+1, updated_at=? WHERE id=? AND revision=?", (growth.stamp(), item_id, item["revision"]))
-    if changed.rowcount != 1:
-        raise growth.Conflict("This post changed. Reload before changing the format.")
+    if item["state"] not in ("pending", "approved") or growth.is_paused(db, run, item["service"]):
+        raise ValueError("Only a waiting or scheduled post in an active workspace can change format.")
+    if meta["format"] == payload["format"]:
+        raise ValueError("This post already has that format.")
+    if meta["idea_approved"]:
+        kind = "a carousel (cover plus three slides)" if payload["format"] == "carousel" else "a single image"
+        item = request_changes(db, run, item_id, {"revision": item["revision"], "note": f"Make this post {kind}. {note}".strip()})
+    else:
+        changed = run(db, "UPDATE growth_items SET revision=revision+1, updated_at=? WHERE id=? AND revision=?", (growth.stamp(), item_id, item["revision"]))
+        if changed.rowcount != 1:
+            raise growth.Conflict("This post changed. Reload before changing the format.")
+        if note:
+            item = request_changes(db, run, item_id, {"revision": item["revision"] + 1, "note": note})
     run(db, "UPDATE content_rhythm_posts SET format=? WHERE item_id=?", (payload["format"], item_id))
     growth.event(db, run, item["service"], item_id, None, "content_format_set", {"format": payload["format"]})
     return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone())
@@ -266,12 +278,16 @@ def proposals(api, service, day=None):
             raise ValueError("AI must propose between one and six posts.")
         targets = {k:v for k,v in config.get("content_targets",{}).items() if v > 0}
         if targets:
-            used = {}
+            # Keep the posts that fit the saved channel targets, in Gemini's order; drop the extras.
+            used, kept = {}, []
             for row in rows:
                 channel = row.get("channel") if isinstance(row,dict) else None
                 used[channel] = used.get(channel,0) + 1
-                if channel not in targets or used[channel] > targets[channel]:
-                    raise ValueError("AI proposals exceeded the saved channel targets; no proposals were saved.")
+                if channel in targets and used[channel] <= targets[channel]:
+                    kept.append(row)
+            if not kept:
+                raise ValueError("AI proposals did not match the saved channel targets; no proposals were saved.")
+            rows = kept
         with closing(api.connect()) as db, db:
             if growth.is_paused(db, api.run, service):
                 raise ValueError("Workspace paused during generation. No proposals saved.")
@@ -348,9 +364,11 @@ def prepare_approved(api):
             output = draft_outputs.create(api, item["service"], item["channel"].lower(), item_id=item["id"], revision=item["revision"])
             if content_images.configured():
                 with closing(api.connect()) as db:
-                    brief = api.run(db, "SELECT brief FROM content_workflow WHERE item_id=?", (item["id"],)).fetchone()["brief"]
+                    workflow = api.run(db, "SELECT brief, graphic FROM content_workflow WHERE item_id=?", (item["id"],)).fetchone()
                     config = json.loads(api.run(db, "SELECT config FROM content_rhythm_config WHERE service=?", (item["service"],)).fetchone()["config"])
-                image = content_images.generate(api, output, brief, config)
+                # The saved graphic plan gives the image the exact headline and points the caption was written with.
+                graphic = json.loads(workflow["graphic"]) if workflow["graphic"] else {}
+                image = content_images.generate(api, {**output, "graphic": graphic}, workflow["brief"], config)
                 with closing(api.connect()) as db, db:
                     if growth.is_paused(db, api.run, item["service"]):
                         raise ValueError("Workspace paused during graphic generation.")

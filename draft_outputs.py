@@ -178,7 +178,9 @@ def generate(kind, service, facts, guidance):
     try:
         with urllib.request.urlopen(request, timeout=40) as response:
             result = json.load(response)
-        answer = gemini_json(result)
+        answer = gemini_json(result, list_ok=kind == "content_rhythm")
+        if isinstance(answer, list):  # the day's posts sent bare, without the title/body wrapper
+            answer = {"title": "Content rhythm", "body": json.dumps(answer, ensure_ascii=False)}
         title, body = answer["title"], answer["body"]
         if not isinstance(title, str) or not isinstance(body, str) or not title.strip() or not body.strip() or len(title) > 200 or len(body) > 7000:
             raise ValueError("Invalid draft text")

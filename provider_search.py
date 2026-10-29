@@ -113,8 +113,10 @@ class GeminiResponseError(ValueError):
     """A safe diagnosis without including provider text or private prompt contents."""
 
 
-def gemini_json(payload):
-    """Read the completed answer, excluding thought parts; never repair partial JSON."""
+def gemini_json(payload, list_ok=False):
+    """Read the completed answer, excluding thought parts; never repair partial JSON.
+
+    list_ok accepts a top-level JSON array too, for answers that are a list of items."""
     if not isinstance(payload, dict):
         raise GeminiResponseError("Gemini returned an invalid response envelope")
     feedback = payload.get("promptFeedback")
@@ -149,7 +151,7 @@ def gemini_json(payload):
         answer = json.loads(text)
     except (ValueError, RecursionError):
         raise GeminiResponseError("Gemini answer text was not a complete valid JSON object") from None
-    if not isinstance(answer, dict):
+    if not isinstance(answer, dict) and not (list_ok and isinstance(answer, list)):
         raise GeminiResponseError("Gemini answer JSON must be an object")
     return answer
 

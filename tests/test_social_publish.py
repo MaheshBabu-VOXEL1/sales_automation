@@ -181,7 +181,7 @@ class CarouselTest(unittest.TestCase):
         self.assertEqual((code, call.call_count), (502, 2))  # no feed post was attempted
         self.assertEqual(self.state(post["id"])[1]["publish_state"], "failed")
 
-    def test_final_approval_needs_every_slide_and_format_switches_only_before_idea_approval(self):
+    def test_final_approval_needs_every_slide_and_format_switch_remakes_approved_post(self):
         from contextlib import closing
         import content_rhythm
         import draft_outputs
@@ -196,8 +196,23 @@ class CarouselTest(unittest.TestCase):
             approved = content_rhythm.approve_final(db, server.run, post["id"], post["revision"], [PNG] * 4)
             saved = server.run(db, "SELECT approved_slides FROM content_rhythm_posts WHERE item_id=?", (post["id"],)).fetchone()
             self.assertEqual((approved["state"], len(json.loads(saved["approved_slides"]))), ("approved", 3))
-            with self.assertRaises(ValueError):  # the idea is already approved
-                content_rhythm.set_format(db, server.run, post["id"], {"format": "single", "revision": approved["revision"]})
+            with self.assertRaises(ValueError):  # already a carousel
+                content_rhythm.set_format(db, server.run, post["id"], {"format": "carousel", "revision": approved["revision"]})
+            item = content_rhythm.set_format(db, server.run, post["id"], {"format": "single", "note": "Keep it short", "revision": approved["revision"]})
+            meta = server.run(db, "SELECT p.format, p.preparation, p.approved_slides, w.brief, w.scheduled_at FROM content_rhythm_posts p JOIN content_workflow w ON w.item_id=p.item_id WHERE p.item_id=?", (post["id"],)).fetchone()
+        self.assertEqual((item["state"], item["body"]), ("pending", ""))  # unscheduled, remade, back for approval
+        self.assertEqual((meta["format"], meta["preparation"], meta["approved_slides"], meta["scheduled_at"]), ("single", "", "", ""))
+        self.assertIn("Change requested: Make this post a single image. Keep it short", meta["brief"])
+
+    def test_format_switch_before_idea_approval_keeps_the_idea(self):
+        from contextlib import closing
+        import content_rhythm
+        idea = self.carousel(approved=False)
+        with closing(server.connect()) as db, db:
+            server.run(db, "UPDATE content_rhythm_posts SET idea_approved=0 WHERE item_id=?", (idea["id"],))
+            item = content_rhythm.set_format(db, server.run, idea["id"], {"format": "single", "revision": idea["revision"]})
+            meta = server.run(db, "SELECT format, idea_approved FROM content_rhythm_posts WHERE item_id=?", (idea["id"],)).fetchone()
+        self.assertEqual((item["state"], item["revision"], meta["format"], meta["idea_approved"]), ("pending", idea["revision"] + 1, "single", 0))
 
 
     def test_change_note_remakes_post_or_rewrites_idea(self):

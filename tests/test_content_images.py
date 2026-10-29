@@ -31,6 +31,18 @@ class ImageGenerationTest(unittest.TestCase):
         with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
             self.assertEqual(image.size,(1080,1080))
 
+    def test_prompt_uses_saved_graphic_plan_and_style_direction(self):
+        response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
+            "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
+        api = SimpleNamespace(reserve_ai_draft=Mock())
+        plan = {"headline":"Scan to BIM in 3 steps","points":["Scan the site","Clean the point cloud","Model in Revit"]}
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+            content_images.generate(api,{"title":"Idea title","body":"Caption","graphic":plan},"Brief",{"graphic_style":"Editorial illustration"})
+        text = json.loads(network.call_args.args[0].data)["contents"][0]["parts"][0]["text"]
+        self.assertIn("Scan to BIM in 3 steps",text)
+        self.assertIn("Clean the point cloud",text)
+        self.assertIn(content_images.STYLE_DIRECTION["Editorial illustration"],text)
+
     def test_budget_failure_never_calls_google(self):
         api = SimpleNamespace(reserve_ai_draft=Mock(side_effect=ValueError("Budget exhausted")))
         with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}),patch.object(content_images.urllib.request,"urlopen") as network:
