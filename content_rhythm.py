@@ -322,6 +322,13 @@ def agent_of(rhythm):
     return {**AGENT_DEFAULTS, **saved} if isinstance(saved, dict) else None
 
 
+def agent_owns_content(api, service):
+    """True once the offering has saved Agent settings: its posts then come only from them, not the older daily drafts."""
+    with closing(api.connect()) as db:
+        row = api.run(db, "SELECT config FROM content_rhythm_config WHERE service=?", (service,)).fetchone()
+    return bool(row and agent_of(json.loads(row["config"])))
+
+
 def _chips(value, label):
     if not isinstance(value, list) or len(value) > 20:
         raise ValueError(f"Choose up to 20 {label}.")

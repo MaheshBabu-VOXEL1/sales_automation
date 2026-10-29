@@ -233,7 +233,9 @@ def _tick_core(api, instant=None):
         service, config = row["service"], json.loads(row["config"])
         if day < config["start"] or (config["end"] and day > config["end"]):
             continue
-        if clock >= "06:00":
+        import content_rhythm
+        agent_posts = content_rhythm.agent_owns_content(api, service)  # Agent settings then own this offering's posts
+        if clock >= "06:00" and not agent_posts:
             with closing(api.connect()) as db, db:
                 if not growth.is_paused(db, api.run, service):
                     for channel, count in config.get("content_targets", {}).items():
@@ -254,7 +256,7 @@ def _tick_core(api, instant=None):
                                 api.run(db, "UPDATE agent_jobs SET result=? WHERE service=? AND day=? AND job=?",
                                         (json.dumps({"message": "Content preparation task created; draft and publish manually.", "task_id": item["id"]}), service, day, job))
         # Public post drafts do not depend on finding a new lead today.
-        if config.get("auto_linkedin") and not config.get("full_rhythm") and clock >= "12:00":
+        if config.get("auto_linkedin") and not config.get("full_rhythm") and not agent_posts and clock >= "12:00":
             for slot in range(1, config.get("content_targets", {}).get("LinkedIn", 0) + 1):
                 job = f"linkedin:{slot}"
                 if claim(api, service, day, job):

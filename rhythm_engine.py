@@ -241,6 +241,9 @@ def clients(api, service, config, day):
 
 def social(api, service, config, day):
     from automation import claim, finish
+    import content_rhythm
+    if content_rhythm.agent_owns_content(api, service):
+        return {"no_action": True, "message": "Posts come from Agent settings for this offering."}
     targets = config.get("content_targets", {})
     if not sum(targets.values()):
         raise MissingInput("Set at least one social post per day in Sales Goal.")

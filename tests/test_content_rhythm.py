@@ -180,6 +180,17 @@ class ContentRhythmTest(DraftOutputsTest):
         with closing(server.connect()) as db, db, self.assertRaises(growth.Conflict):  # stale revision
             content_rhythm.save_agent(db, server.run, "bim", {"revision": saved["revision"] - 1, "agent": content_rhythm.AGENT_DEFAULTS})
 
+    def test_agent_settings_stop_the_older_daily_posts(self):
+        import rhythm_engine
+        config = {"content_targets": {"LinkedIn": 1, "Instagram": 1, "Facebook": 1}}
+        with patch.object(draft_outputs, "create", return_value={"id": 1}) as create:
+            rhythm_engine.social(server, "bim", config, "2026-10-29")
+            self.assertEqual(create.call_count, 3)  # without Agent settings the daily drafts still run
+            self.agent()
+            result = rhythm_engine.social(server, "bim", config, "2026-10-30")
+            self.assertEqual(create.call_count, 3)
+        self.assertTrue(result["no_action"])
+
     def test_agent_days_plan_one_post_per_posting_day(self):
         self.agent(days=[0], weeks_ahead=2, post_time="11:00", formats=["single"])
         with closing(server.connect()) as db:
