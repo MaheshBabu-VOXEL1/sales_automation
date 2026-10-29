@@ -135,6 +135,16 @@ class ContentRhythmTest(DraftOutputsTest):
             content_rhythm.clear_style_samples(db, server.run, "bim")
             self.assertEqual(server.run(db, "SELECT COUNT(*) AS n FROM content_style_samples").fetchone()["n"], 0)
 
+    def test_samples_attach_to_a_post_made_before_the_rhythm(self):
+        import io
+        from PIL import Image
+        out = io.BytesIO(); Image.new("RGB", (40, 40), "red").save(out, format="PNG")
+        with closing(server.connect()) as db, db:
+            old = growth.save_item(db, server.run, None, {"service": "bim", "kind": "content", "title": "Older post", "body": "Caption.",
+                                                         "channel": "Instagram", "due": "2026-10-24", "due_time": "16:00"})
+            self.assertIsNone(server.run(db, "SELECT item_id FROM content_rhythm_posts WHERE item_id=?", (old["id"],)).fetchone())
+            self.assertEqual(content_rhythm.save_samples(db, server.run, old["id"], [out.getvalue()])["samples"], 1)
+
     def test_sample_upload_route_reads_the_length_prefixed_list(self):
         import io
         from PIL import Image

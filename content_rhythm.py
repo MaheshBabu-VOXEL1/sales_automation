@@ -262,6 +262,7 @@ def sample_jpeg(data):
 
 def save_samples(db, run, item_id, images, keep=False):
     """Attach sample screenshots to a post, replacing earlier ones; keep=True also saves them for the offering's future posts."""
+    adopt(db, run, item_id)  # a post made before the rhythm gets its record first, as a change note does
     item = run(db, "SELECT service, state FROM growth_items WHERE id=?", (item_id,)).fetchone()
     if not item or not run(db, "SELECT item_id FROM content_rhythm_posts WHERE item_id=?", (item_id,)).fetchone():
         raise ValueError("Content rhythm post not found.")
