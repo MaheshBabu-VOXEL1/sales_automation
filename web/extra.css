@@ -661,3 +661,12 @@ tbody tr.click:hover td { background: transparent; }
 .rf-format button + button { border-left: 1px solid var(--rf-field); }
 .rf-format button[aria-checked="true"] { background: var(--rf-tint); color: var(--rf-navy); }
 .rf-note .rf-hint { margin: 0; color: #B03A3A; }
+/* Image and the start of its caption on one screen: the graphic takes about half the post area, centred. */
+.rf.is-reel .rf-scroll { container-type: size; }
+.rf.is-reel .rf-image { width: auto; height: auto; max-width: calc(100% - 32px); max-height: 60cqh; align-self: center; margin: 0; }
+.rf.is-reel .rf-slides img { flex: 0 0 auto; width: auto; height: 60cqh; max-width: 86%; }
+.rf.is-reel .rf-visual { height: 40cqh; min-height: 120px; }
+.rf.is-reel .rf-foot { padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); font-size: 12px; }
+.rf.is-reel .rf-foot span:last-child { font-size: 11px; }
+.rf.is-reel .rf-scroll { gap: 10px; padding-top: 10px; }
+.rf.is-reel .rf-scroll > * { flex-shrink: 0; }
