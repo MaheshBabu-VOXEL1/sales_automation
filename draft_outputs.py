@@ -219,13 +219,22 @@ def tidy_post(body, service, max_tags=3):
     if re.search(r"(?:^|\s)1[.)]\s", body) and re.search(r"\s2[.)]\s", body):
         body = re.sub(r"[ \t]+(?=[1-9][.)]\s)", "\n", body)
         body = re.sub(r"([^\n])\n(1[.)]\s)", r"\1\n\n\2", body)
-    trailing = re.search(r"(?:\s*#\w+)+\s*$", body)
-    tags = re.findall(r"#\w+", trailing.group(0)) if trailing else []
-    text = body[:trailing.start()].rstrip() if trailing else body.rstrip()
+    # A hashtag-only line in the middle (e.g. before a closing call to action) joins the final line.
+    lines = body.rstrip().split("\n")
+    end = len(lines)
+    while end and re.fullmatch(r"\s*(#\w+\s*)*", lines[end - 1]):
+        end -= 1
+    tags = [t for line in lines if re.fullmatch(r"\s*(#\w+\s*)+", line) for t in re.findall(r"#\w+", line)]
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(line for line in lines[:end] if not re.fullmatch(r"\s*(#\w+\s*)+", line))).rstrip()
+    trailing = re.search(r"(?:\s*#\w+)+\s*$", text)
+    if trailing:
+        tags = re.findall(r"#\w+", trailing.group(0)) + tags
+        text = text[:trailing.start()].rstrip()
     seen = {t.lower() for t in re.findall(r"#\w+", text)}
+    allowed = max(0, max_tags - len(seen))  # hashtags inside sentences count toward the limit
     chosen = []
     for tag in tags + FALLBACK_TAGS.get(service, FALLBACK_TAGS["bim"]):
-        if tag.lower() not in seen and len(chosen) < max_tags and (len(chosen) < min(2, max_tags) or tag in tags):
+        if tag.lower() not in seen and len(chosen) < allowed and (len(chosen) < min(2, allowed) or tag in tags):
             chosen.append(tag)
             seen.add(tag.lower())
     return text + "\n\n" + " ".join(chosen) if chosen else text
