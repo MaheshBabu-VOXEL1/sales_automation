@@ -518,7 +518,8 @@ def proposals(api, service, day=None):
                     raise ValueError("AI returned an invalid publication time.")
                 item = growth.save_item(db, api.run, None, {"service": service, "kind": "content", "title": row.get("title"),
                     "brief": row.get("brief"), "channel": row["channel"], "label": "Education", "due": day, "due_time": time})
-                api.run(db, "INSERT INTO content_rhythm_posts(item_id, format) VALUES (?, ?)",
+                # One approval (sir): the idea goes straight to caption and graphic; it is reviewed once, finished.
+                api.run(db, "INSERT INTO content_rhythm_posts(item_id, idea_approved, format) VALUES (?, 1, ?)",
                         (item["id"], row.get("format") if row.get("format") in ("single", "carousel") else "single"))
             api.run(db, "UPDATE content_rhythm_days SET state='ready', error='' WHERE service=? AND day=?", (service, day))
         return {"created": len(rows)}

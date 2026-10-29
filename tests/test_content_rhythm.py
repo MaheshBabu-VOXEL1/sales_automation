@@ -15,7 +15,7 @@ from test_social_publish import PNG
 
 class ContentRhythmTest(DraftOutputsTest):
     def test_uncertain_delivery_locks_edits_until_explicit_page_check(self):
-        item=self.action(self.propose(),"approve-idea")
+        item=self.propose()
         with patch.object(draft_outputs,"generate",return_value=GOOD):
             content_rhythm.prepare_approved(server)
         item=self.sql("SELECT * FROM growth_items WHERE id=?",(item["id"],))[0]
@@ -32,7 +32,7 @@ class ContentRhythmTest(DraftOutputsTest):
         self.assertEqual(row["publish_state"],"")
 
     def test_stale_image_is_discarded_if_idea_changes_during_generation(self):
-        item=self.action(self.propose(),"approve-idea")
+        item=self.propose()
         def changed(api,output,brief,config,samples=()):
             with closing(server.connect()) as db,db:
                 growth.save_item(db,server.run,item["id"],{**output,"title":"Revised idea"})
@@ -44,7 +44,7 @@ class ContentRhythmTest(DraftOutputsTest):
         self.assertEqual(row["idea_approved"],0)
 
     def test_custom_graphic_must_finish_before_final_approval(self):
-        item = self.action(self.propose(),"approve-idea")
+        item = self.propose()
         from test_content_images import image_bytes
         import base64
         image = content_images.normalize(image_bytes())
@@ -62,7 +62,7 @@ class ContentRhythmTest(DraftOutputsTest):
         self.assertEqual(row["approved_png"],image)
 
     def test_final_png_is_bound_to_revision_and_scheduled_worker(self):
-        item = self.action(self.propose(), "approve-idea")
+        item = self.propose()
         with patch.object(draft_outputs, "generate", return_value=GOOD):
             content_rhythm.prepare_approved(server)
         item = self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]
@@ -110,7 +110,7 @@ class ContentRhythmTest(DraftOutputsTest):
         from PIL import Image
         def shot(colour, size=(1600, 2000)):
             out = io.BytesIO(); Image.new("RGB", size, colour).save(out, format="PNG"); return out.getvalue()
-        item = self.action(self.propose(), "approve-idea")
+        item = self.propose()
         with closing(server.connect()) as db, db:
             with self.assertRaises(ValueError):
                 content_rhythm.save_samples(db, server.run, item["id"], [b"not an image"])
@@ -149,7 +149,7 @@ class ContentRhythmTest(DraftOutputsTest):
         import io
         from PIL import Image
         out = io.BytesIO(); Image.new("RGB", (40, 40), "red").save(out, format="PNG"); png = out.getvalue()
-        item = self.action(self.propose(), "approve-idea")
+        item = self.propose()
         body = len(png).to_bytes(4, "big") + png
         handler = object.__new__(server.Handler)
         handler.path = f"/api/growth/content/{item['id']}/samples?keep=1"
@@ -207,7 +207,7 @@ class ContentRhythmTest(DraftOutputsTest):
             propose_week.assert_not_called()
 
     def test_auto_publish_off_holds_approved_posts(self):
-        item = self.action(self.propose(), "approve-idea")
+        item = self.propose()
         with patch.object(draft_outputs, "generate", return_value=GOOD):
             content_rhythm.prepare_approved(server)
         item = self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]
@@ -247,7 +247,7 @@ class ContentRhythmTest(DraftOutputsTest):
 
     def test_uncertain_posts_are_not_republished(self):
         import social_publish
-        item = self.action(self.propose(),"approve-idea")
+        item = self.propose()
         with patch.object(draft_outputs,"generate",return_value=GOOD):
             content_rhythm.prepare_approved(server)
         item = self.sql("SELECT * FROM growth_items WHERE id=?",(item["id"],))[0]
@@ -285,16 +285,12 @@ class ContentRhythmTest(DraftOutputsTest):
         with closing(server.connect()) as db, db:
             return growth.content_action(db, server.run, item["id"], {"action": action, "revision": item["revision"]})
 
-    def test_two_approvals_queue_without_delivery(self):
+    def test_one_approval_after_the_post_is_made(self):
+        # Sir: approve once, after the image. A new idea is prepared straight away.
         item = self.propose()
         with self.assertRaises(ValueError):
             self.action(item, "approve-final")
-        with patch.object(draft_outputs, "generate") as generate:
-            with self.assertRaises(ValueError):
-                draft_outputs.create(server, "bim", "facebook", item_id=item["id"], revision=item["revision"])
-            generate.assert_not_called()
-        approved = self.action(item, "approve-idea")
-        with self.assertRaises(growth.Conflict):
+        with self.assertRaises(ValueError):
             self.action(item, "approve-idea")
         with patch.object(draft_outputs, "generate", return_value=GOOD) as generate:
             content_rhythm.prepare_approved(server)
@@ -310,7 +306,7 @@ class ContentRhythmTest(DraftOutputsTest):
             self.assertFalse(content_rhythm.snapshot(db, server.run)["delivery_enabled"])
 
     def test_edit_invalidates_both_approvals(self):
-        item = self.action(self.propose(), "approve-idea")
+        item = self.propose()
         with patch.object(draft_outputs, "generate", return_value=GOOD):
             content_rhythm.prepare_approved(server)
         item = self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]
@@ -321,7 +317,7 @@ class ContentRhythmTest(DraftOutputsTest):
         self.assertEqual(self.sql("SELECT scheduled_at FROM content_workflow")[0]["scheduled_at"], "")
 
     def test_failed_generation_has_no_automatic_paid_retry(self):
-        item = self.action(self.propose(), "approve-idea")
+        item = self.propose()
         with patch.object(draft_outputs, "generate", side_effect=RuntimeError("fixture error")) as generate:
             content_rhythm.prepare_approved(server)
             content_rhythm.prepare_approved(server)
