@@ -988,7 +988,7 @@ function feedCard(i, nav = "") {
     <label for="rf-note-${i.id}">What should the agent change?</label><textarea id="rf-note-${i.id}" rows="3" maxlength="2000" placeholder="Shorter caption, drop the second hashtag">${esc(S.feedDraft || "")}</textarea>
     <p class="rf-hint" id="rf-note-error" role="alert" hidden>Choose a different post type, write a note or attach a sample first.</p>
     <div class="rf-attach"><label class="rf-attach-btn"><input type="file" id="rf-sample-input" accept="image/png,image/jpeg,image/webp" multiple hidden ${(S.feedSamples || []).length >= 3 ? "disabled" : ""}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>Attach sample</label>
-      ${(S.feedSamples || []).map((x, n) => `<span class="rf-chip"><img src="${x.url}" alt=""><span><b>${esc(x.name)}</b><small>Quality reference</small></span><button type="button" data-act="feed-sample-remove" data-n="${n}" aria-label="Remove ${esc(x.name)}">×</button></span>`).join("")}</div>
+      ${(S.feedSamples || []).map((x, n) => `<span class="rf-chip"><img src="${x.url}" alt=""><span><b>${esc(x.name)}</b><small>Quality reference</small></span><button type="button" data-act="feed-sample-remove" data-n="${n}" aria-label="Remove ${esc(x.name)}">×</button></span>`).join("")}${S.feedPreparing ? `<span class="rf-chip"><span class="rf-spin" aria-hidden="true"></span><span><b>Preparing ${S.feedPreparing} screenshot${S.feedPreparing > 1 ? "s" : ""}…</b><small>Quality reference</small></span></span>` : ""}</div>
     ${(S.feedSamples || []).length ? `<label class="rf-keep"><input type="checkbox" id="rf-keep" ${S.feedKeep ? "checked" : ""}> Also use for future ${esc(svc(i.service).name)} posts</label>` : ""}
     ${S.growth.content_rhythm?.style_samples?.[i.service] ? `<p class="rf-saved">${S.growth.content_rhythm.style_samples[i.service]} saved style samples guide new ${esc(svc(i.service).name)} posts. <button type="button" class="linkish" data-act="feed-clear-style" data-service="${i.service}">Clear</button></p>` : ""}
     <div class="rf-row"><button type="button" class="rf-btn" data-act="feed-cancel">Cancel</button><button type="button" class="rf-btn dark" data-item="feed-send" data-id="${i.id}" data-busy="Sending…" ${off}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"></path><path d="M22 2 15 22l-4-9-9-4 20-7z"></path></svg>Send to agent</button></div></div>`;
@@ -1914,13 +1914,15 @@ document.addEventListener("change", async (e) => {
   if (e.target.id !== "rf-sample-input") return;
   S.feedDraft = $(`rf-note-${S.feedOpen}`)?.value || "";
   S.feedSamples ||= [];
-  for (const file of [...e.target.files].slice(0, 3 - S.feedSamples.length)) {
+  const files = [...e.target.files].slice(0, 3 - S.feedSamples.length);
+  S.feedPreparing = files.length; render();  // show the chip at once; shrinking a phone photo takes a moment
+  for (const file of files) {
     try {
       const blob = await sampleJpeg(file);
       S.feedSamples.push({ name: file.name, blob, url: URL.createObjectURL(blob) });
     } catch { notice(`${file.name} could not be read. Attach a PNG, JPEG or WebP screenshot.`, true); }
   }
-  render();
+  S.feedPreparing = 0; render();
 });
 // Carousel dots follow the slide swiped into view.
 document.addEventListener("scroll", (e) => {

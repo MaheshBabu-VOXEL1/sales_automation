@@ -794,13 +794,16 @@ class Handler(BaseHTTPRequestHandler):
             requested = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("revision", [""])[0]
             if requested and requested != str(item["revision"]):
                 return self.respond(409, {"error": "Graphic changed. Reload before reviewing."})
+            # Any edit makes a new revision, so a link naming the current one can stay in the phone's cache;
+            # without it the feed downloaded the graphic again on every redraw.
+            cache = "private, max-age=604800, immutable" if requested else "no-store"
             if parts[3].endswith(".png"):
                 if not custom or not custom["image_data"]:
                     return self.respond(404, {"error": "Custom graphic is not ready."})
                 body = base64.b64decode(custom["image_data"])
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png")
-                self.send_header("Cache-Control", "no-store")
+                self.send_header("Cache-Control", cache)
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -821,7 +824,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
             self.send_header("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
