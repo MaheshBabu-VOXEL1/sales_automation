@@ -340,12 +340,14 @@ class ContentRhythmTest(DraftOutputsTest):
         item = self.propose()
         self.sql("UPDATE content_rhythm_posts SET format='carousel' WHERE item_id=?", (item["id"],))
         cover, slide = base64.b64encode(PNG).decode(), base64.b64encode(PNG[:-1] + b"").decode()
-        with patch.dict(os.environ, {"GEMINI_IMAGE_MODEL": "test-image", "GEMINI_API_KEY": "key"}), patch.object(draft_outputs, "generate", return_value=GOOD),                 patch.object(content_images, "generate", return_value=cover), patch.object(content_images, "generate_slide", return_value=slide) as make_slide:
+        with patch.dict(os.environ, {"GEMINI_IMAGE_MODEL": "test-image", "GEMINI_API_KEY": "key"}), patch.object(draft_outputs, "generate", return_value=GOOD),                 patch.object(content_images, "generate", return_value=cover), patch.object(content_images, "background_plate", return_value="plate") as plate,                 patch.object(content_images, "generate_slide", return_value=slide) as make_slide:
             content_rhythm.prepare_approved(server)
         with closing(server.connect()) as db:
             count = content_rhythm.slide_count(db, server.run, item["id"])
         self.assertEqual(make_slide.call_count, count - 1)
-        self.assertEqual(make_slide.call_args_list[0].args[1], cover)  # each slide is made from the cover
+        plate.assert_called_once()  # one text-free background from the cover, shared by every slide
+        self.assertEqual(plate.call_args.args[1], cover)
+        self.assertEqual((make_slide.call_args_list[0].args[1], make_slide.call_args_list[0].kwargs["background"]), (cover, "plate"))
         row = self.sql("SELECT slide_images FROM content_rhythm_posts WHERE item_id=?", (item["id"],))[0]
         self.assertEqual(json.loads(row["slide_images"]), [slide] * (count - 1))
         ready = self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]

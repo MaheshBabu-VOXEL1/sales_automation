@@ -128,6 +128,22 @@ class ImageGenerationTest(unittest.TestCase):
         self.assertIn('"point": "Clean the point cloud"',parts[1]["text"])  # list number and tick dropped; the slide has "02"
         self.assertIn('"number": "02"',parts[1]["text"])
         self.assertIn('"change_request": "Same background"',parts[1]["text"])
+        response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
+            "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+            content_images.generate_slide(api,"Y292ZXI=",{"title":"T","body":"C"},2,["Scan","Clean"],"Brief",{},background="cGxhdGU=")
+        parts = json.loads(network.call_args.args[0].data)["contents"][0]["parts"]
+        self.assertEqual([p["inline_data"]["data"] for p in parts[:2]],["cGxhdGU=","Y292ZXI="])  # background first, cover as font reference
+
+    def test_background_plate_removes_all_text_and_gets_no_logo(self):
+        response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
+            "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
+        api = SimpleNamespace(reserve_ai_draft=Mock())
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+            plate = content_images.background_plate(api,"Y292ZXI=",{})
+        self.assertIn("remove ALL text",json.loads(network.call_args.args[0].data)["contents"][0]["parts"][1]["text"])
+        with Image.open(io.BytesIO(base64.b64decode(plate))) as image:
+            self.assertEqual(image.getpixel((image.width-60,60)),(11,37,69))  # no logo badge on the background
 
     def test_budget_failure_never_calls_google(self):
         api = SimpleNamespace(reserve_ai_draft=Mock(side_effect=ValueError("Budget exhausted")))

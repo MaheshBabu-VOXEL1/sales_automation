@@ -623,10 +623,11 @@ def prepare_approved(api):
                 with closing(api.connect()) as db:
                     carousel = api.run(db, "SELECT format FROM content_rhythm_posts WHERE item_id=?", (item["id"],)).fetchone()["format"] == "carousel"
                 if carousel:
-                    # Slides 2 onwards are made from the finished cover, so all share its background, template and logo.
+                    # Slides 2 onwards are drawn on the cover's text-free background in its font, so all match it (and cannot copy its headline).
                     points = draft_outputs.carousel_points(graphic, output["body"])
-                    slides = [content_images.generate_slide(api, image, {**output, "graphic": graphic}, n, points, workflow["brief"], config, edit["edit_note"])
-                              for n in range(2, len(points) + 2)]
+                    background = content_images.background_plate(api, image, config)
+                    slides = [content_images.generate_slide(api, image, {**output, "graphic": graphic}, n, points, workflow["brief"], config,
+                                                            edit["edit_note"], background=background) for n in range(2, len(points) + 2)]
                 with closing(api.connect()) as db, db:
                     if growth.is_paused(db, api.run, item["service"]):
                         raise ValueError("Workspace paused during graphic generation.")
