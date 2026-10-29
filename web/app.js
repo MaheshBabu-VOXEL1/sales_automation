@@ -853,11 +853,12 @@ const feedNav = (list, at) => `<div class="rf-step"><button type="button" data-a
 // The post type picked in the open Changes box, else the post's own.
 const feedFormat = (i) => S.feedPick || (isCarousel(i) ? "carousel" : "single");
 function feedCard(i, nav = "") {
-  const [initials, agent, offer] = AGENTS[i.service], stage = feedStage(i), m = contentMeta(i.id), off = paused(i.service) ? "disabled" : "";
+  const [initials, agent] = AGENTS[i.service], stage = feedStage(i), m = contentMeta(i.id), off = paused(i.service) ? "disabled" : "";
   const notes = feedNotes(i).slice(1);
   const badge = { idea: ["Idea to review", "review"], post: ["Post to review", "review"], revising: [notes.length ? "Revising" : "Preparing", "revising"], failed: ["Needs attention", "failed"], rejected: ["Rejected", "rejected"] }[stage];
   const cap = feedCaption(i);
-  const body = i.body.trim() && stage !== "revising" ? `<span class="rf-offer">${esc(offer)}</span>  ${esc(cap.text)}` : `<span class="rf-offer">${esc(i.title)}</span>  ${esc(feedNotes(i)[0])}`;
+  // The post's title, then its description (the caption, or the idea's brief before the caption is made).
+  const body = `<b class="rf-title">${esc(i.title)}</b><p>${esc(i.body.trim() && stage !== "revising" ? cap.text : feedNotes(i)[0])}</p>`;
   const open = S.feedOpen === i.id;
   let foot = "";
   if (stage === "rejected") foot = `<div class="rf-done"><span>Rejected — the agent will not post this</span><button type="button" class="rf-btn" data-item="reopen" data-id="${i.id}" data-busy="Undoing…">Undo</button></div>`;
@@ -873,7 +874,7 @@ function feedCard(i, nav = "") {
     <div class="rf-head"><div class="rf-who"><span class="rf-avatar">${initials}</span><span><b>${esc(agent)}</b><small>${stage === "post" ? "" : `<em class="rf-state ${badge[1]}">${badge[0]}</em> · `}v${i.revision} · ${esc(i.channel)} · ${esc(i.due ? `${dayLabel(i.due)}${i.due_time ? ", " + i.due_time : ""}` : ago(i.updated_at))}</small></span></div>${nav || `<span class="rf-badge ${badge[1]}">${badge[0]}</span>`}</div>
     ${feedVisual(i, stage)}
     ${notes.length && stage === "post" ? '<div class="rf-revised">Revised by the agent from your notes — review again.</div>' : ""}
-    <div class="rf-caption"><p>${body}</p>${cap.tags && stage !== "revising" ? `<span class="rf-tags">${esc(cap.tags)}</span>` : ""}</div>
+    <div class="rf-caption">${body}${cap.tags && stage !== "revising" ? `<span class="rf-tags">${esc(cap.tags)}</span>` : ""}</div>
     ${notes.length ? `<div class="rf-comments">${notes.map((n) => `<div><span><b>You</b>  ${esc(n)}</span><small>${stage === "revising" ? "Sent to agent" : "Applied"}</small></div>`).join("")}</div>` : ""}
     ${contentRhythmPost(i.id)?.error ? `<p class="rf-error" role="alert">${esc(contentRhythmPost(i.id).error)}</p>` : ""}</div>
     <div class="rf-dock">${foot}</div></article>`;
