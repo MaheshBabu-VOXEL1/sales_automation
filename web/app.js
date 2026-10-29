@@ -810,7 +810,25 @@ function openAgent(service) {
 }
 const agentChanged = () => S.agentPage && JSON.stringify(S.agentDraft) !== JSON.stringify(savedAgent(S.agentPage));
 const agToggle = (key, label, help) => `<div class="ag-row"><span><b>${label}</b><small>${help}</small></span><button type="button" class="ag-switch" role="switch" aria-checked="${Boolean(S.agentDraft[key])}" aria-label="${label}" data-act="ag-flip" data-key="${key}"></button></div>`;
-const agChips = (key, label) => `${S.agentDraft[key].map((c, n) => `<button type="button" class="ag-chip" aria-pressed="${c.on}" data-act="ag-chip" data-key="${key}" data-n="${n}">${esc(c.name)}</button>`).join("")}<button type="button" class="ag-chip add" data-act="ag-chip-add" data-key="${key}" aria-label="Add ${label}">+ Add</button>`;
+// Regions are picked from a list (sir: "a list of countries to choose"); "Other…" still allows a typed name.
+const REGION_GROUPS = [
+  ["Regions", ["GCC", "Middle East", "South Asia", "Southeast Asia", "APAC", "Europe", "North America", "Latin America", "Africa", "Oceania"]],
+  ["Countries", ["Australia", "Bahrain", "Bangladesh", "Canada", "China", "Egypt", "France", "Germany", "Hong Kong", "India", "Indonesia", "Ireland", "Italy", "Japan", "Kenya", "Kuwait", "Malaysia", "Nepal", "Netherlands", "New Zealand", "Nigeria", "Oman", "Philippines", "Qatar", "Saudi Arabia", "Singapore", "South Africa", "South Korea", "Spain", "Sri Lanka", "Sweden", "Switzerland", "Thailand", "Turkey", "UAE", "United Kingdom", "United States", "Vietnam"]],
+];
+function regionPicker() {
+  const have = new Set(S.agentDraft.regions.map((c) => c.name.toLowerCase()));
+  const groups = REGION_GROUPS.map(([label, names]) => `<optgroup label="${label}">${names.filter((n) => !have.has(n.toLowerCase())).map((n) => `<option>${n}</option>`).join("")}</optgroup>`).join("");
+  return `<label class="ag-chip add ag-pick">+ Add<select id="ag-region-pick" aria-label="Add a region"><option value="" selected disabled>Choose a region</option>${groups}<option value="__other">Other…</option></select></label>`;
+}
+const agChips = (key, label) => `${S.agentDraft[key].map((c, n) => `<button type="button" class="ag-chip" aria-pressed="${c.on}" data-act="ag-chip" data-key="${key}" data-n="${n}">${esc(c.name)}</button>`).join("")}${key === "regions" ? regionPicker() : `<button type="button" class="ag-chip add" data-act="ag-chip-add" data-key="${key}" aria-label="Add ${label}">+ Add</button>`}`;
+function addAgentChip(key, name) {
+  const list = S.agentDraft[key];
+  name = (name || "").trim().slice(0, 40);
+  if (!name) return false;
+  if (list.some((c) => c.name.toLowerCase() === name.toLowerCase())) { notice(`${name} is already in the list.`, true); return false; }
+  if (list.length >= 20) { notice("Keep it to 20 or fewer.", true); return false; }
+  list.push({ name, on: true }); return true;
+}
 function agentPage() {
   const a = S.agentDraft, service = S.agentPage, ids = S.growth.content_rhythm?.style_sample_ids?.[service] || [];
   const total = MIX.reduce((sum, [k]) => sum + (Number(a.mix[k]) || 0), 0);
@@ -865,6 +883,11 @@ document.addEventListener("change", async (e) => {
     openAgent(e.target.value); return;
   }
   if (e.target.dataset?.ag === "weeks_ahead") S.agentDraft.weeks_ahead = Number(e.target.value);
+  if (e.target.id === "ag-region-pick") {
+    const pick = e.target.value;
+    if (addAgentChip("regions", pick === "__other" ? prompt("Add a region") : pick)) render(); else e.target.value = "";
+    return;
+  }
   if (e.target.id !== "ag-sample-input") return;
   const files = [...e.target.files].slice(0, 3);
   if (!files.length) return;
@@ -879,10 +902,8 @@ async function agentAct(d) {
     case "ag-goal": a.goal = d.goal; break;
     case "ag-chip": a[d.key][Number(d.n)].on = !a[d.key][Number(d.n)].on; break;
     case "ag-chip-add": {
-      const name = (prompt(d.key === "regions" ? "Add a region" : "Add an audience") || "").trim().slice(0, 40);
-      if (!name) return;
-      if (a[d.key].some((c) => c.name.toLowerCase() === name.toLowerCase())) { notice(`${name} is already in the list.`, true); return; }
-      a[d.key].push({ name, on: true }); break;
+      if (!addAgentChip(d.key, prompt(d.key === "regions" ? "Add a region" : "Add an audience"))) return;
+      break;
     }
     case "ag-day": {
       const day = Number(d.day);

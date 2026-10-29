@@ -731,6 +731,8 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .ag-chip { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--rf-line); background: #fff; color: var(--rf-ink2); font: 600 13px Inter, var(--sans); cursor: pointer; }
 .ag-chip[aria-pressed="true"] { background: var(--rf-navy); border-color: var(--rf-navy); color: #fff; }
 .ag-chip.add { border: 1.5px dashed var(--rf-field); color: var(--rf-navy); }
+.ag-pick { position: relative; display: inline-flex; align-items: center; }
+.ag-pick select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
 .ag-regions { display: flex; align-items: center; gap: 12px; }
 .ag-regions > span { font-size: 13px; color: var(--rf-ink2); flex: none; }
 .ag-step { display: inline-flex; align-items: center; border: 1px solid var(--rf-field); border-radius: 10px; }
