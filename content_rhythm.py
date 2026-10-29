@@ -190,8 +190,8 @@ def request_changes(db, run, item_id, payload):
         raise growth.Conflict("This post changed. Reload and try again.")
     if item["state"] not in ("pending", "approved") or growth.is_paused(db, run, item["service"]):
         raise ValueError("Only a waiting or scheduled post in an active workspace can be changed.")
-    changed = run(db, "UPDATE growth_items SET state='pending', body=CASE WHEN ? THEN body ELSE '' END, revision=revision+1, updated_at=? WHERE id=? AND revision=?",
-                  (0 if meta["idea_approved"] else 1, growth.stamp(), item_id, item["revision"]))
+    changed = run(db, "UPDATE growth_items SET state='pending', body=CASE WHEN ?=1 THEN body ELSE '' END, revision=revision+1, updated_at=? WHERE id=? AND revision=?",
+                  (0 if meta["idea_approved"] else 1, growth.stamp(), item_id, item["revision"]))  # "?=1": Postgres needs a true/false test here
     if changed.rowcount != 1:
         raise growth.Conflict("This post changed. Reload and try again.")
     brief = run(db, "SELECT brief FROM content_workflow WHERE item_id=?", (item_id,)).fetchone()
