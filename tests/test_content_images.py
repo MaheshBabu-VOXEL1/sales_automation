@@ -31,6 +31,20 @@ class ImageGenerationTest(unittest.TestCase):
         with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
             self.assertEqual(image.size,(1080,1350))
 
+    def test_agent_image_size_sets_the_shape(self):
+        api = SimpleNamespace(reserve_ai_draft=Mock())
+        for choice, ratio, size in (("1:1", "1:1", (1080, 1080)), ("9:16", "9:16", (1080, 1920)), ("1.91:1", "16:9", (1200, 628))):
+            response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
+                "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
+            with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+                encoded = content_images.generate(api,{"title":"T","body":"C"},"Brief",{"agent":{"image_size":choice}})
+            payload = json.loads(network.call_args.args[0].data)
+            self.assertEqual(payload["generationConfig"]["imageConfig"]["aspectRatio"],ratio)
+            self.assertIn(content_images.SIZES[choice][2],payload["contents"][0]["parts"][0]["text"])
+            with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
+                self.assertEqual(image.size,size)
+                self.assertEqual(image.getpixel((0,0)),(11,37,69))  # padding takes the graphic's colour, not white
+
     def test_prompt_uses_saved_graphic_plan_and_style_direction(self):
         response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
             "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())

@@ -309,7 +309,7 @@ AGENT_DEFAULTS = {
     "regions": [{"name": "India", "on": True}, {"name": "GCC", "on": True}],
     "days": [0, 2, 4], "post_time": "16:00", "weeks_ahead": 2,
     "mix": {"educational": 50, "capability": 30, "cta": 20},
-    "formats": ["single", "carousel"],
+    "formats": ["single", "carousel"], "image_size": "4:5",
     "tone": "Simple, professional, never aggressive",
     "never_mention": "Pricing, discounts, free pilots or trials, client names without approval",
     "max_hashtags": 3,
@@ -374,12 +374,14 @@ def save_agent(db, run, service, payload):
     formats = a.get("formats")
     if not isinstance(formats, list) or not formats or any(f not in ("single", "carousel") for f in formats) or len(set(formats)) != len(formats):
         raise ValueError("Choose at least one format.")
+    if a.get("image_size", "4:5") not in content_images.SIZES:
+        raise ValueError("Choose an image size.")
     if type(a.get("max_hashtags")) is not int or not 0 <= a["max_hashtags"] <= 10:
         raise ValueError("Use between 0 and 10 hashtags.")
     agent = {"active": a["active"], "auto_publish": a["auto_publish"], "goal": a["goal"], "monthly_target": a["monthly_target"],
              "send_to": growth.text(a, "send_to", 200), "cta": growth.text(a, "cta", 120),
              "audience": _chips(a.get("audience"), "audiences"), "regions": _chips(a.get("regions"), "regions"),
-             "days": sorted(days), "post_time": time, "weeks_ahead": a["weeks_ahead"], "mix": mix, "formats": formats,
+             "days": sorted(days), "post_time": time, "weeks_ahead": a["weeks_ahead"], "mix": mix, "formats": formats, "image_size": a.get("image_size", "4:5"),
              "tone": growth.text(a, "tone", 200), "never_mention": growth.text(a, "never_mention", 500), "max_hashtags": a["max_hashtags"]}
     config = {**json.loads(current["config"]), "agent": agent, "publish": time}
     updated = run(db, "UPDATE content_rhythm_config SET config=?, revision=revision+1 WHERE service=? AND revision=?", (json.dumps(config), service, current["revision"]))

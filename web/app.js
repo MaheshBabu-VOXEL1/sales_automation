@@ -803,6 +803,7 @@ function content(s) {
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MIX = [["educational", "Educational"], ["capability", "Capability"], ["cta", "Call to action"]];
+const IMAGE_SIZES = [["4:5", "Portrait 4:5 (1080 × 1350)"], ["1:1", "Square 1:1 (1080 × 1080)"], ["9:16", "Story 9:16 (1080 × 1920)"], ["1.91:1", "Landscape 1.91:1 (1200 × 628)"]];
 const savedAgent = (service) => JSON.parse(JSON.stringify(S.growth.content_rhythm?.agents?.[service] || {}));
 function openAgent(service) {
   S.agentPage = service; S.agentDraft = savedAgent(service);
@@ -853,7 +854,8 @@ function agentPage() {
       <div class="ag-bar" aria-hidden="true">${MIX.map(([k]) => `<i data-mixbar="${k}" style="flex:${Number(a.mix[k]) || 0}"></i>`).join("")}</div>
       <div class="ag-mix">${MIX.map(([k, label]) => `<label><span><input type="number" min="0" max="100" inputmode="numeric" data-mix="${k}" value="${esc(a.mix[k])}">%</span>${label}</label>`).join("")}</div>
       <p class="ag-warn" id="ag-mix-warn" ${total === 100 ? "hidden" : ""}>The mix adds up to <b>${total}%</b>; make it 100%.</p>
-      <div class="ag-row"><b>Formats</b><span class="ag-chips">${[["single", "Single image"], ["carousel", "Carousel"]].map(([f, label]) => `<button type="button" class="ag-chip" aria-pressed="${a.formats.includes(f)}" data-act="ag-format" data-format="${f}">${label}</button>`).join("")}</span></div></section>
+      <div class="ag-row"><b>Formats</b><span class="ag-chips">${[["single", "Single image"], ["carousel", "Carousel"]].map(([f, label]) => `<button type="button" class="ag-chip" aria-pressed="${a.formats.includes(f)}" data-act="ag-format" data-format="${f}">${label}</button>`).join("")}</span></div>
+      <label>Image size<select data-ag="image_size">${IMAGE_SIZES.map(([v, label]) => `<option value="${v}" ${(a.image_size || "4:5") === v ? "selected" : ""}>${label}</option>`).join("")}</select></label></section>
     <section class="ag-card"><h3>Voice &amp; rules</h3>
       <label>Tone<input type="text" maxlength="200" data-ag="tone" value="${esc(a.tone)}"></label>
       <label>Never mention<textarea rows="2" maxlength="500" data-ag="never_mention">${esc(a.never_mention)}</textarea></label>

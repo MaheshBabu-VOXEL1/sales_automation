@@ -818,7 +818,7 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     return self.respond(404, {"error": "No such slide."})
             elif custom and custom["image_data"]:
-                width, height = struct.unpack(">II", base64.b64decode(custom["image_data"][:32])[16:24])  # square or portrait
+                width, height = struct.unpack(">II", base64.b64decode(custom["image_data"][:32])[16:24])  # any Agent settings image size
                 body = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><image width="{width}" height="{height}" href="data:image/png;base64,' + custom["image_data"] + '"/></svg>').encode()
             else:
                 body = draft_outputs.graphic_svg(item["title"], item["body"], graphic, item["service"]).encode()

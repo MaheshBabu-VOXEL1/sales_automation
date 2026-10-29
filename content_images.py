@@ -17,8 +17,16 @@ SAMPLE_GUIDE = ("The images attached above are reference posts the team wants th
     "They are phone screenshots: ignore app interface such as like, comment and share icons, Follow buttons, Ad labels, "
     "usernames and black bars. Create an original graphic; never copy their text, logos, people or brand marks.")
 
-# Posts are portrait 4:5 (1080 x 1350), the tall feed size on Facebook and Instagram.
-SIZE = (1080, 1350)
+# Image sizes sir can pick in Agent settings: (final pixels, Gemini aspect ratio, words for the prompt).
+# Gemini has no 1.91:1, so landscape is made at 16:9 and padded to 1200 x 628.
+SIZES = {
+    "4:5": ((1080, 1350), "4:5", "portrait (4:5)"),
+    "1:1": ((1080, 1080), "1:1", "square (1:1)"),
+    "9:16": ((1080, 1920), "9:16", "tall story (9:16)"),
+    "1.91:1": ((1200, 628), "16:9", "wide landscape (1.91:1)"),
+}
+# Portrait 4:5 (1080 x 1350), the tall feed size on Facebook and Instagram, unless the agent picks another.
+SIZE = SIZES["4:5"][0]
 
 # Concrete art direction for each graphic style offered in Edit rhythm.
 STYLE_DIRECTION = {
@@ -41,6 +49,7 @@ def generate(api, item, brief, config, samples=()):
     if not key or not re.fullmatch(r"[A-Za-z0-9._-]+", model):
         raise ValueError("Configure the Gemini image model and API key for custom graphics.")
     style = config.get("graphic_style", "Architectural diagram")
+    size, ratio, shape = SIZES.get((config.get("agent") or {}).get("image_size"), SIZES["4:5"])
     plan = item.get("graphic") if isinstance(item.get("graphic"), dict) else {}
     headline = plan.get("headline") or item["title"]
     points = [p for p in plan.get("points", []) if isinstance(p, str) and p.strip()][:3]
@@ -52,12 +61,12 @@ def generate(api, item, brief, config, samples=()):
         "Leave generous margins so nothing touches the edges. Keep all meaning consistent with the caption. ")
     if samples:
         prompt = (
-            "Create one finished portrait (4:5) social media graphic for Voxel1, a BIM and digital construction company in India. "
+            "Create one finished " + shape + " social media graphic for Voxel1, a BIM and digital construction company in India. "
             + SAMPLE_GUIDE + " Put the headline large and readable, any points as short lines, 'Voxel1' small in a corner "
             "and 'voxel1.com' small at the bottom. " + rules)
     else:
         prompt = (
-            "Create one finished portrait (4:5) social media graphic for Voxel1, a BIM and digital construction company in India, "
+            "Create one finished " + shape + " social media graphic for Voxel1, a BIM and digital construction company in India, "
             "at the quality of a top architecture-firm or engineering-brand Instagram post. "
             "Art direction: " + STYLE_DIRECTION.get(style, STYLE_DIRECTION["Architectural diagram"]) + " "
             "Layout: one strong focal visual that explains the topic, filling at least half the canvas; the headline large and bold "
@@ -75,7 +84,7 @@ def generate(api, item, brief, config, samples=()):
         data=json.dumps({"contents": [{"parts": [  # references first, so the model reads them as the brief
             *({"inline_data": {"mime_type": "image/jpeg", "data": sample}} for sample in samples), {"text": prompt}]}],
             "generationConfig": {"responseModalities": ["TEXT", "IMAGE"],
-            "imageConfig": {"aspectRatio": "4:5", "imageSize": config.get("image_quality", "1K")}}}).encode())
+            "imageConfig": {"aspectRatio": ratio, "imageSize": config.get("image_quality", "1K")}}}).encode())
     try:
         with urllib.request.urlopen(request, timeout=120) as response:
             raw = response.read(16 * 1024 * 1024 + 1)
@@ -87,7 +96,7 @@ def generate(api, item, brief, config, samples=()):
                 image = part.get("inlineData") or part.get("inline_data") or {}
                 if (image.get("mimeType") or image.get("mime_type")) not in ("image/png", "image/jpeg"):
                     continue
-                return normalize(base64.b64decode(image["data"], validate=True))
+                return normalize(base64.b64decode(image["data"], validate=True), size)
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"Google image generation returned HTTP {exc.code}. Check image-model quota and billing before retrying.") from None
     except Exception:
@@ -96,7 +105,7 @@ def generate(api, item, brief, config, samples=()):
     raise RuntimeError("The image model returned no graphic. Retry preparation or update the brief.")
 
 
-def normalize(data):
+def normalize(data, size=SIZE):
     from PIL import Image, ImageOps
     if not 0 < len(data) <= 8 * 1024 * 1024:
         raise ValueError("Invalid graphic size")
@@ -106,7 +115,8 @@ def normalize(data):
         source.load()
         source = ImageOps.exif_transpose(source).convert("RGB")
         # Preserve the whole graphic and its text, never crop generated copy.
-        image = ImageOps.pad(source, SIZE, color="white", method=Image.Resampling.LANCZOS)
+        # Any gap is filled with the graphic's own corner colour, so a dark design gets no white bars.
+        image = ImageOps.pad(source, size, color=source.getpixel((0, 0)), method=Image.Resampling.LANCZOS)
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
     if len(output.getvalue()) > 5 * 1024 * 1024:
