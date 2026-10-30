@@ -317,6 +317,14 @@ class ContentRhythmTest(DraftOutputsTest):
         self.assertEqual([r["title"] for r in fresh], ["Clash detection basics"])
         self.assertEqual(len(self.sql("SELECT id FROM growth_items WHERE kind='content'")), count + 1)
 
+    def test_every_offering_can_make_posts(self):
+        # VITALS had no settings row, so Make new posts crashed and saved nothing.
+        response = {"title": "Daily rhythm", "body": json.dumps([
+            {"title": "Clinic data in one place", "brief": "Explain VITALS", "time": "16:00", "channel": "Facebook"}]), "model": "test"}
+        for service in growth.SERVICES:
+            with patch.object(draft_outputs, "generate", return_value=response):
+                self.assertEqual(content_rhythm.proposals(server, service)["created"], 1, service)
+
     def test_one_approval_after_the_post_is_made(self):
         # Sir: approve once, after the image. A new idea is prepared straight away.
         item = self.propose()

@@ -59,7 +59,7 @@ def init(db, run, identity):
         goal INTEGER NOT NULL DEFAULT 0, strategy TEXT NOT NULL DEFAULT '')""")
     for service, strategy in (("bim", "Find project teams that need BIM delivery support, and win repeat work from each client."),
                               ("training", "Find architecture, engineering and construction teams that need their staff trained in BIM."),
-                              ("global", "")):
+                              ("vitals", ""), ("xim", ""), ("global", "")):  # every offering needs a row: VITALS posts failed without one
         run(db, "INSERT INTO growth_settings (service, strategy) VALUES (?, ?) ON CONFLICT(service) DO NOTHING", (service, strategy))
     run(db, f"""CREATE TABLE IF NOT EXISTS growth_items (
         id {identity} PRIMARY KEY, service TEXT NOT NULL, kind TEXT NOT NULL,

@@ -496,7 +496,7 @@ def proposals(api, service, day=None):
             raise ValueError("This day's ideas already exist or are being prepared. Retry a failed day explicitly.")
         campaign = api.run(db, "SELECT config FROM agent_campaigns WHERE service=?", (service,)).fetchone()
         config = json.loads(campaign["config"]) if campaign else {}
-        strategy = api.run(db, "SELECT strategy FROM growth_settings WHERE service=?", (service,)).fetchone()["strategy"]
+        strategy = (api.run(db, "SELECT strategy FROM growth_settings WHERE service=?", (service,)).fetchone() or {"strategy": ""})["strategy"]
         topics = [r["title"] for r in api.run(db, "SELECT title FROM growth_items WHERE service=? AND kind='content' ORDER BY id DESC LIMIT 12", (service,))]
         rhythm = json.loads(api.run(db, "SELECT config FROM content_rhythm_config WHERE service=?", (service,)).fetchone()["config"])
     agent = agent_of(rhythm)
