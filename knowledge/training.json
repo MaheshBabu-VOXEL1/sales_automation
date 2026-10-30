@@ -1,0 +1,22 @@
+{
+  "service": "training",
+  "version": "2026-10-30.1",
+  "captured_from": "https://voxel1.com (public website, copyright 2022), read 2026-10-30",
+  "approval_note": "Website-published facts are the company's own public statements but have not yet been confirmed by the owner for sales use. Drafts that use them stay pending for human review. Change a fact's status to owner_approved once confirmed; set it to withdrawn to stop using it.",
+  "facts": [
+    {"id": "company", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core"], "text": "Voxel1 Solutions Private Limited is a BIM services company based in India, serving the architecture, engineering and construction industry.", "source": "https://voxel1.com/contact-us/"},
+    {"id": "courses_beyond_software", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core", "training"], "text": "Voxel1 BIM training courses are developed so trainees gain BIM knowledge beyond the software itself.", "source": "https://voxel1.com/training-handholding-services/"},
+    {"id": "course_authors", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core", "training"], "text": "The courses are developed by seasoned professionals with experience of implementing and managing BIM in large corporations around the world.", "source": "https://voxel1.com/training-handholding-services/"},
+    {"id": "who_for", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core", "training"], "text": "The training serves freshers starting a BIM career as well as team leads and executives learning BIM implementation and change management.", "source": "https://voxel1.com/training-handholding-services/"},
+    {"id": "topics", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core", "training", "revit"], "text": "Training and handholding covers BIM change management, BIM coordination, BIM management, and BIM modelling and drafting.", "source": "https://voxel1.com/training-handholding-services/"},
+    {"id": "handholding", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["training"], "text": "The service is offered as training plus handholding: support for the team while it applies BIM on its own work.", "source": "https://voxel1.com/training-handholding-services/"},
+    {"id": "mentoring_in_org_services", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["training", "implementation"], "text": "BIM training and mentoring is also part of Voxel1's organisation-level services, alongside BIM assessment, standards, workflows, a BIM road map and BIM team set-up.", "source": "https://voxel1.com/organizational-level-services/"},
+    {"id": "mission", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core"], "text": "Voxel1's mission is for BIM to become a common process across every project in a client's portfolio, so teams gain its full potential.", "source": "https://voxel1.com/about-us/"}
+  ],
+  "missing": [
+    {"id": "course_list", "priority": "high", "question": "Which Academy courses are offered (names, software such as Revit or Navisworks, levels), and how long is each?"},
+    {"id": "format", "priority": "high", "question": "Is Academy training online, at the client's office, or at a Voxel1 centre? Is it for individuals, company teams, or both?"},
+    {"id": "certificate", "priority": "medium", "question": "Do trainees receive a certificate, and is it Voxel1's own or an Autodesk certification?"},
+    {"id": "results", "priority": "medium", "question": "How many people or firms have been trained, and may any firm names or results be mentioned in posts?"}
+  ]
+}

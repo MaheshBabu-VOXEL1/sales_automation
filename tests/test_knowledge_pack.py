@@ -63,14 +63,19 @@ class KnowledgePackTest(unittest.TestCase):
             self.assertNotIn(marker, text, marker)
 
     def test_pack_is_sourced_and_lists_missing_facts(self):
-        pack = knowledge.load("bim")
-        for fact in pack["facts"]:
-            self.assertIn(fact["status"], ("website_published", "owner_approved", "withdrawn"), fact["id"])
-            self.assertTrue(fact["source"].startswith("https://voxel1.com/"), fact["id"])
-            if not fact["use"]:
-                self.assertTrue(fact.get("hold_reason"), fact["id"])  # Every held fact says why.
-        self.assertTrue(any(m["id"] == "scan_capture" and m["priority"] == "high" for m in pack["missing"]))
-        self.assertIsNone(knowledge.load("training"))  # No Training pack yet: nothing is invented.
+        # Every offering has a pack (sir: all four as accurate as BIM); each fact cites the website, nothing is invented.
+        for service in ("bim", "training", "vitals", "xim"):
+            pack = knowledge.load(service)
+            self.assertEqual(pack["service"], service)
+            for fact in pack["facts"]:
+                self.assertIn(fact["status"], ("website_published", "owner_approved", "withdrawn"), fact["id"])
+                self.assertTrue(fact["source"].startswith("https://voxel1.com/"), fact["id"])
+                if not fact["use"]:
+                    self.assertTrue(fact.get("hold_reason"), fact["id"])  # Every held fact says why.
+            self.assertTrue(pack["missing"], service)
+        self.assertTrue(any(m["id"] == "scan_capture" and m["priority"] == "high" for m in knowledge.load("bim")["missing"]))
+        self.assertTrue(any(m["id"] == "what_it_is" for m in knowledge.load("vitals")["missing"]))  # the product facts the team must supply
+        self.assertIsNone(knowledge.load("unknown"))  # No pack: nothing is invented.
 
     def test_held_facts_never_selected_for_any_draft(self):
         for use in ("outreach", "post", "room"):
@@ -78,7 +83,7 @@ class KnowledgePackTest(unittest.TestCase):
                 facts = knowledge.facts_for("bim", use, focus)
                 self.assertTrue(facts)
                 self.assert_no_held_facts(" ".join(facts))
-        self.assertEqual(knowledge.facts_for("training", "outreach"), [])
+        self.assertEqual(knowledge.facts_for("unknown", "outreach"), [])
 
     def test_focus_puts_matching_capabilities_first(self):
         facts = knowledge.facts_for("bim", "outreach", "Scan-to-BIM")
@@ -104,13 +109,21 @@ class KnowledgePackTest(unittest.TestCase):
         self.assert_no_held_facts(prompt)
         self.assertEqual(draft["knowledge_pack"], knowledge.version("bim"))
 
-    def test_training_email_prompt_has_no_pack(self):
+    def test_email_prompt_without_a_pack_has_no_facts(self):
         answer = {"subject": "BIM training", "body": "Hello,\n\nWould a short call help?\n\nThe Voxel1 team"}
-        with patch("urllib.request.urlopen", return_value=gemini_reply(answer)) as urlopen:
+        with patch("urllib.request.urlopen", return_value=gemini_reply(answer)) as urlopen, patch.dict(knowledge._cache, {"training": None}):
             draft = ai_draft.write_draft({**self.lead_row(), "service": "training"}, "training", "First contact")
         prompt = json.loads(urlopen.call_args.args[0].data)["contents"][0]["parts"][0]["text"]
         self.assertNotIn("voxel1_company_facts", prompt)
         self.assertEqual(draft["knowledge_pack"], "")
+
+    def test_training_email_prompt_carries_its_pack(self):
+        answer = {"subject": "BIM training", "body": "Hello,\n\nWould a short call help?\n\nThe Voxel1 team"}
+        with patch("urllib.request.urlopen", return_value=gemini_reply(answer)) as urlopen:
+            draft = ai_draft.write_draft({**self.lead_row(), "service": "training"}, "training", "First contact")
+        prompt = json.loads(urlopen.call_args.args[0].data)["contents"][0]["parts"][0]["text"]
+        self.assertIn("BIM knowledge beyond the software", prompt)
+        self.assertEqual(draft["knowledge_pack"], knowledge.version("training"))
 
     def test_rhythm_message_and_post_prompts_carry_pack(self):
         answer = {"title": "Scan-to-BIM", "body": "A short Scan-to-BIM note."}
@@ -153,7 +166,8 @@ class KnowledgePackTest(unittest.TestCase):
         self.assertGreater(summary["held"], 0)
         self.assertTrue(summary["missing"])
         self.assert_no_held_facts(json.dumps(summary))
-        self.assertEqual(knowledge.summary("training")["version"], "")
+        self.assertEqual(knowledge.summary("unknown")["version"], "")
+        self.assertTrue(knowledge.summary("vitals")["missing"])  # VITALS shows the questions the team must answer
 
 
 if __name__ == "__main__":

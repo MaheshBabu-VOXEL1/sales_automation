@@ -1,0 +1,18 @@
+{
+  "service": "xim",
+  "version": "2026-10-30.1",
+  "captured_from": "https://voxel1.com (public website, copyright 2022), read 2026-10-30. The website has no page for XIM Platform; only company-level facts are known.",
+  "approval_note": "Website-published facts are the company's own public statements but have not yet been confirmed by the owner for sales use. Add XIM Platform product facts from the team (status owner_approved) to make posts as specific as BIM posts.",
+  "facts": [
+    {"id": "company", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core"], "text": "Voxel1 Solutions Private Limited is a technology company based in India, serving the architecture, engineering and construction industry.", "source": "https://voxel1.com/contact-us/"},
+    {"id": "vision", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core"], "text": "Voxel1 was established to lead the AEC industry toward a much-needed technology upgrade and help clients benefit from efficient workflows using 3D data.", "source": "https://voxel1.com/about-us/"},
+    {"id": "development", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core"], "text": "Voxel1 develops BIM applications and automations, including Autodesk Revit API development, Dynamo scripting and Autodesk Forge.", "source": "https://voxel1.com/bim-application-development-services/"},
+    {"id": "team", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core"], "text": "Voxel1 is a team of designers, engineers, process managers and developers that takes an agile approach to custom solutions for each client.", "source": "https://voxel1.com/about-us/"}
+  ],
+  "missing": [
+    {"id": "what_it_is", "priority": "high", "question": "What is XIM Platform in one or two sentences: what does it do, and who uses it?"},
+    {"id": "who_for", "priority": "high", "question": "Which teams buy XIM Platform (owners, facility managers, contractors?) and what problem does it solve for them?"},
+    {"id": "features", "priority": "high", "question": "What are the three to five main features or benefits of XIM Platform that posts may mention?"},
+    {"id": "proof", "priority": "medium", "question": "Is XIM Platform in use with any clients, and may any name, region or result be mentioned?"}
+  ]
+}
