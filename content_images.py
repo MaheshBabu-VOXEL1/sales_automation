@@ -18,6 +18,12 @@ LOGO_AREA = {"top-right": "the right third of the top eighth", "top-left": "the 
              "top-center": "the middle third of the top eighth", "bottom-center": "the middle third of the bottom eighth"}
 
 
+def about(item):
+    """Who the post is for: Voxel1 and the offering it promotes (not every offering is BIM delivery)."""
+    import ai_draft
+    return "Voxel1, a digital AEC company in India; this post promotes " + ai_draft.OFFER.get(item.get("service"), ai_draft.OFFER["bim"])
+
+
 def logo_space(corner="top-right"):
     return (f"Leave the {corner.upper()} area ({LOGO_AREA[corner]} of the canvas) completely empty background: "
         "no text, icons or important detail there, because the real Voxel1 logo is added there afterwards. ")
@@ -118,16 +124,16 @@ def generate(api, item, brief, config, samples=(), edit=None):
         "Make exactly ONE graphic filling the whole canvas: never a grid, collage, split screen, several panels or several "
         "slides in one image, even if the brief mentions a carousel; this image is the single post or the carousel cover. ")
     if edit:
-        prompt = ("Edit one finished " + shape + " social media graphic for Voxel1, a BIM and digital construction company in India. "
+        prompt = ("Edit one finished " + shape + " social media graphic for " + about(item) + ". "
             + EDIT_GUIDE + " " + rules)
     elif samples:
         prompt = (
-            "Create one finished " + shape + " social media graphic for Voxel1, a BIM and digital construction company in India. "
+            "Create one finished " + shape + " social media graphic for " + about(item) + ". "
             + SAMPLE_GUIDE + " Put the headline large and readable, any points as short lines "
             "and 'voxel1.com' small at the bottom. " + rules)
     else:
         prompt = (
-            "Create one finished " + shape + " social media graphic for Voxel1, a BIM and digital construction company in India, "
+            "Create one finished " + shape + " social media graphic for " + about(item) + ", "
             "at the quality of a top architecture-firm or engineering-brand Instagram post. "
             "Art direction: " + STYLE_DIRECTION.get(style, STYLE_DIRECTION["Architectural diagram"]) + " "
             "Layout: one strong focal visual that explains the topic, filling at least half the canvas; the headline large and bold "
@@ -167,7 +173,7 @@ def generate_slide(api, cover, item, n, points, brief, config, note="", backgrou
     corner, scale = logo_placement(brief)
     # The slide shows its own large number, so drop the point's list numbering and tick marks ("1. ... ✓").
     point = re.sub(r"^\s*\d+\s*[.):-]\s*", "", points[n - 2]).strip(" ✓✔☑")
-    prompt = (f"Make slide {n} of {len(points) + 1} of a " + shape + " social media carousel for Voxel1, a BIM and digital construction company in India. "
+    prompt = (f"Make slide {n} of {len(points) + 1} of a " + shape + " social media carousel for " + about(item) + ". "
         + ("The FIRST attached image is this carousel's background: use it exactly as it is, as the whole canvas. The SECOND "
            "attached image is slide 1, the cover: use it ONLY as the reference for font family, weight, text colour and margins; "
            "never copy its words. " if background else
