@@ -1750,7 +1750,7 @@ async function act(el) {
     }
     case "feed-retry":
       await run(() => api("/api/growth/content/rhythm", { method: "POST", body: JSON.stringify({ service: d.service, retry: true }) }),
-        (r) => r.failed?.length ? `${r.created} ideas prepared; ${r.failed.length} day(s) could not be prepared.` : `${r.created} ideas prepared for the week.`).catch(() => {});
+        (r) => r.failed?.length ? `${r.created} ideas prepared; ${r.failed.length} day(s) could not be prepared.` : r.created ? `${r.created} ideas prepared for the week.` : "Every posting day already has a post. Reject one, or add posting days in Agent settings.").catch(() => {});
       return;
     case "approve-all-ideas": {
       const ideas = waitingPosts(s.id).filter((i) => postStatus(i).step === 1);

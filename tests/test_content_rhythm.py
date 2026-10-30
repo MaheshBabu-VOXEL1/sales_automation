@@ -297,6 +297,26 @@ class ContentRhythmTest(DraftOutputsTest):
         with closing(server.connect()) as db, db:
             return growth.content_action(db, server.run, item["id"], {"action": action, "revision": item["revision"]})
 
+    def test_make_new_posts_replaces_a_days_rejected_post(self):
+        # Sir rejected every post, then Make new posts made nothing: the days still counted as done.
+        self.agent(days=list(range(7)), weeks_ahead=1)
+        item = self.propose()
+        response = {"title": "Daily rhythm", "body": json.dumps([
+            {"title": "Clash detection basics", "brief": "Explain clash detection", "time": "16:00", "channel": "Facebook"}]), "model": "test"}
+        with patch.object(draft_outputs, "generate", return_value=response):
+            content_rhythm.propose_week(server, "bim", retry=True)
+            before = {r["due"] for r in self.sql("SELECT due FROM growth_items WHERE kind='content' AND state='pending'")}
+            self.assertIn(item["due"], before)
+            count = len(self.sql("SELECT id FROM growth_items WHERE kind='content'"))
+            self.assertEqual(content_rhythm.propose_week(server, "bim", retry=True)["created"], 0)  # a day with a live post is left alone
+            item = self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]
+            with closing(server.connect()) as db, db:
+                growth.save_item(db, server.run, item["id"], {"action": "reject", "revision": item["revision"]})
+            self.assertEqual(content_rhythm.propose_week(server, "bim", retry=True)["created"], 1)
+        fresh = self.sql("SELECT * FROM growth_items WHERE kind='content' AND state='pending' AND due=?", (item["due"],))
+        self.assertEqual([r["title"] for r in fresh], ["Clash detection basics"])
+        self.assertEqual(len(self.sql("SELECT id FROM growth_items WHERE kind='content'")), count + 1)
+
     def test_one_approval_after_the_post_is_made(self):
         # Sir: approve once, after the image. A new idea is prepared straight away.
         item = self.propose()

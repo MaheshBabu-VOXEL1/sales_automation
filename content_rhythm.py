@@ -463,6 +463,10 @@ def propose_week(api, service, retry=False):
         with closing(api.connect()) as db, db:
             for day in days:
                 api.run(db, "DELETE FROM content_rhythm_days WHERE service=? AND day=? AND state='failed'", (service, day))
+                # Make new posts (sir): a day whose posts were all rejected gets a new one.
+                api.run(db, """DELETE FROM content_rhythm_days WHERE service=? AND day=? AND state='ready' AND NOT EXISTS (
+                    SELECT 1 FROM growth_items i JOIN content_rhythm_posts p ON p.item_id=i.id
+                    WHERE i.service=? AND i.kind='content' AND i.due=? AND i.state<>'rejected')""", (service, day, service, day))
     created, failed = 0, []
     for day in days:
         with closing(api.connect()) as db:
