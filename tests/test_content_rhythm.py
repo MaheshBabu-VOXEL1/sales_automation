@@ -405,6 +405,23 @@ class ContentRhythmTest(DraftOutputsTest):
             row = self.sql("SELECT image_data, rule_warning FROM content_rhythm_posts WHERE item_id=?", (item["id"],))[0]
             self.assertEqual((row["image_data"], row["rule_warning"]), ("fixed", warning))
 
+    def test_instruction_on_format_turns_the_post_into_a_carousel(self):
+        # Sir: "use carousel style to show each step". Only the image is checked, so a format rule switches the post, not the picture.
+        self.agent(instructions="Use a carousel to show steps")
+        item = self.propose()
+        self.sql("UPDATE content_rhythm_posts SET format='single'")
+        missed = [{"rule": "Use a carousel to show steps", "applies_to": "format"}]
+        with patch.dict(os.environ, {"GEMINI_IMAGE_MODEL": "test-image", "GEMINI_API_KEY": "key"}), patch.object(draft_outputs, "generate", return_value=GOOD), \
+                patch.object(content_images, "generate", return_value="cover") as make, patch.object(content_images, "check_rules", return_value=missed) as check, \
+                patch.object(content_images, "background_plate", return_value="plate"), patch.object(content_images, "generate_slide", return_value="slide"):
+            content_rhythm.prepare_approved(server)
+        self.assertEqual(make.call_count, 1)  # no image redo for a format rule
+        self.assertEqual(check.call_args.args[4], "single")
+        row = self.sql("SELECT format, slide_images, rule_warning FROM content_rhythm_posts WHERE item_id=?", (item["id"],))[0]
+        self.assertEqual(row["format"], "carousel")
+        self.assertTrue(json.loads(row["slide_images"]))
+        self.assertEqual(row["rule_warning"], "")
+
     def test_edit_invalidates_both_approvals(self):
         item = self.propose()
         with patch.object(draft_outputs, "generate", return_value=GOOD):

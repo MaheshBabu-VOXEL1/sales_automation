@@ -175,6 +175,7 @@ class ImageGenerationTest(unittest.TestCase):
         self.assertEqual(missed,[{"rule":"Dark background","applies_to":"image"}])
         parts = json.loads(network.call_args.args[0].data)["contents"][0]["parts"]
         self.assertEqual(parts[0]["inline_data"]["data"],"aW1n")  # Gemini looks at the finished image
+        self.assertIn("a single image, not a carousel", parts[1]["text"])  # format rules are judged on the post's format
         api.reserve_ai_draft.assert_called_once_with(operation="content_check")
         self.assertIsNone(content_images.check_rules(api,"aW1n","Caption",{}))  # no instructions, no check
         with patch.dict(os.environ,{"GEMINI_API_KEY":"key"}), patch.object(content_images.urllib.request,"urlopen",side_effect=OSError("down")):

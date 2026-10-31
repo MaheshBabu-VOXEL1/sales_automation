@@ -514,7 +514,8 @@ def proposals(api, service, day=None):
     if agent:
         facts["agent_settings"] = agent_facts(agent)
         guidance += (f" Propose exactly one post for this day, published at {agent['post_time']}. Follow agent_settings: write for its audience and regions, "
-                     "serve its goal and call to action, keep its tone, never mention what it forbids, follow its standing_instructions, and pick the post's type so the week follows its content mix.")
+                     "serve its goal and call to action, keep its tone, never mention what it forbids, follow its standing_instructions, and pick the post's type so the week follows its content mix. "
+                     "If standing_instructions say when to use a carousel or a single image, that decides the format.")
         if agent["formats"] != ["single", "carousel"] and len(agent["formats"]) == 1:
             guidance += f" Every post's format must be \"{agent['formats'][0]}\"."
     try:
@@ -629,18 +630,21 @@ def prepare_approved(api):
                     samples = json.loads(edit["samples"]) if edit["samples"] else []
                 image = content_images.generate(api, {**output, "graphic": graphic}, workflow["brief"], config, samples,
                                                 edit=(edit["edit_image"], edit["edit_note"]) if edit["edit_image"] else None)
-                # Sir's Instructions box must be followed: check the post, fix the image once, and flag whatever is still missed.
-                missed = content_images.check_rules(api, image, output["body"], config)
+                # Sir's Instructions box must be followed: check the post, fix the format and image once, and flag whatever is still missed.
+                with closing(api.connect()) as db:
+                    fmt = api.run(db, "SELECT format FROM content_rhythm_posts WHERE item_id=?", (item["id"],)).fetchone()["format"]
+                missed = content_images.check_rules(api, image, output["body"], config, fmt)
+                other = "single" if fmt == "carousel" else "carousel"
+                if missed and any(m["applies_to"] == "format" for m in missed) and other in (agent_of(config) or {"formats": [other]})["formats"]:
+                    fmt, missed = other, [m for m in missed if m["applies_to"] != "format"]  # e.g. "use a carousel for steps"
                 if missed and any(m["applies_to"] == "image" for m in missed):
                     fix = ("Follow these rules the image missed, even if that means replacing its pictures or background completely: "
                            + "; ".join(m["rule"] for m in missed if m["applies_to"] == "image"))
                     image = content_images.generate(api, {**output, "graphic": graphic}, workflow["brief"], config, edit=(image, fix))
-                    missed = content_images.check_rules(api, image, output["body"], config)
+                    missed = content_images.check_rules(api, image, output["body"], config, fmt)
                 warning = ("Not followed: " + "; ".join(m["rule"] for m in missed))[:500] if missed else ""
                 slides = []
-                with closing(api.connect()) as db:
-                    carousel = api.run(db, "SELECT format FROM content_rhythm_posts WHERE item_id=?", (item["id"],)).fetchone()["format"] == "carousel"
-                if carousel:
+                if fmt == "carousel":
                     # Slides 2 onwards are drawn on the cover's text-free background in its font, so all match it (and cannot copy its headline).
                     points = draft_outputs.carousel_points(graphic, output["body"])
                     background = content_images.background_plate(api, image, config)
@@ -652,7 +656,7 @@ def prepare_approved(api):
                     updated = api.run(db, "UPDATE growth_items SET revision=revision+1,updated_at=? WHERE id=? AND revision=? AND state='pending'", (growth.stamp(),item["id"],output["revision"]))
                     if updated.rowcount != 1:
                         raise growth.Conflict("Post changed during graphic generation; output discarded.")
-                    api.run(db, "UPDATE content_rhythm_posts SET image_data=?,slide_images=?,rule_warning=?,preparation='ready',error='',edit_image='',edit_note='' WHERE item_id=? AND idea_approved=1", (image,json.dumps(slides) if slides else "",warning,item["id"]))
+                    api.run(db, "UPDATE content_rhythm_posts SET format=?,image_data=?,slide_images=?,rule_warning=?,preparation='ready',error='',edit_image='',edit_note='' WHERE item_id=? AND idea_approved=1", (fmt,image,json.dumps(slides) if slides else "",warning,item["id"]))
         except Exception as exc:
             # The post shows only a safe summary; the real cause goes to the server log (exception text never holds the API key).
             logging.warning("Preparing content post %s failed: %s: %s", item["id"], type(exc).__name__, str(exc)[:300])
