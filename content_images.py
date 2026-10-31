@@ -49,7 +49,7 @@ LOGO_SPACE = logo_space()
 def logo_placement(brief):
     """(corner, scale, badge) for the logo from the change notes in the brief, oldest first; top right, normal size, white otherwise.
 
-    badge is "white" or "dark" (sir: "change the logo of voxel1 with black background")."""
+    badge is "white", "dark" (sir: "change the logo of voxel1 with black background") or "match" (the image's own colour there)."""
     corner, scale, badge = "top-right", 1.0, "white"
     # Sentence by sentence: in "Dark background. Logo bottom left." only the second is about the logo.
     notes = [s for n in re.findall(r"Change requested: (.*)", brief or "") for s in re.split(r"[.;!?]+", n.lower())]
@@ -67,7 +67,9 @@ def logo_placement(brief):
             scale *= 1.3
         elif word("smaller|reduce|decrease|shrink"):
             scale *= 0.75
-        if word("black|dark|navy"):
+        if word("match|matches|matching|same|blend|blends|transparent|no background|without background"):
+            badge = "match"  # sir: "logo background matches the background colour of image"
+        elif word("black|dark|navy"):
             badge = "dark"
         elif word("white|light"):
             badge = "white"
@@ -312,26 +314,32 @@ def normalize(data, size=SIZE, logo=("top-right", 1.0, "white")):
 def add_logo(image, corner="top-right", scale=1.0, colour="white"):
     """The real logo in the given corner, on a rounded badge so it reads on any background.
 
-    White badge by default; on a dark badge the grey lettering turns white and the coloured mark stays as it is."""
-    from PIL import Image, ImageDraw
+    White badge by default. "dark" is near-black; "match" takes the image's own colour behind the badge. On a dark
+    badge the grey lettering turns white and the coloured mark stays as it is."""
+    from PIL import Image, ImageDraw, ImageStat
     with Image.open(LOGO) as source:
         logo = source.convert("RGBA")
-    if colour == "dark":
-        # Only the lettering turns white; the shield (up to the first empty column after it) keeps its own colours.
-        empty = [x for x in range(logo.width) if not any(logo.getpixel((x, y))[3] for y in range(logo.height))]
-        first = next(x for x in range(logo.width) if x not in empty)
-        mark = next((x for x in empty if x > first), 0)
-        logo.putdata([(255, 255, 255, p[3]) if i % logo.width > mark else p for i, p in enumerate(logo.getdata())])
     width = round(image.width * 0.24 * scale)
-    logo = logo.resize((width, round(logo.height * width / logo.width)), Image.Resampling.LANCZOS)
     pad, margin = round(width * 0.07), round(image.width * 0.04)
-    badge = Image.new("RGBA", (logo.width + 2 * pad, logo.height + 2 * pad), (0, 0, 0, 0))
-    ImageDraw.Draw(badge).rounded_rectangle((0, 0, badge.width - 1, badge.height - 1), radius=pad,
-        fill=(12, 14, 18, 240) if colour == "dark" else (255, 255, 255, 240))
+    size = (width + 2 * pad, round(logo.height * width / logo.width) + 2 * pad)
+    vertical, horizontal = corner.split("-")
+    x = {"left": margin, "center": (image.width - size[0]) // 2, "right": image.width - size[0] - margin}[horizontal]
+    y = margin if vertical == "top" else image.height - size[1] - margin
+    fill = (255, 255, 255, 240)
+    if colour == "dark":
+        fill = (12, 14, 18, 240)
+    elif colour == "match":
+        fill = (*map(round, ImageStat.Stat(image.convert("RGB").crop((x, y, x + size[0], y + size[1]))).median), 255)
+    if 0.299 * fill[0] + 0.587 * fill[1] + 0.114 * fill[2] < 140:
+        # Only the lettering turns white; the shield (up to the first empty column after it) keeps its own colours.
+        empty = [c for c in range(logo.width) if not any(logo.getpixel((c, r))[3] for r in range(logo.height))]
+        first = next(c for c in range(logo.width) if c not in empty)
+        mark = next((c for c in empty if c > first), 0)
+        logo.putdata([(255, 255, 255, p[3]) if i % logo.width > mark else p for i, p in enumerate(logo.getdata())])
+    logo = logo.resize((width, size[1] - 2 * pad), Image.Resampling.LANCZOS)
+    badge = Image.new("RGBA", size, (0, 0, 0, 0))
+    ImageDraw.Draw(badge).rounded_rectangle((0, 0, size[0] - 1, size[1] - 1), radius=pad, fill=fill)
     badge.alpha_composite(logo, (pad, pad))
     image = image.convert("RGBA")
-    vertical, horizontal = corner.split("-")
-    x = {"left": margin, "center": (image.width - badge.width) // 2, "right": image.width - badge.width - margin}[horizontal]
-    y = margin if vertical == "top" else image.height - badge.height - margin
     image.alpha_composite(badge, (x, y))
     return image.convert("RGB")
