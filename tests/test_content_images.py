@@ -145,6 +145,25 @@ class ImageGenerationTest(unittest.TestCase):
         with Image.open(io.BytesIO(base64.b64decode(plate))) as image:
             self.assertEqual(image.getpixel((image.width-60,60)),(11,37,69))  # no logo badge on the background
 
+    def test_standing_instructions_reach_every_image_and_can_place_the_logo(self):
+        # Sir: one box in Agent settings for rules like "dark background", followed by every image.
+        config = {"agent": {"instructions": "Dark background. Never squeeze the logo. Logo bottom left."}}
+        api = SimpleNamespace(reserve_ai_draft=Mock())
+        for call in ("cover", "slide"):
+            response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
+                "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
+            with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+                if call == "cover":
+                    encoded = content_images.generate(api,{"title":"T","body":"C"},"Brief",config)
+                else:
+                    encoded = content_images.generate_slide(api,"Y292ZXI=",{"title":"T","body":"C"},2,["Scan","Clean"],"Brief",config)
+            text = json.loads(network.call_args.args[0].data)["contents"][0]["parts"][-1]["text"]
+            self.assertIn("Dark background. Never squeeze the logo.",text)
+            self.assertIn(content_images.logo_space("bottom-left"),text)
+            with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
+                self.assertGreater(min(image.getpixel((60,image.height-60))),230)  # logo badge bottom left, from the instructions
+        self.assertEqual(content_images.standing({}), "")
+
     def test_budget_failure_never_calls_google(self):
         api = SimpleNamespace(reserve_ai_draft=Mock(side_effect=ValueError("Budget exhausted")))
         with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}),patch.object(content_images.urllib.request,"urlopen") as network:

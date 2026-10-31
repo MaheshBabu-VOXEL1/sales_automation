@@ -860,6 +860,7 @@ function agentPage() {
     <section class="ag-card"><h3>Voice &amp; rules</h3>
       <label>Tone<input type="text" maxlength="200" data-ag="tone" value="${esc(a.tone)}"></label>
       <label>Never mention<textarea rows="2" maxlength="500" data-ag="never_mention">${esc(a.never_mention)}</textarea></label>
+      <label>Instructions for every post and image<textarea rows="3" maxlength="1000" data-ag="instructions" placeholder="e.g. Dark background. Never squeeze the logo. Real site photos, not cartoons.">${esc(a.instructions || "")}</textarea></label>
       <div class="ag-row"><b>Max hashtags</b><span class="ag-step"><button type="button" data-act="ag-tags" data-step="-1" aria-label="Fewer hashtags" ${a.max_hashtags <= 0 ? "disabled" : ""}>−</button><output>${a.max_hashtags}</output><button type="button" data-act="ag-tags" data-step="1" aria-label="More hashtags" ${a.max_hashtags >= 10 ? "disabled" : ""}>+</button></span></div></section>
     <section class="ag-card"><div class="ag-head"><h3>Quality samples</h3><small>${ids.length} saved</small></div>
       <div class="ag-samples">${ids.map((id) => `<span class="ag-sample"><img src="/api/growth/style-samples/${service}/${id}.jpg" alt="Saved quality sample"><button type="button" data-act="ag-sample-remove" data-id="${id}" aria-label="Remove sample">×</button></span>`).join("")}

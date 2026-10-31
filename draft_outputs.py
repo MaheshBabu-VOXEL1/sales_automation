@@ -347,7 +347,7 @@ def create(api, service, kind, lead_id=None, slot=1, day=None, item_id=None, rev
                 facts["agent_settings"] = content_rhythm.agent_facts(agent)
                 max_tags = agent["max_hashtags"]
                 guidance += (f"\nFollow agent_settings: write for its audience and regions, end with its call to action, keep its tone, "
-                             f"never mention what it forbids, and use at most {max_tags} hashtags.")
+                             f"never mention what it forbids, follow its standing_instructions, and use at most {max_tags} hashtags.")
         api.reserve_ai_draft(operation=kind + "_draft")
         output = generate(kind, service, facts, guidance, samples, max_tags)
         with closing(api.connect()) as db, db:

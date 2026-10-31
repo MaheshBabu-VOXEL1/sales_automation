@@ -170,7 +170,8 @@ class ContentRhythmTest(DraftOutputsTest):
         for bad in ({"days": []}, {"mix": {"educational": 50, "capability": 30, "cta": 30}}, {"formats": []}, {"post_time": "25:00"}, {"weeks_ahead": 6}, {"goal": "Sales"}, {"image_size": "9:16"}):
             with self.assertRaises(ValueError):
                 self.agent(**bad)
-        saved = self.agent(days=[1, 3], post_time="10:30", weeks_ahead=1, image_size="1:1")
+        saved = self.agent(days=[1, 3], post_time="10:30", weeks_ahead=1, image_size="1:1", instructions="Dark background")
+        self.assertEqual(content_rhythm.agent_facts(saved["agent"])["standing_instructions"], "Dark background")
         with closing(server.connect()) as db:
             snap = content_rhythm.snapshot(db, server.run)
         self.assertEqual(snap["agents_saved"], ["bim"])

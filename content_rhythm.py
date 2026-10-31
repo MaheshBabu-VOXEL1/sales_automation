@@ -326,6 +326,7 @@ AGENT_DEFAULTS = {
     "formats": ["single", "carousel"], "image_size": "4:5",
     "tone": "Simple, professional, never aggressive",
     "never_mention": "Pricing, discounts, free pilots or trials, client names without approval",
+    "instructions": "",  # sir's standing rules in his own words, for every caption and image
     "max_hashtags": 3,
 }
 
@@ -396,7 +397,8 @@ def save_agent(db, run, service, payload):
              "send_to": growth.text(a, "send_to", 200), "cta": growth.text(a, "cta", 120),
              "audience": _chips(a.get("audience"), "audiences"), "regions": _chips(a.get("regions"), "regions"),
              "days": sorted(days), "post_time": time, "weeks_ahead": a["weeks_ahead"], "mix": mix, "formats": formats, "image_size": a.get("image_size", "4:5"),
-             "tone": growth.text(a, "tone", 200), "never_mention": growth.text(a, "never_mention", 500), "max_hashtags": a["max_hashtags"]}
+             "tone": growth.text(a, "tone", 200), "never_mention": growth.text(a, "never_mention", 500), "max_hashtags": a["max_hashtags"],
+             "instructions": growth.text(a, "instructions", 1000)}
     config = {**json.loads(current["config"]), "agent": agent, "publish": time}
     updated = run(db, "UPDATE content_rhythm_config SET config=?, revision=revision+1 WHERE service=? AND revision=?", (json.dumps(config), service, current["revision"]))
     if updated.rowcount != 1:
@@ -409,7 +411,8 @@ def agent_facts(agent):
     """What Gemini is told about the offering's goal, audience and voice."""
     return {"goal": agent["goal"], "call_to_action": agent["cta"],
             "audience": [c["name"] for c in agent["audience"] if c["on"]], "regions": [c["name"] for c in agent["regions"] if c["on"]],
-            "content_mix_percent": agent["mix"], "tone": agent["tone"], "never_mention": agent["never_mention"]}
+            "content_mix_percent": agent["mix"], "tone": agent["tone"], "never_mention": agent["never_mention"],
+            **({"standing_instructions": agent["instructions"]} if agent.get("instructions") else {})}
 
 
 def plan_days(rhythm, today=None):
@@ -508,7 +511,7 @@ def proposals(api, service, day=None):
     if agent:
         facts["agent_settings"] = agent_facts(agent)
         guidance += (f" Propose exactly one post for this day, published at {agent['post_time']}. Follow agent_settings: write for its audience and regions, "
-                     "serve its goal and call to action, keep its tone, never mention what it forbids, and pick the post's type so the week follows its content mix.")
+                     "serve its goal and call to action, keep its tone, never mention what it forbids, follow its standing_instructions, and pick the post's type so the week follows its content mix.")
         if agent["formats"] != ["single", "carousel"] and len(agent["formats"]) == 1:
             guidance += f" Every post's format must be \"{agent['formats'][0]}\"."
     try:
