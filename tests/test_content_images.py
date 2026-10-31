@@ -107,10 +107,11 @@ class ImageGenerationTest(unittest.TestCase):
 
     def test_logo_stays_top_right_unless_a_note_moves_or_resizes_it(self):
         place = content_images.logo_placement
-        self.assertEqual(place(""), ("top-right", 1.0))
-        self.assertEqual(place("Brief\n\nChange requested: Lighter background, crane on the right"), ("top-right", 1.0))  # not about the logo
-        self.assertEqual(place("Change requested: put the logo bottom-left"), ("bottom-left", 1.0))
-        self.assertEqual(place("Change requested: logo at the bottom\n\nChange requested: make the logo bigger"), ("bottom-right", 1.3))
+        self.assertEqual(place(""), ("top-right", 1.0, "white"))
+        self.assertEqual(place("Brief\n\nChange requested: Lighter background, crane on the right"), ("top-right", 1.0, "white"))  # not about the logo
+        self.assertEqual(place("Change requested: put the logo bottom-left"), ("bottom-left", 1.0, "white"))
+        self.assertEqual(place("Change requested: logo at the bottom\n\nChange requested: make the logo bigger"), ("bottom-right", 1.3, "white"))
+        self.assertEqual(place("Change requested: change the logo of voxel1 with black background"), ("top-right", 1.0, "dark"))
         response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
             "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
         api = SimpleNamespace(reserve_ai_draft=Mock())
@@ -120,6 +121,10 @@ class ImageGenerationTest(unittest.TestCase):
         with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
             self.assertGreater(min(image.getpixel((60,image.height-60))),230)  # badge bottom left
             self.assertEqual(image.getpixel((image.width-60,60)),(11,37,69))  # top right left alone
+        with Image.open(io.BytesIO(image_bytes())) as plain:
+            dark = content_images.add_logo(plain.convert("RGB"), "top-right", 1.0, "dark")
+        margin, pad = round(dark.width * 0.04), round(dark.width * 0.24 * 0.07)
+        self.assertLess(max(dark.getpixel((dark.width - margin - pad // 2, margin + 2 * pad))),40)  # black badge from the note
 
     def test_carousel_slide_is_made_from_the_cover(self):
         response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
