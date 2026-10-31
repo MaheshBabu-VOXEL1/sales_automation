@@ -1024,6 +1024,7 @@ function feedCard(i, nav = "") {
     <div class="rf-head"><div class="rf-who"><span class="rf-avatar">${initials}</span><span><b>${esc(agent)}</b><small>${stage === "post" ? "" : `<em class="rf-state ${badge[1]}">${badge[0]}</em> · `}v${i.revision} · ${esc(i.channel)} · ${esc(i.due ? `${dayLabel(i.due)}${i.due_time ? ", " + i.due_time : ""}` : ago(i.updated_at))}</small></span></div>${nav || `<span class="rf-badge ${badge[1]}">${badge[0]}</span>`}</div>
     ${feedVisual(i, stage)}
     ${notes.length && stage === "post" ? '<div class="rf-revised">Revised by the agent from your notes — review again.</div>' : ""}
+    ${stage === "post" && contentRhythmPost(i.id)?.rule_warning ? `<div class="rf-rulewarn">${esc(contentRhythmPost(i.id).rule_warning)}. Tap Changes to fix it.</div>` : ""}
     <div class="rf-caption">${body}${cap.tags && stage !== "revising" ? `<span class="rf-tags">${esc(cap.tags)}</span>` : ""}</div>
     ${notes.length ? `<div class="rf-comments">${notes.map((n) => `<div><span><b>You</b>  ${esc(n)}</span><small>${stage === "revising" ? "Sent to agent" : "Applied"}</small></div>`).join("")}</div>` : ""}
     ${contentRhythmPost(i.id)?.error ? `<p class="rf-error" role="alert">${esc(contentRhythmPost(i.id).error)}</p>` : ""}</div>

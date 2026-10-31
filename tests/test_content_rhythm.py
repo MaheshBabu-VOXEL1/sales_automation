@@ -391,6 +391,20 @@ class ContentRhythmTest(DraftOutputsTest):
             content_rhythm.request_changes(db, server.run, item["id"], {"revision": ready["revision"], "note": "Same background on all slides"})
         self.assertEqual(self.sql("SELECT slide_images FROM content_rhythm_posts WHERE item_id=?", (item["id"],))[0]["slide_images"], "")
 
+    def test_instruction_check_fixes_the_image_or_flags_the_post(self):
+        # Sir: the Instructions box must be followed. A missed image rule gets one fix; anything still missed is shown on the post.
+        self.agent(instructions="Dark background")
+        for checks, warning in (([[{"rule": "Dark background", "applies_to": "image"}], []], ""),
+                                ([[{"rule": "Dark background", "applies_to": "image"}], [{"rule": "Dark background", "applies_to": "image"}]], "Not followed: Dark background")):
+            self.sql("DELETE FROM content_rhythm_posts"); self.sql("DELETE FROM content_workflow"); self.sql("DELETE FROM growth_items")
+            self.sql("DELETE FROM content_rhythm_days")
+            item = self.propose()
+            with patch.dict(os.environ, {"GEMINI_IMAGE_MODEL": "test-image", "GEMINI_API_KEY": "key"}), patch.object(draft_outputs, "generate", return_value=GOOD),                     patch.object(content_images, "generate", side_effect=["first", "fixed"]) as make, patch.object(content_images, "check_rules", side_effect=checks):
+                content_rhythm.prepare_approved(server)
+            self.assertEqual(make.call_args_list[1].kwargs["edit"], ("first", "Follow these rules the image missed, even if that means replacing its pictures or background completely: Dark background"))
+            row = self.sql("SELECT image_data, rule_warning FROM content_rhythm_posts WHERE item_id=?", (item["id"],))[0]
+            self.assertEqual((row["image_data"], row["rule_warning"]), ("fixed", warning))
+
     def test_edit_invalidates_both_approvals(self):
         item = self.propose()
         with patch.object(draft_outputs, "generate", return_value=GOOD):

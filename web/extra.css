@@ -805,3 +805,5 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 
 /* Empty Review: start the agent's ideas by hand (sir's "create fresh ones") */
 .rf-make { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; width: 100%; max-width: 300px; }
+/* An Instructions-box rule the finished post still missed (sir: the rules must be followed). */
+.rf-rulewarn { margin: 8px 16px 0; padding: 8px 12px; border-radius: 10px; background: #fdecea; color: #a1281c; font-size: 13px; font-weight: 500; }

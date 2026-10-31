@@ -164,6 +164,22 @@ class ImageGenerationTest(unittest.TestCase):
                 self.assertGreater(min(image.getpixel((60,image.height-60))),230)  # logo badge bottom left, from the instructions
         self.assertEqual(content_images.standing({}), "")
 
+    def test_rule_check_reports_missed_rules_and_never_blocks(self):
+        answer = {"rules": [{"rule": "Dark background", "applies_to": "image", "followed": False},
+                            {"rule": "Short caption", "applies_to": "caption", "followed": True}]}
+        reply = io.BytesIO(json.dumps({"candidates": [{"content": {"parts": [{"text": json.dumps(answer)}]}}]}).encode())
+        api = SimpleNamespace(reserve_ai_draft=Mock())
+        config = {"agent": {"instructions": "Dark background. Short caption."}}
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key"}), patch.object(content_images.urllib.request,"urlopen",return_value=reply) as network:
+            missed = content_images.check_rules(api,"aW1n","Caption",config)
+        self.assertEqual(missed,[{"rule":"Dark background","applies_to":"image"}])
+        parts = json.loads(network.call_args.args[0].data)["contents"][0]["parts"]
+        self.assertEqual(parts[0]["inline_data"]["data"],"aW1n")  # Gemini looks at the finished image
+        api.reserve_ai_draft.assert_called_once_with(operation="content_check")
+        self.assertIsNone(content_images.check_rules(api,"aW1n","Caption",{}))  # no instructions, no check
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key"}), patch.object(content_images.urllib.request,"urlopen",side_effect=OSError("down")):
+            self.assertIsNone(content_images.check_rules(api,"aW1n","Caption",config))  # a failed check never blocks the post
+
     def test_budget_failure_never_calls_google(self):
         api = SimpleNamespace(reserve_ai_draft=Mock(side_effect=ValueError("Budget exhausted")))
         with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}),patch.object(content_images.urllib.request,"urlopen") as network:
