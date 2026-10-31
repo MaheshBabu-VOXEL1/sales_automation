@@ -112,11 +112,12 @@ class ImageGenerationTest(unittest.TestCase):
         self.assertEqual(place("Change requested: put the logo bottom-left"), ("bottom-left", 1.0, "white"))
         self.assertEqual(place("Change requested: logo at the bottom\n\nChange requested: make the logo bigger"), ("bottom-right", 1.3, "white"))
         self.assertEqual(place("Change requested: change the logo of voxel1 with black background"), ("top-right", 1.0, "dark"))
+        self.assertEqual(place("Change requested: logo on a blue background"), ("top-right", 1.0, content_images.COLOURS["blue"]))
         self.assertEqual(place("Change requested: logo with black background\n\nChange requested: voxel1 logo background matches the background colour of image"), ("top-right", 1.0, "match"))
         response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
             "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
         api = SimpleNamespace(reserve_ai_draft=Mock())
-        with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network, patch.object(content_images,"logo_settings",lambda api,brief: content_images.logo_placement(brief)):
             encoded = content_images.generate(api,{"title":"T","body":"C"},"Brief\n\nChange requested: logo bottom left",{})
         self.assertIn(content_images.logo_space("bottom-left"),json.loads(network.call_args.args[0].data)["contents"][0]["parts"][0]["text"])
         with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
@@ -129,6 +130,28 @@ class ImageGenerationTest(unittest.TestCase):
         with Image.open(io.BytesIO(image_bytes())) as plain:
             matched = content_images.add_logo(plain.convert("RGB"), "top-right", 1.0, "match")
         self.assertEqual(matched.getpixel((matched.width - margin - pad // 2, margin + 2 * pad)),(11,37,69))  # badge in the image's own colour
+
+    def test_any_logo_wording_is_read_by_gemini_once(self):
+        # Sir writes logo requests in his own words; Gemini turns them into the place, size and badge the app draws.
+        answer = {"corner": "bottom-left", "scale": 1.3, "badge": "match"}
+        reply = lambda: io.BytesIO(json.dumps({"candidates": [{"content": {"parts": [{"text": json.dumps(answer)}]}}]}).encode())
+        api = SimpleNamespace(reserve_ai_draft=Mock())
+        brief = "Brief\n\nChange requested: Dark background. The voxel1 logo background should blend with the picture, a bit bigger, lower left"
+        content_images._LOGO_READ.clear()
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key"}), patch.object(content_images.urllib.request,"urlopen",side_effect=lambda *a, **k: reply()) as network:
+            self.assertEqual(content_images.logo_settings(api, brief), ("bottom-left", 1.3, "match"))
+            self.assertEqual(content_images.logo_settings(api, brief), ("bottom-left", 1.3, "match"))  # slides reuse the reading
+        self.assertEqual(network.call_count, 1)
+        self.assertNotIn("Dark background", network.call_args.args[0].data.decode())  # only the logo sentences are sent
+        api.reserve_ai_draft.assert_called_once_with(operation="logo_note")
+        self.assertEqual(content_images.logo_settings(api, "Brief"), ("top-right", 1.0, "white"))  # no logo note, no request
+        content_images._LOGO_READ.clear()
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key"}), patch.object(content_images.urllib.request,"urlopen",side_effect=OSError("down")):
+            self.assertEqual(content_images.logo_settings(api, "Change requested: logo with black background"), ("top-right", 1.0, "dark"))  # keyword fallback
+        with Image.open(io.BytesIO(image_bytes())) as plain:
+            red = content_images.add_logo(plain.convert("RGB"), "top-right", 1.0, "#cc0000")
+        margin, pad = round(red.width * 0.04), round(red.width * 0.24 * 0.07)
+        self.assertEqual(red.getpixel((red.width - margin - pad // 2, margin + 2 * pad)), (204, 0, 0))  # any colour sir names
 
     def test_carousel_slide_is_made_from_the_cover(self):
         response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
@@ -168,7 +191,7 @@ class ImageGenerationTest(unittest.TestCase):
         for call in ("cover", "slide"):
             response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
                 "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
-            with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+            with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network, patch.object(content_images,"logo_settings",lambda api,brief: content_images.logo_placement(brief)):
                 if call == "cover":
                     encoded = content_images.generate(api,{"title":"T","body":"C"},"Brief",config)
                 else:
