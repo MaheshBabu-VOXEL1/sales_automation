@@ -58,6 +58,13 @@ class ImageGenerationTest(unittest.TestCase):
         self.assertIn(content_images.STYLE_DIRECTION["Editorial illustration"],text)
         self.assertNotIn(content_images.SAMPLE_GUIDE,text)
         self.assertIn("never a grid",text)  # a carousel brief must not become all slides in one image
+        self.assertNotIn("call_to_action",text)  # no CTA line unless sir's Instructions ask for one
+        response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{
+            "mimeType":"image/png", "data":base64.b64encode(image_bytes()).decode()}}]}}]}).encode())
+        with patch.dict(os.environ,{"GEMINI_API_KEY":"key","GEMINI_IMAGE_MODEL":"model"}), patch.object(content_images.urllib.request,"urlopen",return_value=response) as network:
+            content_images.generate(api,{"title":"Idea title","body":"Caption","graphic":plan},"Brief",{},cta="Try your first challenge")
+        text = json.loads(network.call_args.args[0].data)["contents"][0]["parts"][0]["text"]
+        self.assertIn('"Try your first challenge"',text.split("FINAL CHECK")[1])  # the CTA is one of the allowed words
 
     def test_sample_screenshots_go_with_the_image_request(self):
         response = io.BytesIO(json.dumps({"candidates":[{"content":{"parts":[{"inlineData":{

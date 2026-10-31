@@ -33,7 +33,7 @@ class ContentRhythmTest(DraftOutputsTest):
 
     def test_stale_image_is_discarded_if_idea_changes_during_generation(self):
         item=self.propose()
-        def changed(api,output,brief,config,samples=(),edit=None):
+        def changed(api,output,brief,config,samples=(),edit=None,cta=""):
             with closing(server.connect()) as db,db:
                 growth.save_item(db,server.run,item["id"],{**output,"title":"Revised idea"})
             return "discarded-image"
@@ -48,7 +48,7 @@ class ContentRhythmTest(DraftOutputsTest):
         from test_content_images import image_bytes
         import base64
         image = content_images.normalize(image_bytes())
-        def render(api,output,brief,config,samples=(),edit=None):
+        def render(api,output,brief,config,samples=(),edit=None,cta=""):
             with self.assertRaises(ValueError):
                 self.action(output,"approve-final")
             return image
@@ -350,7 +350,7 @@ class ContentRhythmTest(DraftOutputsTest):
         # Sir: a change note changes only what it asks, so the remake gets the image the post had.
         item = self.propose()
         calls = []
-        def render(api, output, brief, config, samples=(), edit=None):
+        def render(api, output, brief, config, samples=(), edit=None, cta=""):
             calls.append(edit)
             return f"image-{len(calls)}"
         with patch.dict(os.environ, {"GEMINI_IMAGE_MODEL": "test-image", "GEMINI_API_KEY": "key"}), patch.object(draft_outputs, "generate", return_value=GOOD), patch.object(content_images, "generate", side_effect=render):
@@ -421,6 +421,14 @@ class ContentRhythmTest(DraftOutputsTest):
         self.assertEqual(row["format"], "carousel")
         self.assertTrue(json.loads(row["slide_images"]))
         self.assertEqual(row["rule_warning"], "")
+
+    def test_single_images_carry_the_cta_when_instructions_ask(self):
+        # Sir: "For single card styles use single CTA text like contact to enroll, or try your first challenge".
+        agent = {**content_rhythm.AGENT_DEFAULTS, "cta": "Try your first challenge", "instructions": "For single card styles use single CTA text"}
+        self.assertEqual(content_rhythm.call_to_action({"agent": agent}, "single"), "Try your first challenge")
+        self.assertEqual(content_rhythm.call_to_action({"agent": agent}, "carousel"), "")
+        self.assertEqual(content_rhythm.call_to_action({"agent": {**agent, "instructions": "Dark background"}}, "single"), "")
+        self.assertEqual(content_rhythm.call_to_action({}, "single"), "")
 
     def test_edit_invalidates_both_approvals(self):
         item = self.propose()

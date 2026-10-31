@@ -4,6 +4,7 @@ import base64
 import io
 import logging
 import os
+import re
 from contextlib import closing
 from datetime import date, datetime, timezone, timedelta
 
@@ -584,6 +585,14 @@ def approve(db, run, item_id, payload):
     return dict(run(db, "SELECT * FROM growth_items WHERE id=?", (item_id,)).fetchone())
 
 
+def call_to_action(config, fmt):
+    """The CTA line a single image shows, only when sir's Instructions ask for one (else the image keeps to headline and points)."""
+    agent = agent_of(config)
+    if fmt != "single" or not agent or not re.search(r"\bcta\b|call[ -]to[ -]action", agent["instructions"], re.I):
+        return ""
+    return agent["cta"]
+
+
 def prepare_approved(api):
     """Prepare only explicitly approved ideas; no publication or automatic paid retry."""
     with closing(api.connect()) as db,db:
@@ -628,11 +637,12 @@ def prepare_approved(api):
                 if edit["edit_image"]:
                     # Editing: the current image already has the house style; only samples sent with this note go along.
                     samples = json.loads(edit["samples"]) if edit["samples"] else []
-                image = content_images.generate(api, {**output, "graphic": graphic}, workflow["brief"], config, samples,
-                                                edit=(edit["edit_image"], edit["edit_note"]) if edit["edit_image"] else None)
-                # Sir's Instructions box must be followed: check the post, fix the format and image once, and flag whatever is still missed.
                 with closing(api.connect()) as db:
                     fmt = api.run(db, "SELECT format FROM content_rhythm_posts WHERE item_id=?", (item["id"],)).fetchone()["format"]
+                cta = call_to_action(config, fmt)
+                image = content_images.generate(api, {**output, "graphic": graphic}, workflow["brief"], config, samples,
+                                                edit=(edit["edit_image"], edit["edit_note"]) if edit["edit_image"] else None, cta=cta)
+                # Sir's Instructions box must be followed: check the post, fix the format and image once, and flag whatever is still missed.
                 missed = content_images.check_rules(api, image, output["body"], config, fmt)
                 other = "single" if fmt == "carousel" else "carousel"
                 if missed and any(m["applies_to"] == "format" for m in missed) and other in (agent_of(config) or {"formats": [other]})["formats"]:
@@ -640,7 +650,7 @@ def prepare_approved(api):
                 if missed and any(m["applies_to"] == "image" for m in missed):
                     fix = ("Follow these rules the image missed, even if that means replacing its pictures or background completely: "
                            + "; ".join(m["rule"] for m in missed if m["applies_to"] == "image"))
-                    image = content_images.generate(api, {**output, "graphic": graphic}, workflow["brief"], config, edit=(image, fix))
+                    image = content_images.generate(api, {**output, "graphic": graphic}, workflow["brief"], config, edit=(image, fix), cta=cta)
                     missed = content_images.check_rules(api, image, output["body"], config, fmt)
                 warning = ("Not followed: " + "; ".join(m["rule"] for m in missed))[:500] if missed else ""
                 slides = []
