@@ -17,11 +17,11 @@ from provider_search import DEFAULT_GEMINI_MODEL, GEMINI, ProviderError, gemini_
 
 PURPOSES = ("First contact", "Follow-up")
 OFFER = {
-    "training": "BIM and Revit training for the firm's architects, engineers and project staff",
+    # From Voxel1's new website (voxel1-main-one.vercel.app), shared by the owner on 2026-10-31.
+    "training": "Voxel1 Academy: real BIM delivery challenges, checked automatically, with certificates by track (and BIM training for the firm's staff)",
     "bim": "BIM delivery support (modelling, coordination and documentation) on the firm's projects",
-    # No supplied descriptions yet: the team's strategy text and approved company facts are the only sources.
-    "vitals": "Vitals, a Voxel1 offering; describe it only from the team's strategy and approved company facts",
-    "xim": "XIM Platform, a Voxel1 offering; describe it only from the team's strategy and approved company facts",
+    "vitals": "VITALS, context-based site monitoring run by Voxel1: every space captured each week, compared with the model and reported by building, floor and space",
+    "xim": "XIM Platform, Intelligent Modelling: one model that produces the building's drawings, quantities, checks and site status, with AI agents and the team approving",
 }
 # Hard rules from the build spec, enforced in code rather than trusted to the prompt.
 RULES = (

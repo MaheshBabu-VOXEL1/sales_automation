@@ -1,18 +1,21 @@
 {
   "service": "vitals",
-  "version": "2026-10-30.1",
-  "captured_from": "https://voxel1.com (public website, copyright 2022), read 2026-10-30. The website has no page for VITALS; only company-level facts are known.",
-  "approval_note": "Website-published facts are the company's own public statements but have not yet been confirmed by the owner for sales use. Add VITALS product facts from the team (status owner_approved) to make posts as specific as BIM posts.",
+  "version": "2026-10-31.1",
+  "captured_from": "https://voxel1-main-one.vercel.app/#vitals (Voxel1's new website, sent by the owner), read 2026-10-31",
+  "approval_note": "Facts come from the new Voxel1 website the owner shared. Drafts that use them stay pending for human review. Change a fact's status to owner_approved once confirmed; set it to withdrawn to stop using it.",
   "facts": [
-    {"id": "company", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core"], "text": "Voxel1 Solutions Private Limited is a technology company based in India, serving the architecture, engineering and construction industry.", "source": "https://voxel1.com/contact-us/"},
-    {"id": "vision", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core"], "text": "Voxel1 was established to lead the AEC industry toward a much-needed technology upgrade and help clients benefit from efficient workflows using 3D data.", "source": "https://voxel1.com/about-us/"},
-    {"id": "mission", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core"], "text": "Voxel1 believes much of the schedule and budget uncertainty in construction can be removed with the right tools and workflows.", "source": "https://voxel1.com/about-us/"},
-    {"id": "team", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core"], "text": "Voxel1 is a team of designers, engineers, process managers and developers that takes an agile approach to custom solutions for each client.", "source": "https://voxel1.com/about-us/"}
+    {"id": "what_it_is", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core"], "text": "VITALS is context-based site monitoring: every space on site is captured, compared with the model and reported every week. It is run by Voxel1.", "source": "https://voxel1-main-one.vercel.app/#vitals"},
+    {"id": "context", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core"], "text": "Every capture, issue, note and status in VITALS is tied to its place in the model and answers four questions: where (building, floor, space), when (capture date and cycle), against what (design model and drawing stage) and who (an owner and a due date).", "source": "https://voxel1-main-one.vercel.app/#vitals"},
+    {"id": "outcomes", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core", "outputs"], "text": "VITALS delivers 360° capture of every space each cycle, comparison of each capture with the model, weekly status by building, floor and space, a 3D dashboard with every issue pinned in place, and a forecast finish from what was captured.", "source": "https://voxel1-main-one.vercel.app/#vitals"},
+    {"id": "qr", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core", "access"], "text": "A QR code in every space opens the model and latest drawings on any phone with no login, and a public link gives unlimited users across every partner.", "source": "https://voxel1-main-one.vercel.app/#vitals"},
+    {"id": "automation", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["automation"], "text": "Site capture, model comparison, issue logging, action tracking, overdue alerts, weekly reporting, forecast finish and drawing status are automated; the client decides what to fix first, who acts, when to escalate and what is accepted.", "source": "https://voxel1-main-one.vercel.app/#vitals"},
+    {"id": "agents", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["agents"], "text": "VITALS site agents work through every capture: a Progress Tracker, Issue Spotter, Action Chaser, Drawing Tracker, Forecaster and Report Writer, each finding with a place, an owner and evidence to approve.", "source": "https://voxel1-main-one.vercel.app/#vitals"},
+    {"id": "life_cycle", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["life-cycle"], "text": "VITALS covers the whole life cycle: pre-construction drawing control (stages S0 to S4, GFC tracking), construction progress every week, handover with concealed MEP recorded before it is hidden, and operations from the live model.", "source": "https://voxel1-main-one.vercel.app/#vitals"},
+    {"id": "no_extra_work", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core", "service"], "text": "Voxel1 captures the site on the agreed cycle, so it adds no work for the client's team, which simply receives the status.", "source": "https://voxel1-main-one.vercel.app/#vitals"},
+    {"id": "integrations", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["platform"], "text": "VITALS integrates with Outlook, WhatsApp, Autodesk Construction Cloud and Primavera, and runs on Android, iPhone and any browser.", "source": "https://voxel1-main-one.vercel.app/#vitals"},
+    {"id": "commercial", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["commercial"], "text": "VITALS is offered as a one-time implementation plus a monthly service.", "source": "https://voxel1-main-one.vercel.app/#vitals"}
   ],
   "missing": [
-    {"id": "what_it_is", "priority": "high", "question": "What is VITALS in one or two sentences: what does it do, and is it software, a service, or both?"},
-    {"id": "who_for", "priority": "high", "question": "Who is VITALS for (developers, contractors, PMCs, owners?) and what problem does it solve for them?"},
-    {"id": "features", "priority": "high", "question": "What are the three to five main features or benefits of VITALS that posts may mention?"},
-    {"id": "proof", "priority": "medium", "question": "Is VITALS live with any clients or projects, and may any name, region or result be mentioned?"}
+    {"id": "client_names", "priority": "medium", "question": "Which sites or clients using VITALS may posts name, if any?"}
   ]
 }

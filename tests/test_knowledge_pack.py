@@ -69,12 +69,14 @@ class KnowledgePackTest(unittest.TestCase):
             self.assertEqual(pack["service"], service)
             for fact in pack["facts"]:
                 self.assertIn(fact["status"], ("website_published", "owner_approved", "withdrawn"), fact["id"])
-                self.assertTrue(fact["source"].startswith("https://voxel1.com/"), fact["id"])
+                # The public site, or the new site the owner shared on 2026-10-31.
+                self.assertTrue(fact["source"].startswith(("https://voxel1.com/", "https://voxel1-main-one.vercel.app/")), fact["id"])
                 if not fact["use"]:
                     self.assertTrue(fact.get("hold_reason"), fact["id"])  # Every held fact says why.
             self.assertTrue(pack["missing"], service)
         self.assertTrue(any(m["id"] == "scan_capture" and m["priority"] == "high" for m in knowledge.load("bim")["missing"]))
-        self.assertTrue(any(m["id"] == "what_it_is" for m in knowledge.load("vitals")["missing"]))  # the product facts the team must supply
+        for service in ("vitals", "xim", "training"):  # each says what the product is, from the owner's new website
+            self.assertTrue(any(f["id"] == "what_it_is" for f in knowledge.load(service)["facts"]), service)
         self.assertIsNone(knowledge.load("unknown"))  # No pack: nothing is invented.
 
     def test_held_facts_never_selected_for_any_draft(self):
@@ -122,7 +124,7 @@ class KnowledgePackTest(unittest.TestCase):
         with patch("urllib.request.urlopen", return_value=gemini_reply(answer)) as urlopen:
             draft = ai_draft.write_draft({**self.lead_row(), "service": "training"}, "training", "First contact")
         prompt = json.loads(urlopen.call_args.args[0].data)["contents"][0]["parts"][0]["text"]
-        self.assertIn("BIM knowledge beyond the software", prompt)
+        self.assertIn("checked automatically", prompt)
         self.assertEqual(draft["knowledge_pack"], knowledge.version("training"))
 
     def test_rhythm_message_and_post_prompts_carry_pack(self):

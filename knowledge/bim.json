@@ -1,7 +1,7 @@
 {
   "service": "bim",
-  "version": "2026-10-15.1",
-  "captured_from": "https://voxel1.com (public website, copyright 2022), read 2026-10-15",
+  "version": "2026-10-31.1",
+  "captured_from": "https://voxel1.com (public website, copyright 2022), read 2026-10-15; Building Services facts from https://voxel1-main-one.vercel.app (new website, sent by the owner), read 2026-10-31",
   "approval_note": "Website-published facts are the company's own public statements but have not yet been confirmed by the owner for sales use. Drafts that use them stay pending for human review. Change a fact's status to owner_approved once confirmed; set it to withdrawn to stop using it.",
   "facts": [
     {"id": "company", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core"],
@@ -62,7 +62,19 @@
     {"id": "offices", "status": "website_published", "use": [], "tags": ["location"],
      "text": "Offices in Mumbai and Hyderabad; Bengaluru listed as opening soon.",
      "source": "https://voxel1.com/contact-us/",
-     "hold_reason": "Drafts must say India, never a city."}
+     "hold_reason": "Drafts must say India, never a city."},
+    {"id": "services_delivery", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core", "delivery"],
+     "text": "Voxel1 engineers run the project from design to handover, on XIM or on the client's own tools (Revit and Navisworks), while agents do the repeatable checks.",
+     "source": "https://voxel1-main-one.vercel.app/#services"},
+    {"id": "per_result", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core", "commercial"],
+     "text": "Building Services are priced per result: billed by design stage or package released, not by the hour.",
+     "source": "https://voxel1-main-one.vercel.app/#services"},
+    {"id": "service_lines", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core", "services"],
+     "text": "Service lines cover design development (concept to GFC), design management, project management (PMC), BIM strategy, modelling (LOD 200 to 500, CAD or scan to BIM, MEPF, reinforcement), coordination and drawings (including 4D and 5D), BIM management and QA/QC, automation, and training.",
+     "source": "https://voxel1-main-one.vercel.app/#services"},
+    {"id": "ten_years", "status": "website_published", "use": ["outreach", "post", "room"], "tags": ["core", "proof"],
+     "text": "Voxel1 has ten years of project delivery, with a team of about 50 people working alongside AI agents.",
+     "source": "https://voxel1-main-one.vercel.app/#services"}
   ],
   "missing": [
     {"id": "scan_capture", "priority": "high", "question": "Does Voxel1 carry out on-site laser scanning in Saudi Arabia or the GCC, or does it model only from point clouds the client supplies? (Scan-to-BIM outreach in Saudi Arabia depends on this.)"},
