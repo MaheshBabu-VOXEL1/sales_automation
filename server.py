@@ -36,6 +36,7 @@ import outlook
 import draft_outputs
 import rhythm_engine
 import social_publish
+import social_accounts
 import sys
 
 
@@ -840,6 +841,7 @@ class Handler(BaseHTTPRequestHandler):
                 snapshot = growth.snapshot(db, run)
                 snapshot["outlook"] = outlook.status(db, run)
                 snapshot["facebook"] = social_publish.status()
+                snapshot["social"] = social_accounts.status()
                 beat = run(db, "SELECT last_tick, last_ok, last_error, last_error_at FROM worker_heartbeat WHERE name='rhythm'").fetchone()
                 with worker_runtime_lock:
                     runtime = dict(worker_runtime)
@@ -1099,6 +1101,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Choose a content action.")
             if parts[2:] == ["facebook", "check"] and method == "POST":
                 self.respond(200, social_publish.check_connection())
+                return True
+            if len(parts) == 4 and parts[2] in social_accounts.CHECKS and parts[3] == "check" and method == "POST":
+                self.respond(200, social_accounts.CHECKS[parts[2]]())
                 return True
             if len(parts) == 5 and parts[2] == "content" and parts[3].isdigit() and parts[4] == "approve-final" and method == "POST":
                 import content_rhythm

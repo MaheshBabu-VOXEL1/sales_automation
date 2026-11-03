@@ -831,6 +831,12 @@ function addAgentChip(key, name) {
   if (list.length >= 20) { notice("Keep it to 20 or fewer.", true); return false; }
   list.push({ name, on: true }); return true;
 }
+// Company accounts, shared by every offering. Check reads the account name only; nothing is posted.
+const ACCOUNTS = [["facebook", "Facebook Page", "Publishes approved posts"], ["instagram", "Instagram", "Connected only, not publishing yet"], ["x", "X (Twitter)", "Connected only, not publishing yet"]];
+const connectedAccounts = () => `<section class="ag-card"><div class="ag-head"><h3>Connected accounts</h3><small>All offerings</small></div>
+  ${ACCOUNTS.map(([id, label, use]) => { const ready = (id === "facebook" ? S.growth.facebook : S.growth.social?.[id])?.configured;
+    return `<div class="ag-row"><span><b>${label}</b><small>${ready ? use : "Not set up: add its keys to the server"}</small></span><button type="button" class="rf-btn" data-act="ag-account-check" data-account="${id}" data-busy="Checking…" ${ready ? "" : "disabled"}>Check</button></div>`; }).join("")}
+  <p class="ag-note">Check confirms which account is connected. Nothing is posted to Instagram or X.</p></section>`;
 function agentPage() {
   const a = S.agentDraft, service = S.agentPage, ids = S.growth.content_rhythm?.style_sample_ids?.[service] || [];
   const total = MIX.reduce((sum, [k]) => sum + (Number(a.mix[k]) || 0), 0);
@@ -866,6 +872,7 @@ function agentPage() {
       <div class="ag-samples">${ids.map((id) => `<span class="ag-sample"><img src="/api/growth/style-samples/${service}/${id}.jpg" alt="Saved quality sample"><button type="button" data-act="ag-sample-remove" data-id="${id}" aria-label="Remove sample">×</button></span>`).join("")}
         ${ids.length < 6 ? `<label class="ag-sample add" aria-label="Add quality samples"><input type="file" id="ag-sample-input" accept="image/png,image/jpeg,image/webp" multiple hidden>+</label>` : ""}</div>
       <p class="ag-note">The agent matches new drafts to these. Samples attached in Changes with "Also use for future posts" are added here.</p></section>
+    ${connectedAccounts()}
     </div>
     <footer class="ag-foot"><button type="button" class="rf-btn" data-act="ag-discard">Discard</button><button type="button" class="rf-btn dark" data-act="ag-save" data-busy="Saving…">Save settings</button></footer></div>`;
 }
@@ -931,6 +938,12 @@ async function agentAct(d) {
       if (!confirm("Remove this quality sample?")) return;
       await run(() => api(`/api/growth/content/style-samples/${S.agentPage}/remove/${d.id}`, { method: "POST" }), "Sample removed.").catch(() => {});
       return;
+    case "ag-account-check": {
+      const name = Object.fromEntries(ACCOUNTS.map(([id, label]) => [id, label]))[d.account];
+      await run(() => api(`/api/growth/${d.account}/check`, { method: "POST" }),
+        (r) => `${name} connected: ${r.page_name || "@" + r.username}. Nothing was posted.`).catch(() => {});
+      return;
+    }
     case "ag-back": case "ag-discard":
       if (agentChanged() && !confirm("Discard your changes?")) return;
       S.agentPage = null; S.agentDraft = null; window.scrollTo({ top: 0 }); break;
