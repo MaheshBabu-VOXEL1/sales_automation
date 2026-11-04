@@ -69,6 +69,7 @@ class ContentRhythmTest(DraftOutputsTest):
         with closing(server.connect()) as db, db:
             approved = content_rhythm.approve_final(db, server.run, item["id"], item["revision"], PNG)
             server.run(db, "UPDATE content_workflow SET scheduled_at='2020-01-01T00:00:00+00:00' WHERE item_id=?", (item["id"],))
+        self.agent(auto_publish=True)
         import social_publish
         with patch.dict(os.environ, {"VOXEL1_CONTENT_AUTOMATION":"1"}), patch.object(server,"PUBLIC_NO_AUTH",False), patch.object(social_publish,"status",return_value={"configured":True}), patch.object(social_publish,"publish_facebook") as publish:
             content_rhythm.prepare_approved(server)
@@ -227,9 +228,14 @@ class ContentRhythmTest(DraftOutputsTest):
         with closing(server.connect()) as db, db:
             content_rhythm.approve_final(db, server.run, item["id"], item["revision"], PNG)
             server.run(db, "UPDATE content_workflow SET scheduled_at='2020-01-01T00:00:00+00:00' WHERE item_id=?", (item["id"],))
-        self.agent(auto_publish=False)
+            config = json.loads(server.run(db, "SELECT config FROM content_rhythm_config WHERE service='bim'").fetchone()["config"])
+            config.pop("agent", None)  # never saved Agent settings: held like the default (auto-publish off)
+            server.run(db, "UPDATE content_rhythm_config SET config=? WHERE service='bim'", (json.dumps(config),))
         import social_publish
         with patch.dict(os.environ, {"VOXEL1_CONTENT_AUTOMATION": "1"}), patch.object(server, "PUBLIC_NO_AUTH", False), patch.object(social_publish, "status", return_value={"configured": True}), patch.object(social_publish, "publish_facebook") as publish:
+            content_rhythm.prepare_approved(server)
+            publish.assert_not_called()
+            self.agent(auto_publish=False)
             content_rhythm.prepare_approved(server)
             publish.assert_not_called()
             self.agent(auto_publish=True)

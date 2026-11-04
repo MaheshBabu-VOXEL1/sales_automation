@@ -684,10 +684,10 @@ def prepare_approved(api):
             AND p.approved_revision=i.revision AND p.approved_png<>'' AND w.scheduled_at<>''
             AND w.publish_state NOT IN ('sending','uncertain','failed','sent')""")]
     with closing(api.connect()) as db:
-        held = {r["service"] for r in api.run(db, "SELECT service, config FROM content_rhythm_config") if (agent_of(json.loads(r["config"])) or {"auto_publish": True})["auto_publish"] is False}
+        released = {r["service"] for r in api.run(db, "SELECT service, config FROM content_rhythm_config") if (agent_of(json.loads(r["config"])) or AGENT_DEFAULTS)["auto_publish"] is True}
     for item in due:
-        if datetime.fromisoformat(item["scheduled_at"]) > datetime.now(timezone.utc) or item["service"] in held:
-            continue  # not due yet, or Agent settings hold this offering's approved posts for release
+        if datetime.fromisoformat(item["scheduled_at"]) > datetime.now(timezone.utc) or item["service"] not in released:
+            continue  # not due yet, or auto-publish is not switched on in this offering's saved Agent settings
         try:
             social_publish.publish_facebook(api, item["id"], item["revision"], base64.b64decode(item["approved_png"]))
         except (ValueError, RuntimeError):
