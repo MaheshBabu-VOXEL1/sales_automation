@@ -1104,7 +1104,7 @@ function ownFeed() {
   if (S.ownEdit && ownPost(S.ownEdit)) return ownEditor(ownPost(S.ownEdit));
   const target = S.feedTarget || "all";
   const posts = (S.growth.own_posts || []).filter((p) => target === "all" || p.service === target);
-  return `<div class="rf ag"><header class="ag-top"><b>Your posts</b><button type="button" class="rf-gear" data-act="ag-open" aria-label="Agent settings">⚙</button>
+  return `<div class="rf ag"><header class="ag-top"><button type="button" class="rf-logo" data-act="feed-nav" aria-label="${S.feedNav ? "Hide" : "Show"} the menu (Leads, Emails, Content)" aria-expanded="${Boolean(S.feedNav)}">V1</button><b>Your posts</b><button type="button" class="rf-gear" data-act="ag-open" aria-label="Agent settings">⚙</button>
       <span class="rf-select"><select id="feed-target" aria-label="Offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(svc(s.id).name)}</option>`).join("")}</select></span></header>
     <div class="ag-body"><button type="button" class="rf-btn dark" data-act="own-new" data-busy="Creating…">+ New post from your images</button>
       <p class="ag-note">Upload images made in your design tool, write a caption for each platform, test, then approve. Approved posts publish at their time to the Facebook Page and Instagram when Auto-publish is on in Agent settings.</p>
