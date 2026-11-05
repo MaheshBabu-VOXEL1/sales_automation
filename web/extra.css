@@ -826,3 +826,4 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .own-slot span { font-size: 26px; color: var(--rf-blue); }
 .own-slot small { font-size: 11.5px; color: var(--rf-muted); }
 .own-on { flex-direction: row !important; align-items: center; gap: 6px !important; }
+.own-main { padding: 10px 12px 16px; gap: 10px; }

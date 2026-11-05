@@ -1100,15 +1100,24 @@ function ownCard(p) {
       <span><b>${esc(p.title)}</b><small>${esc(svc(p.service).name)} · ${esc(p.scheduled_at ? contentTime(p.scheduled_at) : "No time set")}</small><span class="rf-pill ${cls}">${esc(label)}</span></span></div>
     ${OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("")}${ownTest(p)}<div class="own-actions">${actions}</div></section>`;
 }
+const OWN_TABS = [["review", "To review"], ["approved", "Approved"], ["published", "Published"]];
+const ownTab = (p) => p.state === "draft" ? "review" : p.state === "done" ? "published" : "approved";
 function ownFeed() {
   if (S.ownEdit && ownPost(S.ownEdit)) return ownEditor(ownPost(S.ownEdit));
-  const target = S.feedTarget || "all";
-  const posts = (S.growth.own_posts || []).filter((p) => target === "all" || p.service === target);
-  return `<div class="rf ag"><header class="ag-top"><button type="button" class="rf-logo" data-act="feed-nav" aria-label="${S.feedNav ? "Hide" : "Show"} the menu (Leads, Emails, Content)" aria-expanded="${Boolean(S.feedNav)}">V1</button><b>Your posts</b><button type="button" class="rf-gear" data-act="ag-open" aria-label="Agent settings">⚙</button>
-      <span class="rf-select"><select id="feed-target" aria-label="Offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(svc(s.id).name)}</option>`).join("")}</select></span></header>
-    <div class="ag-body"><button type="button" class="rf-btn dark" data-act="own-new" data-busy="Creating…">+ New post from your images</button>
-      <p class="ag-note">Upload images made in your design tool, write a caption for each platform, test, then approve. Approved posts publish at their time to the Facebook Page and Instagram when Auto-publish is on in Agent settings.</p>
-      ${posts.length ? posts.map(ownCard).join("") : `<div class="rf-empty"><b>No posts yet</b><span>Make your first post from your own images.</span></div>`}</div></div>`;
+  // The original Growth Engine layout (V1 menu, Agent settings, offering, tabs, footer), holding posts made from our own images.
+  const target = S.feedTarget || "all", tab = OWN_TABS.some(([id]) => id === S.feedTab) ? S.feedTab : "review";
+  const pool = (S.growth.own_posts || []).filter((p) => target === "all" || p.service === target);
+  const list = pool.filter((p) => ownTab(p) === tab), approved = pool.filter((p) => p.state === "approved");
+  const next = approved.map((p) => p.scheduled_at).filter(Boolean).sort()[0];
+  const on = SERVICES.filter((s) => S.growth.content_rhythm?.agents?.[s.id]?.auto_publish && (target === "all" || target === s.id));
+  return `<div class="rf">
+    <header class="rf-top"><div class="rf-brandrow"><div class="rf-brand"><button type="button" class="rf-logo" data-act="feed-nav" aria-label="${S.feedNav ? "Hide" : "Show"} the menu (Leads, Emails, Content)" aria-expanded="${Boolean(S.feedNav)}">V1</button><b>Growth Engine</b></div>
+      <span class="rf-tools"><button type="button" class="rf-gear" data-act="ag-open" aria-label="Agent settings"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button><span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></span></div>
+      <nav class="rf-tabs" aria-label="Post status">${OWN_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${pool.filter((p) => ownTab(p) === id).length}</span></button>`).join("")}</nav></header>
+    <div class="rf-main own-main">${tab === "review" ? `<button type="button" class="rf-btn dark" data-act="own-new" data-busy="Creating…">+ New post from your images</button>
+      <p class="ag-note">Upload images made in your design tool, write a caption for each platform, test, then approve. Approved posts publish at their time to the Facebook Page and Instagram only when Auto-publish is on in Agent settings.</p>` : ""}
+      ${list.length ? list.map(ownCard).join("") : `<div class="rf-empty"><b>Nothing here</b><span>${tab === "review" ? "Make a post from your own images." : tab === "approved" ? "Approved posts wait here for their time." : "Published posts appear here with their links."}</span></div>`}</div>
+    <footer class="rf-foot"><span><b>${approved.length}</b> approved · ${on.length ? `auto-publish on for ${esc(on.map((s) => s.name).join(", "))}` : "auto-publish off"}</span><span>${next ? `Next post ${esc(contentTime(next))}` : "Nothing scheduled"}</span></footer></div>`;
 }
 function ownEditor(p) {
   const d = S.ownDraft;
