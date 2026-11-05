@@ -1,0 +1,157 @@
+import io
+import json
+import os
+import unittest
+import urllib.error
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+from PIL import Image
+
+import content_rhythm
+import own_posts
+import server
+import test_social_publish
+
+FB, FacebookPublishTest = test_social_publish.FB, test_social_publish.FacebookPublishTest
+
+
+def picture(size=(1080, 1350), fmt="PNG"):
+    out = io.BytesIO()
+    Image.new("RGB", size, (20, 60, 140)).save(out, fmt)
+    return out.getvalue()
+
+
+class OwnPostsTest(unittest.TestCase):
+    """Posts from our own images: drafted, tested without posting, approved, then published once per platform."""
+    setUp, tearDown, request = FacebookPublishTest.setUp, FacebookPublishTest.tearDown, FacebookPublishTest.request
+
+    def made(self, when=timedelta(days=1), **plan):
+        post = self.request("POST", "/api/growth/own-posts", {"service": "xim"})[1]
+        at = datetime.now(own_posts.growth.IST) + when
+        body = {"revision": post["revision"], "title": "XIM launch", "link": "https://voxel1.com/live/",
+                "date": at.strftime("%Y-%m-%d"), "time": at.strftime("%H:%M"),
+                "plan": {"facebook": {"on": True, "image": "portrait", "caption": "BIM had its time. #XIM", "comment": "Register for the live session: {link}"},
+                         "instagram": {"on": True, "image": "portrait", "caption": "Link in bio #XIM"}, **plan}}
+        code, post = self.request("PUT", f"/api/growth/own-posts/{post['id']}", body)
+        self.assertEqual(code, 200, post)
+        code, post = self.request("POST", f"/api/growth/own-posts/{post['id']}/image/portrait", picture(), "image/png")
+        self.assertEqual(code, 200, post)
+        return post
+
+    def approve(self, post):
+        return self.request("POST", f"/api/growth/own-posts/{post['id']}/approve", {"revision": post["revision"]})
+
+    def test_draft_needs_captions_images_and_a_future_time_before_approval(self):
+        post = self.request("POST", "/api/growth/own-posts", {"service": "xim"})[1]
+        code, body = self.approve(post)
+        self.assertEqual(code, 400)
+        self.assertIn("Set the date and time", body["error"])
+        post = self.made(instagram={"on": False})
+        self.request("POST", f"/api/growth/own-posts/{post['id']}/image/portrait", b"not an image", "image/png")
+        self.assertEqual(self.request("POST", f"/api/growth/own-posts/{post['id']}/image/portrait", b"not an image", "image/png")[0], 400)
+        past = self.made(when=-timedelta(hours=1), instagram={"on": False})
+        code, body = self.approve(past)
+        self.assertIn("future", body["error"])
+        code, approved = self.approve(post)
+        self.assertEqual((code, approved["state"]), (200, "approved"))
+        self.assertEqual(self.request("PUT", f"/api/growth/own-posts/{post['id']}", {"revision": approved["revision"], "title": "x"})[0], 400)
+
+    def test_test_shows_what_each_platform_gets_and_posts_nothing(self):
+        post = self.made()
+        with patch.dict(os.environ, {**FB, "VOXEL1_PUBLIC_URL": "https://example.test"}), \
+             patch.object(own_posts.social_publish, "check_connection", return_value={"page_name": "Voxel1 BIM"}), \
+             patch("social_accounts.check_instagram", return_value={"username": "voxel1bim"}), \
+             patch.object(own_posts, "graph") as graph:
+            code, result = self.request("POST", f"/api/growth/own-posts/{post['id']}/test")
+        graph.assert_not_called()
+        self.assertEqual(code, 200, result)
+        self.assertEqual(result["problems"], {})
+        self.assertEqual(result["platforms"]["facebook"]["account"], "Facebook Page Voxel1 BIM")
+        self.assertEqual(result["platforms"]["facebook"]["comment"], "Register for the live session: https://voxel1.com/live/")
+        self.assertEqual(result["platforms"]["instagram"]["size"], "1080 × 1350")
+
+    def test_instagram_needs_a_feed_shaped_image_and_the_public_address(self):
+        post = self.made(instagram={"on": True, "image": "story", "caption": "x"})
+        self.request("POST", f"/api/growth/own-posts/{post['id']}/image/story", picture((1080, 1920)), "image/png")
+        with patch.dict(os.environ, {"VOXEL1_PUBLIC_URL": "", "RENDER_EXTERNAL_URL": ""}):
+            post = self.request("GET", "/api/growth")[1]["own_posts"][0]
+            code, body = self.approve(post)
+        self.assertEqual(code, 400)
+        self.assertIn("4:5 portrait", body["error"])
+        self.assertIn("public address", body["error"])
+
+    def publish(self, post, released=("xim",)):
+        with closing_db() as db, db:
+            server.run(db, "UPDATE own_posts SET scheduled_at=? WHERE id=?", ((datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(), post["id"]))
+        own_posts.publish_due(server, set(released))
+        return self.request("GET", "/api/growth")[1]["own_posts"][0]
+
+    def test_due_post_publishes_once_to_facebook_with_comment_and_to_instagram(self):
+        calls = []
+
+        def graph(method, path, fields=None, body=None, content_type=None, timeout=60):
+            calls.append((method, path, fields))
+            if path.endswith("/photos"):
+                assert b"BIM had its time." in body and b"image/png" in body
+                return {"id": "77", "post_id": "1234567890_77"}
+            if path.endswith("/comments"):
+                return {"id": "c1"}
+            if "instagram_business_account" in path:
+                return {"instagram_business_account": {"id": "17841"}}
+            if path.endswith("/media"):
+                return {"id": "555"}
+            if "status_code" in path:
+                return {"status_code": "FINISHED"}
+            if path.endswith("/media_publish"):
+                return {"id": "999"}
+            return {"permalink": "https://www.instagram.com/p/abc/"}
+        post = self.made()
+        with patch.dict(os.environ, {**FB, "VOXEL1_PUBLIC_URL": "https://example.test"}):
+            post = self.approve(post)[1]
+            with patch.object(own_posts, "graph", side_effect=graph):
+                self.assertEqual(self.publish(post, released=())["state"], "approved")  # Auto-publish off for XIM: held
+                self.assertEqual(calls, [])
+                done = self.publish(post)
+                own_posts.publish_due(server, {"xim"})  # a second pass posts nothing again
+        self.assertEqual(done["state"], "done")
+        self.assertEqual(done["results"]["facebook"]["url"], "https://www.facebook.com/1234567890_77")
+        self.assertEqual(done["results"]["facebook"]["comment"], "added")
+        self.assertEqual(done["results"]["instagram"]["url"], "https://www.instagram.com/p/abc/")
+        self.assertEqual(sum(1 for c in calls if c[1].endswith("/photos")), 1)
+        self.assertEqual([c[2] for c in calls if c[1].endswith("/comments")], [{"message": "Register for the live session: https://voxel1.com/live/"}])
+        image_url = next(c[2]["image_url"] for c in calls if c[1].endswith("/media"))
+        self.assertTrue(image_url.startswith("https://example.test/media/own/"))
+        with closing_db() as db:
+            jpeg = own_posts.public_jpeg(db, server.run, image_url.rsplit("/", 1)[1][:-4])
+        self.assertEqual(jpeg[:2], b"\xff\xd8")
+
+    def test_failure_is_recorded_and_never_retried_automatically(self):
+        error = urllib.error.HTTPError("x", 400, "Bad", {}, io.BytesIO(b'{"error": {"message": "Invalid parameter"}}'))
+        post = self.made(instagram={"on": False})
+        with patch.dict(os.environ, FB):
+            post = self.approve(post)[1]
+            with patch.object(own_posts, "graph", side_effect=error) as graph:
+                done = self.publish(post)
+                own_posts.publish_due(server, {"xim"})
+        self.assertEqual(graph.call_count, 1)
+        self.assertEqual(done["results"]["facebook"]["state"], "failed")
+        self.assertIn("Invalid parameter", done["results"]["facebook"]["error"])
+        code, retried = self.request("POST", f"/api/growth/own-posts/{post['id']}/retry/facebook", {"revision": done["revision"]})
+        self.assertEqual((code, retried["results"], retried["state"]), (200, {}, "approved"))
+
+    def test_image_is_public_only_while_approved(self):
+        post = self.made()
+        with closing_db() as db:
+            token = server.run(db, "SELECT token FROM own_post_images WHERE post_id=?", (post["id"],)).fetchone()["token"]
+            with self.assertRaises(LookupError):
+                own_posts.public_jpeg(db, server.run, token)
+
+
+def closing_db():
+    from contextlib import closing
+    return closing(server.connect())
+
+
+if __name__ == "__main__":
+    unittest.main()

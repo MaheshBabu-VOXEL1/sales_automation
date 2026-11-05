@@ -37,6 +37,7 @@ import draft_outputs
 import rhythm_engine
 import social_publish
 import social_accounts
+import own_posts
 import sys
 
 
@@ -741,6 +742,21 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/version":
             # Unauthenticated so an uptime check can confirm the deployed build; no secrets or data.
             return self.respond(200, {"commit": git_commit()})
+        if path.startswith("/media/own/") and path.endswith(".jpg"):
+            # Unauthenticated so Instagram can fetch the image of an approved post; the token is random and per upload.
+            try:
+                with closing(connect()) as db:
+                    body = own_posts.public_jpeg(db, run, path[len("/media/own/"):-4])
+            except LookupError:
+                return self.respond(404, {"error": "Not found."})
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path == "/login":
             body = (ROOT / "web" / "login.html").read_bytes()
             self.send_response(200)
@@ -772,6 +788,20 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         parts = path.strip("/").split("/")
+        if len(parts) == 5 and parts[:3] == ["api", "growth", "own-posts"] and parts[4].endswith(".img"):
+            try:
+                with closing(connect()) as db:
+                    body, mime = own_posts.image(db, run, parts[3], parts[4][:-4])
+            except LookupError:
+                return self.respond(404, {"error": "Image not found."})
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Cache-Control", "private, no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if len(parts) == 5 and parts[:3] == ["api", "growth", "style-samples"] and parts[3] in SERVICES and parts[4].endswith(".jpg"):
             with connect() as db:
                 row = run(db, "SELECT image FROM content_style_samples WHERE service=? AND id=?", (parts[3], parts[4][:-4])).fetchone()
@@ -1104,6 +1134,32 @@ class Handler(BaseHTTPRequestHandler):
                 return True
             if len(parts) == 4 and parts[2] in social_accounts.CHECKS and parts[3] == "check" and method == "POST":
                 self.respond(200, social_accounts.CHECKS[parts[2]]())
+                return True
+            if len(parts) >= 3 and parts[2] == "own-posts":
+                # Posts from our own images: create, edit, upload an image, approve, test (posts nothing), retry, delete.
+                if len(parts) == 6 and parts[4] == "image" and method == "POST":
+                    size = int(self.headers.get("Content-Length", "0") or 0)
+                    if self.headers.get("Content-Type") not in ("image/png", "image/jpeg") or not 0 < size <= own_posts.MAX_IMAGE:
+                        raise ValueError("Send a PNG or JPEG image up to 8 MB.")
+                    data = self.rfile.read(size)
+                    with closing(connect()) as db, db:
+                        return self.respond(200, own_posts.add_image(db, run, parts[3], parts[5], data)) or True
+                payload = self.read_optional_json()
+                actions = {"approve": own_posts.approve, "unapprove": own_posts.unapprove, "delete": own_posts.delete}
+                with closing(connect()) as db, db:
+                    if len(parts) == 3 and method == "POST":
+                        result = own_posts.create(db, run, payload)
+                    elif len(parts) == 4 and method == "PUT":
+                        result = own_posts.save(db, run, parts[3], payload)
+                    elif len(parts) == 5 and parts[4] in actions and method == "POST":
+                        result = actions[parts[4]](db, run, parts[3], payload)
+                    elif len(parts) == 5 and parts[4] == "test" and method == "POST":
+                        result = own_posts.preview(db, run, parts[3])
+                    elif len(parts) == 6 and parts[4] == "retry" and parts[5] in own_posts.PLATFORMS and method == "POST":
+                        result = own_posts.retry(db, run, parts[3], parts[5], payload)
+                    else:
+                        raise LookupError("Unknown post action.")
+                self.respond(200, result)
                 return True
             if len(parts) == 5 and parts[2] == "content" and parts[3].isdigit() and parts[4] == "approve-final" and method == "POST":
                 import content_rhythm

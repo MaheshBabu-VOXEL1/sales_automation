@@ -14,6 +14,24 @@ from test_social_publish import PNG
 
 
 class ContentRhythmTest(DraftOutputsTest):
+    def setUp(self):
+        # These tests cover the Gemini-made posts, now off by default. Set before the base setUp, removed after its tearDown.
+        os.environ["VOXEL1_AI_POSTS"] = "1"
+        super().setUp()
+
+    def tearDown(self):
+        super().tearDown()
+        os.environ.pop("VOXEL1_AI_POSTS", None)
+
+    def test_gemini_posts_are_off_by_default(self):
+        with patch.dict(os.environ, {"VOXEL1_AI_POSTS": "", "VOXEL1_CONTENT_AUTOMATION": "1"}), patch.object(server, "PUBLIC_NO_AUTH", False), \
+             patch.object(content_rhythm, "propose_week") as propose_week, patch.object(draft_outputs, "create") as create:
+            item = self.propose()
+            content_rhythm.prepare_approved(server)
+            propose_week.assert_not_called()
+            create.assert_not_called()
+        self.assertEqual(self.sql("SELECT preparation FROM content_rhythm_posts WHERE item_id=?", (item["id"],))[0]["preparation"], "")
+
     def test_uncertain_delivery_locks_edits_until_explicit_page_check(self):
         item=self.propose()
         with patch.object(draft_outputs,"generate",return_value=GOOD):

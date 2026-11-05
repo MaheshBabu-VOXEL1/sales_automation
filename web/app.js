@@ -1062,8 +1062,119 @@ function feedRejectedRow(i) {
     <small class="rf-meta">${esc(i.channel)}${i.due ? ` · ${esc(dayLabel(i.due))}${i.due_time ? ", " + esc(i.due_time) : ""}` : ""} · the agent will not post this</small></span>
     <button type="button" class="rf-btn" data-item="reopen" data-id="${i.id}" data-busy="Undoing…">Undo</button></div>`;
 }
+/* ---------- Posts from our own images (sir: images made in another AI tool; Gemini posts are off) ---------- */
+const OWN_SLOTS = [["portrait", "Portrait 4:5"], ["square", "Square"], ["story", "Story 9:16"], ["landscape", "Landscape"]];
+const OWN_PLATFORMS = [["facebook", "Facebook Page"], ["instagram", "Instagram"]];
+const ownPost = (id) => (S.growth.own_posts || []).find((p) => p.id === id);
+const ownImg = (p, slot) => `/api/growth/own-posts/${p.id}/${slot}.img?r=${p.revision}`;
+const istParts = (iso) => { if (!iso) return ["", ""]; const t = new Date(iso).toLocaleString("en-CA", { timeZone: "Asia/Kolkata", hour12: false, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }); const [d, h] = t.split(", "); return [d, h.replace(/^24/, "00")]; };
+function ownState(p) {
+  const results = OWN_PLATFORMS.filter(([id]) => p.plan[id]?.on).map(([id]) => p.results[id]?.state || "");
+  if (p.state === "draft") return ["Draft", ""];
+  if (results.some((r) => r === "failed" || r === "uncertain")) return ["Needs attention", "failed"];
+  if (p.state === "done") return ["Published", "posted"];
+  return [results.some(Boolean) ? "Publishing…" : `Approved · posts ${contentTime(p.scheduled_at)}`, ""];
+}
+function ownResult(p, id, label) {
+  const r = p.results[id] || {};
+  if (!p.plan[id]?.on) return "";
+  const text = r.state === "sent" ? (r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Posted ↗</a>` : "Posted") + (r.comment ? ` · link comment ${esc(r.comment)}` : "")
+    : r.state === "failed" ? `Failed: ${esc(r.error)}` : r.state === "uncertain" ? esc(r.error) : r.state === "sending" ? "Sending…" : p.state === "draft" ? "Will post" : "Waiting for its time";
+  const retry = ["failed", "uncertain"].includes(r.state) ? `<button type="button" class="rf-btn" data-act="own-retry" data-id="${p.id}" data-platform="${id}" data-busy="…">Try again</button>` : "";
+  return `<div class="ag-row"><span><b>${label}</b><small>${text}</small></span>${retry}</div>`;
+}
+function ownTest(p) {
+  const t = S.ownTest?.[p.id];
+  if (!t) return "";
+  const issues = Object.values(t.problems).flat();
+  return `<div class="own-test"><b>Test · nothing was posted</b>${issues.length ? `<ul class="own-issues">${issues.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : "<p class=\"ag-note\">Ready: approve it and it posts at its time (when Auto-publish is on).</p>"}
+    ${Object.entries(t.platforms).map(([id, x]) => `<div class="own-plat"><small>${esc(x.account)} · ${esc(OWN_SLOTS.find(([s]) => s === x.image)?.[1] || x.image)}${x.size ? ` (${esc(x.size)})` : " (missing)"}</small><pre>${esc(x.caption)}</pre>${x.comment ? `<small>First comment: ${esc(x.comment)}</small>` : ""}</div>`).join("")}</div>`;
+}
+function ownCard(p) {
+  const [label, cls] = ownState(p), slot = p.plan.facebook?.image || "portrait";
+  const started = OWN_PLATFORMS.some(([id]) => p.results[id]?.state);
+  const actions = p.state === "draft"
+    ? `<button type="button" class="rf-btn" data-act="own-edit" data-id="${p.id}">Edit</button><button type="button" class="rf-btn" data-act="own-test" data-id="${p.id}" data-busy="Testing…">Test</button><button type="button" class="rf-btn dark" data-act="own-approve" data-id="${p.id}" data-busy="Approving…">Approve</button>`
+    : `<button type="button" class="rf-btn" data-act="own-test" data-id="${p.id}" data-busy="Testing…">Test</button>${p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : ""}`;
+  return `<section class="ag-card own-card"><div class="own-head">${p.images[slot] ? `<img src="${ownImg(p, slot)}" alt="">` : `<span class="own-noimg">No image</span>`}
+      <span><b>${esc(p.title)}</b><small>${esc(svc(p.service).name)} · ${esc(p.scheduled_at ? contentTime(p.scheduled_at) : "No time set")}</small><span class="rf-pill ${cls}">${esc(label)}</span></span></div>
+    ${OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("")}${ownTest(p)}<div class="own-actions">${actions}</div></section>`;
+}
+function ownFeed() {
+  if (S.ownEdit && ownPost(S.ownEdit)) return ownEditor(ownPost(S.ownEdit));
+  const target = S.feedTarget || "all";
+  const posts = (S.growth.own_posts || []).filter((p) => target === "all" || p.service === target);
+  return `<div class="rf ag"><header class="ag-top"><b>Your posts</b><button type="button" class="rf-gear" data-act="ag-open" aria-label="Agent settings">⚙</button>
+      <span class="rf-select"><select id="feed-target" aria-label="Offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(svc(s.id).name)}</option>`).join("")}</select></span></header>
+    <div class="ag-body"><button type="button" class="rf-btn dark" data-act="own-new" data-busy="Creating…">+ New post from your images</button>
+      <p class="ag-note">Upload images made in your design tool, write a caption for each platform, test, then approve. Approved posts publish at their time to the Facebook Page and Instagram when Auto-publish is on in Agent settings.</p>
+      ${posts.length ? posts.map(ownCard).join("") : `<div class="rf-empty"><b>No posts yet</b><span>Make your first post from your own images.</span></div>`}</div></div>`;
+}
+function ownEditor(p) {
+  const d = S.ownDraft;
+  const plat = ([id, label]) => { const x = d.plan[id]; return `<section class="ag-card"><div class="ag-row"><b>${label}</b><label class="own-on"><input type="checkbox" data-own="plan.${id}.on" ${x.on ? "checked" : ""}> Post here</label></div>
+    <label>Image<select data-own="plan.${id}.image">${OWN_SLOTS.map(([s, l]) => `<option value="${s}" ${x.image === s ? "selected" : ""}>${l}${p.images[s] ? "" : " (not uploaded)"}</option>`).join("")}</select></label>
+    <label>Caption (copied exactly)<textarea rows="7" data-own="plan.${id}.caption">${esc(x.caption)}</textarea></label>
+    ${id === "facebook" ? `<label>First comment ({link} becomes the link)<textarea rows="2" data-own="plan.${id}.comment">${esc(x.comment)}</textarea></label>` : ""}</section>`; };
+  return `<div class="rf ag"><header class="ag-top"><button type="button" class="ag-back" data-act="own-back" aria-label="Back to posts">‹</button><b>Edit post</b></header>
+    <div class="ag-body"><section class="ag-card"><label>Title (only for you)<input type="text" maxlength="200" data-own="title" value="${esc(d.title)}"></label>
+      <label>Date<input type="date" data-own="date" value="${esc(d.date)}"></label><label>Time (IST)<input type="time" data-own="time" value="${esc(d.time)}"></label>
+      <label>Registration link<input type="text" maxlength="500" data-own="link" value="${esc(d.link)}" placeholder="https://voxel1.com/live/"></label></section>
+    <section class="ag-card"><h3>Images</h3><div class="own-slots">${OWN_SLOTS.map(([s, l]) => `<label class="own-slot">${p.images[s] ? `<img src="${ownImg(p, s)}" alt="${l}"><small>${l} · ${p.images[s].width} × ${p.images[s].height}</small>` : `<span>+</span><small>${l}</small>`}<input type="file" accept="image/png,image/jpeg" data-own-slot="${s}" hidden></label>`).join("")}</div>
+      <p class="ag-note">PNG or JPEG up to 8 MB, posted exactly as uploaded. Instagram feed needs Portrait or Square.</p></section>
+    ${OWN_PLATFORMS.map(plat).join("")}
+    <section class="ag-card"><button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Deleting…">Delete this draft</button></section></div>
+    <footer class="ag-foot"><button type="button" class="rf-btn" data-act="own-back">Back</button><button type="button" class="rf-btn dark" data-act="own-save" data-busy="Saving…">Save</button></footer></div>`;
+}
+function ownOpen(p) {
+  const [date, time] = istParts(p.scheduled_at);
+  S.ownEdit = p.id; S.ownDraft = { title: p.title, link: p.link, date, time, plan: JSON.parse(JSON.stringify(p.plan)) };
+}
+async function ownSave() {
+  const p = ownPost(S.ownEdit);
+  return api(`/api/growth/own-posts/${p.id}`, { method: "PUT", body: JSON.stringify({ revision: p.revision, ...S.ownDraft }) });
+}
+async function ownAct(d) {
+  const p = d.id ? ownPost(d.id) : null, body = (extra = {}) => JSON.stringify({ revision: p.revision, ...extra });
+  switch (d.act) {
+    case "own-new": {
+      const service = S.feedTarget && S.feedTarget !== "all" ? S.feedTarget : SERVICES[0].id;
+      const made = await run(() => api("/api/growth/own-posts", { method: "POST", body: JSON.stringify({ service }) })).catch(() => null);
+      if (made) { ownOpen(ownPost(made.id)); render(); window.scrollTo({ top: 0 }); }
+      return;
+    }
+    case "own-edit": ownOpen(p); render(); window.scrollTo({ top: 0 }); return;
+    case "own-back": S.ownEdit = null; S.ownDraft = null; render(); return;
+    case "own-save": await run(ownSave, "Saved. Use Test to check it.").then(() => { S.ownEdit = null; S.ownDraft = null; render(); }).catch(() => {}); return;
+    case "own-test": await run(() => api(`/api/growth/own-posts/${p.id}/test`, { method: "POST" }), "Test done. Nothing was posted.").then((t) => { S.ownTest = { ...(S.ownTest || {}), [p.id]: t }; render(); }).catch(() => {}); return;
+    case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It posts at its time when Auto-publish is on.").catch(() => {}); return;
+    case "own-unapprove": await run(() => api(`/api/growth/own-posts/${p.id}/unapprove`, { method: "POST", body: body() }), "Approval undone. Nothing will post.").catch(() => {}); return;
+    case "own-delete":
+      if (!confirm("Delete this draft and its images?")) return;
+      await run(() => api(`/api/growth/own-posts/${p.id}/delete`, { method: "POST", body: body() }), "Draft deleted.").then(() => { S.ownEdit = null; S.ownDraft = null; render(); }).catch(() => {});
+      return;
+    case "own-retry": {
+      const unsure = p.results[d.platform]?.state === "uncertain";
+      if (unsure && !confirm("The last attempt may have posted. Check the account first. Is the post NOT there?")) return;
+      await run(() => api(`/api/growth/own-posts/${p.id}/retry/${d.platform}`, { method: "POST", body: body({ checked: unsure }) }), "It will be tried once more on the next worker pass.").catch(() => {});
+      return;
+    }
+  }
+}
+async function ownUpload(input) {
+  const file = input.files[0], p = ownPost(S.ownEdit);
+  if (!file || !p) return;
+  if (!["image/png", "image/jpeg"].includes(file.type)) { notice("Choose a PNG or JPEG image.", true); return; }
+  // Keep typed changes: save the form first, then upload into the saved version.
+  await run(async () => {
+    const saved = await ownSave();
+    return api(`/api/growth/own-posts/${saved.id}/image/${input.dataset.ownSlot}`, { method: "POST", headers: { "Content-Type": file.type }, body: file });
+  }, "Image uploaded.").catch(() => {});
+}
+
 function feed() {
   if (S.agentPage) return agentPage();
+  if (!S.growth.content_rhythm?.ai_posts) return ownFeed();
   const target = S.feedTarget || "all", tab = S.feedTab || "review", pool = feedPool();
   const count = (t) => pool.filter((i) => feedTab(i) === t).length;
   const list = feedList(tab), reel = tab === "review" && list.length;
@@ -1598,6 +1709,7 @@ function reviewEditor(l, decision) {
 async function act(el) {
   const d = el.dataset;
   if (d.act?.startsWith("ag-") && d.act !== "ag-open") { await agentAct(d); return; }
+  if (d.act?.startsWith("own-")) { await ownAct(d); return; }
   const s = svc(S.sel);
   if (el.id === "outlook") { S.page = "outlook"; S.lead = null; render(); return; }
   if (el.id === "approvals") { S.page = "approvals"; S.lead = null; window.scrollTo({ top: 0 }); render(); return; }
@@ -1927,6 +2039,15 @@ document.addEventListener("change", async (e) => {
   }
 });
 document.addEventListener("input", (e) => { if (e.target.id === "lead-q") { S.q = e.target.value; render(); } });
+// The post editor keeps what is typed in S.ownDraft, so a re-render (e.g. after an upload) never loses it.
+function ownField(e) {
+  const path = e.target.dataset?.own;
+  if (!path || !S.ownDraft) return;
+  const keys = path.split("."), last = keys.pop(), at = keys.reduce((o, k) => o[k], S.ownDraft);
+  at[last] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+}
+document.addEventListener("input", ownField);
+document.addEventListener("change", (e) => { ownField(e); if (e.target.dataset?.ownSlot) ownUpload(e.target); });
 // Sample screenshots for the agent: shrunk to 1024 px JPEGs in the browser before they are sent.
 async function sampleJpeg(file) {
   const bitmap = await createImageBitmap(file);

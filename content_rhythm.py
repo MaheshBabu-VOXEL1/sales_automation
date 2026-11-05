@@ -13,12 +13,18 @@ import growth
 import provider_search
 import social_publish
 import content_images
+import own_posts
 
 DEFAULT_RHYTHM = {"ideas": "09:00", "graphics": "10:00", "publish": "16:00", "results": "17:00"}
 
 
 def automation_enabled():
     return os.environ.get("VOXEL1_CONTENT_AUTOMATION") == "1"
+
+
+def ai_posts():
+    """Gemini-made posts and images (sir: replaced by our own images, see own_posts); on only with VOXEL1_AI_POSTS=1."""
+    return os.environ.get("VOXEL1_AI_POSTS") == "1"
 
 
 def save_rhythm(db, run, service, payload):
@@ -117,7 +123,7 @@ def snapshot(db, run):
             "agents": {r["service"]: agent_of(json.loads(r["config"])) or AGENT_DEFAULTS for r in config},
             "agents_saved": [r["service"] for r in config if agent_of(json.loads(r["config"]))],
             "delivery_enabled": automation_enabled() and social_publish.status()["configured"],
-            "automation_enabled": automation_enabled(), "ai_images": content_images.configured()}
+            "automation_enabled": automation_enabled(), "ai_images": content_images.configured(), "ai_posts": ai_posts()}
 
 
 def slide_count(db, run, item_id):
@@ -597,7 +603,7 @@ def prepare_approved(api):
     """Prepare only explicitly approved ideas; no publication or automatic paid retry."""
     with closing(api.connect()) as db,db:
         recover_interrupted(db,api.run)
-    if automation_enabled() and not api.PUBLIC_NO_AUTH:
+    if automation_enabled() and not api.PUBLIC_NO_AUTH and ai_posts():
         local = datetime.now(growth.IST)
         with closing(api.connect()) as db:
             configs = [dict(r) for r in api.run(db, "SELECT service,config FROM content_rhythm_config")]
@@ -615,7 +621,7 @@ def prepare_approved(api):
                 except Exception:
                     pass  # Daily claims prevent repeated paid attempts; errors are persisted.
     with closing(api.connect()) as db:
-        posts = [dict(r) for r in api.run(db, "SELECT i.* FROM growth_items i JOIN content_rhythm_posts p ON p.item_id=i.id WHERE p.idea_approved=1 AND p.preparation='' AND i.state='pending'")]
+        posts = [] if not ai_posts() else [dict(r) for r in api.run(db, "SELECT i.* FROM growth_items i JOIN content_rhythm_posts p ON p.item_id=i.id WHERE p.idea_approved=1 AND p.preparation='' AND i.state='pending'")]
     for item in posts:
         with closing(api.connect()) as db, db:
             if growth.is_paused(db, api.run, item["service"]):
@@ -678,13 +684,14 @@ def prepare_approved(api):
     if not automation_enabled() or api.PUBLIC_NO_AUTH or not social_publish.status()["configured"]:
         return
     with closing(api.connect()) as db:
+        released = {r["service"] for r in api.run(db, "SELECT service, config FROM content_rhythm_config") if (agent_of(json.loads(r["config"])) or AGENT_DEFAULTS)["auto_publish"] is True}
+    own_posts.publish_due(api, released)
+    with closing(api.connect()) as db:
         due = [dict(r) for r in api.run(db, """SELECT i.*,p.approved_png,w.scheduled_at FROM growth_items i
             JOIN content_rhythm_posts p ON p.item_id=i.id JOIN content_workflow w ON w.item_id=i.id
             WHERE i.state='approved' AND i.channel='Facebook' AND p.idea_approved=1
             AND p.approved_revision=i.revision AND p.approved_png<>'' AND w.scheduled_at<>''
             AND w.publish_state NOT IN ('sending','uncertain','failed','sent')""")]
-    with closing(api.connect()) as db:
-        released = {r["service"] for r in api.run(db, "SELECT service, config FROM content_rhythm_config") if (agent_of(json.loads(r["config"])) or AGENT_DEFAULTS)["auto_publish"] is True}
     for item in due:
         if datetime.fromisoformat(item["scheduled_at"]) > datetime.now(timezone.utc) or item["service"] not in released:
             continue  # not due yet, or auto-publish is not switched on in this offering's saved Agent settings
