@@ -1132,7 +1132,7 @@ function ownEditor(p) {
     <section class="ag-card"><h3>Images</h3><div class="own-slots">${OWN_SLOTS.map(([s, l]) => `<label class="own-slot">${p.images[s] ? `<img src="${ownImg(p, s)}" alt="${l}"><small>${l} · ${p.images[s].width} × ${p.images[s].height}</small>` : `<span>+</span><small>${l}</small>`}<input type="file" accept="image/png,image/jpeg" data-own-slot="${s}" hidden></label>`).join("")}</div>
       <p class="ag-note">PNG or JPEG up to 8 MB, posted exactly as uploaded. Instagram feed needs Portrait or Square.</p></section>
     ${OWN_PLATFORMS.map(plat).join("")}
-    <section class="ag-card"><button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Deleting…">Delete this draft</button></section></div>
+    <section class="ag-card"><button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Deleting…">${S.ownDeleting === p.id ? "Tap again to delete this draft and its images" : "Delete this draft"}</button></section></div>
     <footer class="ag-foot"><button type="button" class="rf-btn" data-act="own-back">Back</button><button type="button" class="rf-btn dark" data-act="own-save" data-busy="Saving…">Save</button></footer></div>`;
 }
 function ownOpen(p) {
@@ -1153,13 +1153,15 @@ async function ownAct(d) {
       return;
     }
     case "own-edit": ownOpen(p); render(); window.scrollTo({ top: 0 }); return;
-    case "own-back": S.ownEdit = null; S.ownDraft = null; render(); return;
+    case "own-back": S.ownEdit = null; S.ownDraft = null; S.ownDeleting = null; render(); return;
     case "own-save": await run(ownSave, "Saved. Use Test to check it.").then(() => { S.ownEdit = null; S.ownDraft = null; render(); }).catch(() => {}); return;
     case "own-test": await run(() => api(`/api/growth/own-posts/${p.id}/test`, { method: "POST" }), "Test done. Nothing was posted.").then((t) => { S.ownTest = { ...(S.ownTest || {}), [p.id]: t }; render(); }).catch(() => {}); return;
     case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It posts at its time when Auto-publish is on.").catch(() => {}); return;
     case "own-unapprove": await run(() => api(`/api/growth/own-posts/${p.id}/unapprove`, { method: "POST", body: body() }), "Approval undone. Nothing will post.").catch(() => {}); return;
     case "own-delete":
-      if (!confirm("Delete this draft and its images?")) return;
+      // Two taps instead of confirm(): some browsers (the in-app pane) block confirm popups.
+      if (S.ownDeleting !== p.id) { S.ownDeleting = p.id; render(); notice("Tap the button again to delete this draft."); return; }
+      S.ownDeleting = null;
       await run(() => api(`/api/growth/own-posts/${p.id}/delete`, { method: "POST", body: body() }), "Draft deleted.").then(() => { S.ownEdit = null; S.ownDraft = null; render(); }).catch(() => {});
       return;
     case "own-retry": {
