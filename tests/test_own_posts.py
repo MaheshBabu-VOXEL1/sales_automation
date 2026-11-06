@@ -140,6 +140,43 @@ class OwnPostsTest(unittest.TestCase):
         code, retried = self.request("POST", f"/api/growth/own-posts/{post['id']}/retry/facebook", {"revision": done["revision"]})
         self.assertEqual((code, retried["results"], retried["state"]), (200, {}, "approved"))
 
+    def test_gemini_writes_both_captions_from_the_image_and_posts_nothing(self):
+        post = self.made(facebook={"on": True, "image": "portrait", "caption": "", "comment": "Register for the live session: {link}"},
+                         instagram={"on": True, "image": "portrait", "caption": ""})
+        sent = []
+
+        def reply(request, timeout=0):
+            sent.append(json.loads(request.data))
+            text = json.dumps({"facebook": "XIM launches 16 Nov.\n\nRegister for the live session: link in comments.\n\n#XIM",
+                               "instagram": "XIM launches 16 Nov.\n\nLink in bio → register\n\n#XIM"})
+            return io.BytesIO(json.dumps({"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}]}).encode())
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test", "VOXEL1_MONTHLY_GEMINI_REQUESTS": "5"}), \
+             patch.object(own_posts.urllib.request, "urlopen", side_effect=reply), patch.object(own_posts, "graph") as graph:
+            code, written = self.request("POST", f"/api/growth/own-posts/{post['id']}/captions", {"revision": post["revision"], "note": "Free session"})
+        self.assertEqual(code, 200, written)
+        graph.assert_not_called()
+        self.assertEqual(written["state"], "draft")
+        self.assertIn("link in comments", written["plan"]["facebook"]["caption"])
+        self.assertIn("Link in bio", written["plan"]["instagram"]["caption"])
+        self.assertEqual(written["plan"]["facebook"]["comment"], "Register for the live session: {link}")
+        parts = sent[0]["contents"][0]["parts"]
+        self.assertEqual(parts[0]["inline_data"]["mime_type"], "image/png")  # Gemini sees the uploaded image
+        self.assertIn("Free session", parts[1]["text"])
+        # A stale revision is refused before any Gemini request.
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test", "VOXEL1_MONTHLY_GEMINI_REQUESTS": "5"}), \
+             patch.object(own_posts.urllib.request, "urlopen") as network:
+            self.assertEqual(self.request("POST", f"/api/growth/own-posts/{post['id']}/captions", {"revision": post["revision"]})[0], 409)
+        network.assert_not_called()
+
+    def test_captions_need_an_image_first(self):
+        post = self.request("POST", "/api/growth/own-posts", {"service": "xim"})[1]
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test", "VOXEL1_MONTHLY_GEMINI_REQUESTS": "5"}), \
+             patch.object(own_posts.urllib.request, "urlopen") as network:
+            code, body = self.request("POST", f"/api/growth/own-posts/{post['id']}/captions", {"revision": post["revision"]})
+        self.assertEqual(code, 400)
+        self.assertIn("Upload an image first", body["error"])
+        network.assert_not_called()
+
     def test_image_is_public_only_while_approved(self):
         post = self.made()
         with closing_db() as db:

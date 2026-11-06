@@ -1138,6 +1138,10 @@ function ownEditor(p) {
 function ownOpen(p) {
   const [date, time] = istParts(p.scheduled_at);
   S.ownEdit = p.id; S.ownDraft = { title: p.title, link: p.link, date, time, plan: JSON.parse(JSON.stringify(p.plan)) };
+    <section class="ag-card"><h3>Captions by Gemini</h3>
+      <label>Note for Gemini (optional)<textarea rows="2" maxlength="500" data-own="note" placeholder="e.g. Mention the free live session on 16 November">${esc(d.note || "")}</textarea></label>
+      <button type="button" class="rf-btn dark" data-act="own-captions" data-id="${p.id}" data-busy="Gemini is writing…">${d.plan.facebook.caption || d.plan.instagram.caption ? "Rewrite captions with Gemini" : "Write captions with Gemini"}</button>
+      <p class="ag-note">Gemini reads the image and writes the Facebook and Instagram captions in this offering's tone and rules. Uses one Gemini request. You can edit them below; nothing is posted.</p></section>
 }
 async function ownSave() {
   const p = ownPost(S.ownEdit);
@@ -1161,6 +1165,16 @@ async function ownAct(d) {
     case "own-delete":
       // Two taps instead of confirm(): some browsers (the in-app pane) block confirm popups.
       if (S.ownDeleting !== p.id) { S.ownDeleting = p.id; render(); notice("Tap the button again to delete this draft."); return; }
+    case "own-captions": {
+      // Save typed changes first, then Gemini writes into the saved version; keep the note for a rewrite.
+      const note = S.ownDraft.note || "";
+      const written = await run(async () => {
+        const saved = await ownSave();
+        return api(`/api/growth/own-posts/${saved.id}/captions`, { method: "POST", body: JSON.stringify({ revision: saved.revision, note }) });
+      }, "Gemini wrote the captions. Check them, edit if needed, then Save.").catch(() => null);
+      if (written) { ownOpen(written); S.ownDraft.note = note; render(); }
+      return;
+    }
       S.ownDeleting = null;
       await run(() => api(`/api/growth/own-posts/${p.id}/delete`, { method: "POST", body: body() }), "Draft deleted.").then(() => { S.ownEdit = null; S.ownDraft = null; render(); }).catch(() => {});
       return;
