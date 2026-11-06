@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import growth
 import social_publish
@@ -47,6 +47,9 @@ def init(db, run):
     run(db, """CREATE TABLE IF NOT EXISTS own_post_images (
         post_id TEXT NOT NULL, slot TEXT NOT NULL, image TEXT NOT NULL, mime TEXT NOT NULL, width INTEGER NOT NULL,
         height INTEGER NOT NULL, token TEXT NOT NULL, PRIMARY KEY(post_id, slot))""")
+    if "stats" not in [c[0] for c in run(db, "SELECT * FROM own_posts LIMIT 0").description]:
+        # The numbers each platform reports for a published post (views, likes, shares...), refreshed by the worker.
+        run(db, "ALTER TABLE own_posts ADD COLUMN stats TEXT NOT NULL DEFAULT '{}'")
 
 
 def blank_plan():
@@ -71,7 +74,7 @@ def snapshot(db, run):
     images = {}
     for r in run(db, "SELECT post_id, slot, width, height FROM own_post_images"):
         images.setdefault(r["post_id"], {})[r["slot"]] = {"width": r["width"], "height": r["height"]}
-    return [{**dict(r), "plan": full_plan(r["plan"]), "results": json.loads(r["results"]), "images": images.get(r["id"], {})}
+    return [{**dict(r), "plan": full_plan(r["plan"]), "results": json.loads(r["results"]), "stats": json.loads(r["stats"]), "images": images.get(r["id"], {})}
             for r in run(db, "SELECT * FROM own_posts ORDER BY scheduled_at DESC, created_at DESC")]
 
 
@@ -79,7 +82,7 @@ def get(db, run, post_id):
     row = run(db, "SELECT * FROM own_posts WHERE id=?", (post_id,)).fetchone()
     if not row:
         raise LookupError("Post not found.")
-    return {**dict(row), "plan": full_plan(row["plan"]), "results": json.loads(row["results"])}
+    return {**dict(row), "plan": full_plan(row["plan"]), "results": json.loads(row["results"]), "stats": json.loads(row["stats"])}
 
 
 def check_revision(post, payload):
@@ -430,7 +433,7 @@ def publish_facebook(db_image, post):
     post_id = str(created.get("post_id") or created.get("id") or "")
     if not re.fullmatch(r"[0-9_]+", post_id):
         raise ValueError("Facebook did not return an ID")
-    result = {"state": "sent", "url": "https://www.facebook.com/" + post_id, "at": growth.stamp()}
+    result = {"state": "sent", "id": post_id, "url": "https://www.facebook.com/" + post_id, "at": growth.stamp()}
     comment = comment_text(post)
     if comment:
         try:
@@ -462,7 +465,8 @@ def publish_facebook_story(db_image):
     if story.get("success") is False:
         raise RuntimeError("Facebook did not accept the story.")
     post_id = str(story.get("post_id") or "")
-    return {"state": "sent", "url": "https://www.facebook.com/" + post_id if re.fullmatch(r"[0-9_]+", post_id) else "", "at": growth.stamp()}
+    ok = re.fullmatch(r"[0-9_]+", post_id)
+    return {"state": "sent", "id": post_id if ok else "", "url": "https://www.facebook.com/" + post_id if ok else "", "at": growth.stamp()}
 
 
 def x_keys():
@@ -499,7 +503,7 @@ def publish_x(db_image, post):
     tweet_id = str((tweet.get("data") or {}).get("id", ""))
     if not tweet_id.isdigit():
         raise ValueError("X did not return the post ID")
-    return {"state": "sent", "url": "https://x.com/i/web/status/" + tweet_id, "at": growth.stamp()}
+    return {"state": "sent", "id": tweet_id, "url": "https://x.com/i/web/status/" + tweet_id, "at": growth.stamp()}
 
 
 def publish_instagram(post, token, story=False):
@@ -525,7 +529,7 @@ def publish_instagram(post, token, story=False):
         url = graph("GET", f"{media}?fields=permalink").get("permalink", "")
     except (urllib.error.URLError, TimeoutError, ValueError, OSError):
         url = ""
-    return {"state": "sent", "url": url, "at": growth.stamp()}
+    return {"state": "sent", "id": media, "url": url, "at": growth.stamp()}
 
 
 def safe(exc):
@@ -590,3 +594,165 @@ def publish_due(api, released):
             except (urllib.error.URLError, TimeoutError, OSError):
                 result = {"state": "uncertain", "error": f"No clear answer from {PLATFORMS[platform]}. Check the account before trying again.", "at": growth.stamp()}
             record(api, post["id"], platform, result)
+
+
+# ---------- Results: the numbers each platform reports for a published post ----------
+# Facebook (checked Nov 2026): post_media_view = views, post_total_media_view_unique = people reached, post_clicks.
+# Instagram: views, reach, likes, comments, shares, saved; a story's numbers are kept by Instagram for 24 hours only.
+# X: public_metrics; each read costs on the pay-per-use plan, so X is read less often and for one week only.
+HOUR = 3600
+X_TWEET = "https://api.x.com/2/tweets/"
+
+
+def remote_id(platform, result):
+    """The platform's own ID of the published post (older results only kept the link)."""
+    if result.get("id"):
+        return str(result["id"])
+    tail = str(result.get("url", "")).rstrip("/").rsplit("/", 1)[-1]
+    if platform in ("facebook", "facebook_story") and re.fullmatch(r"[0-9]+_[0-9]+", tail):
+        return tail
+    return tail if platform == "x" and tail.isdigit() else ""
+
+
+def insight_numbers(data):
+    out = {}
+    for d in data.get("data", []):
+        if d.get("period", "lifetime") != "lifetime" or d.get("name") in out:
+            continue
+        value = (d.get("values") or [{}])[0].get("value", (d.get("total_value") or {}).get("value"))
+        if isinstance(value, (int, float)):
+            out[d["name"]] = int(value)
+    return out
+
+
+def metric_refused(exc):
+    """Meta's message when it refused the request as invalid (error code 100: a metric it does not offer, or a post it
+    cannot find); any other error (a bad token...) is raised again."""
+    body = exc.read()
+    try:
+        error = json.loads(body.decode("utf-8", "replace")).get("error", {})
+    except (ValueError, AttributeError):
+        error = {}
+    if exc.code == 400 and error.get("code") == 100:
+        return str(error.get("message") or "Meta refused the request")[:200]
+    raise urllib.error.HTTPError(exc.url, exc.code, exc.msg, exc.headers, io.BytesIO(body))
+
+
+def insights(obj, metrics):
+    """All metrics in one request; if Meta refuses one of them, each is asked alone and the refused ones are left out.
+    If Meta refuses them all (the post was deleted, say), that is reported as an error."""
+    try:
+        return insight_numbers(graph("GET", f"{obj}/insights?metric={','.join(metrics)}", timeout=20))
+    except urllib.error.HTTPError as exc:
+        metric_refused(exc)
+    out, refused = {}, []
+    for metric in metrics:
+        try:
+            out.update(insight_numbers(graph("GET", f"{obj}/insights?metric={metric}", timeout=20)))
+        except urllib.error.HTTPError as exc:
+            refused.append(metric_refused(exc))
+    if len(refused) == len(metrics):
+        raise RuntimeError("Meta gave no numbers for this post: " + refused[-1])
+    return out
+
+
+def stats_facebook(post_id):
+    n = insights(post_id, ["post_media_view", "post_total_media_view_unique", "post_clicks"])
+    f = graph("GET", f"{post_id}?fields=shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)", timeout=20)
+    return {"views": n.get("post_media_view"), "reached": n.get("post_total_media_view_unique"), "clicks": n.get("post_clicks"),
+            "likes": ((f.get("reactions") or {}).get("summary") or {}).get("total_count"),
+            "comments": ((f.get("comments") or {}).get("summary") or {}).get("total_count"),
+            "shares": (f.get("shares") or {}).get("count", 0)}
+
+
+def stats_facebook_story(post_id):
+    n = insights(post_id, ["post_media_view", "post_total_media_view_unique"])
+    return {"views": n.get("post_media_view"), "reached": n.get("post_total_media_view_unique")}
+
+
+def stats_instagram(media):
+    n = insights(media, ["views", "reach", "likes", "comments", "shares", "saved"])
+    return {"views": n.get("views"), "reached": n.get("reach"), "likes": n.get("likes"), "comments": n.get("comments"),
+            "shares": n.get("shares"), "saves": n.get("saved")}
+
+
+def stats_instagram_story(media):
+    n = insights(media, ["views", "reach", "replies", "shares"])
+    return {"views": n.get("views"), "reached": n.get("reach"), "replies": n.get("replies"), "shares": n.get("shares")}
+
+
+def stats_x(tweet_id):
+    import social_accounts
+    keys = x_keys()
+    url = X_TWEET + tweet_id
+    query = {"tweet.fields": "public_metrics"}
+    request = urllib.request.Request(url + "?" + urllib.parse.urlencode(query),
+                                     headers={"Authorization": social_accounts.oauth1_header("GET", url, *keys, params=query)})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        m = (json.load(response).get("data") or {}).get("public_metrics") or {}
+    return {"views": m.get("impression_count"), "likes": m.get("like_count"), "comments": m.get("reply_count"),
+            "shares": (m.get("retweet_count") or 0) + (m.get("quote_count") or 0), "saves": m.get("bookmark_count")}
+
+
+STATS = {"facebook": stats_facebook, "facebook_story": stats_facebook_story, "instagram": stats_instagram,
+         "instagram_story": stats_instagram_story, "x": stats_x}
+
+
+def stats_due(platform, result, checked, now):
+    """How often the numbers are read: hourly on the first day, then every 6 hours for 30 days. Stories are read hourly
+    for their day (they disappear after 24 hours); X every 12 hours for a week, since each read costs."""
+    try:
+        published = datetime.fromisoformat(result["at"])
+        last = datetime.fromisoformat(checked) if checked else None
+    except (KeyError, TypeError, ValueError):
+        return False
+    age = (now - published).total_seconds()
+    if platform == "x":
+        limit, every = 7 * 24 * HOUR, 12 * HOUR
+    elif platform in STORIES:
+        limit, every = 26 * HOUR, HOUR
+    else:
+        limit, every = 30 * 24 * HOUR, (HOUR if age < 24 * HOUR else 6 * HOUR)
+    if last is None:
+        return True
+    # One last read just after the window closes, so the final numbers are kept.
+    return (now - last).total_seconds() >= every and last < published + timedelta(seconds=limit)
+
+
+def refresh_stats(api, post_id=None):
+    """Read the latest numbers of published posts. With a post ID (the Refresh button) that post is read now, each
+    platform at most once every 5 minutes; otherwise every published platform whose time has come (stats_due)."""
+    now = datetime.now(timezone.utc)
+    with closing(api.connect()) as db:
+        ids = [post_id] if post_id else [r["id"] for r in api.run(db, "SELECT id FROM own_posts WHERE state IN ('approved','done')")]
+        posts = [get(db, api.run, i) for i in ids]
+    for post in posts:
+        changed = {}
+        for platform, result in post["results"].items():
+            rid = remote_id(platform, result)
+            if result.get("state") != "sent" or platform not in STATS or not rid:
+                continue
+            old = post["stats"].get(platform, {})
+            if post_id:
+                if old.get("at") and (now - datetime.fromisoformat(old["at"])).total_seconds() < 300:
+                    continue
+            elif not stats_due(platform, result, old.get("at"), now):
+                continue
+            numbers = {k: v for k, v in old.items() if k not in ("at", "error")}
+            try:
+                numbers.update({k: v for k, v in STATS[platform](rid).items() if isinstance(v, int)})
+                changed[platform] = {**numbers, "at": growth.stamp()}
+            except urllib.error.HTTPError as exc:
+                changed[platform] = {**numbers, "error": safe_x(exc) if platform == "x" else safe(exc), "at": growth.stamp()}
+            except (ValueError, RuntimeError) as exc:
+                changed[platform] = {**numbers, "error": str(exc)[:300], "at": growth.stamp()}
+            except (urllib.error.URLError, TimeoutError, OSError):
+                changed[platform] = {**numbers, "error": f"No answer from {PLATFORMS[platform]}; it is tried again later.", "at": growth.stamp()}
+        if changed:
+            with closing(api.connect()) as db, db:
+                current = get(db, api.run, post["id"])
+                api.run(db, "UPDATE own_posts SET stats=? WHERE id=?", (json.dumps({**current["stats"], **changed}), post["id"]))
+    if post_id:
+        with closing(api.connect()) as db:
+            return get(db, api.run, post_id)
+    return None

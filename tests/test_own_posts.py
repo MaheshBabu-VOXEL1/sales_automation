@@ -237,6 +237,129 @@ class OwnPostsTest(unittest.TestCase):
         self.assertIn("280 characters", body["error"])
         self.assertIn("X is not connected", body["error"])
 
+    def published(self, minutes_ago=30):
+        """A post as if it went out minutes ago on all five platforms."""
+        post = self.made()
+        at = (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).isoformat(timespec="seconds")
+        results = {"facebook": {"state": "sent", "id": "107_1", "url": "https://www.facebook.com/107_1", "at": at},
+                   "instagram": {"state": "sent", "id": "555", "url": "https://www.instagram.com/p/abc/", "at": at},
+                   "instagram_story": {"state": "sent", "id": "556", "url": "", "at": at},
+                   "facebook_story": {"state": "sent", "url": "https://www.facebook.com/107_9", "at": at},  # older result: ID from the link
+                   "x": {"state": "sent", "id": "456", "url": "https://x.com/i/web/status/456", "at": at}}
+        with closing_db() as db, db:
+            server.run(db, "UPDATE own_posts SET state='done', results=? WHERE id=?", (json.dumps(results), post["id"]))
+        return post
+
+    def test_results_are_read_from_every_platform_and_kept(self):
+        post, calls, x_urls = self.published(), [], []
+
+        def graph(method, path, fields=None, body=None, content_type=None, timeout=60):
+            calls.append(path)
+            if path == "556/insights?metric=views,reach,replies,shares":
+                raise urllib.error.HTTPError(path, 400, "Bad", {}, io.BytesIO(b'{"error":{"message":"(#100) The value must be a valid insights metric","code":100}}'))
+            if path.startswith("556/insights?metric=replies"):
+                raise urllib.error.HTTPError(path, 400, "Bad", {}, io.BytesIO(b'{"error":{"message":"(#100) The value must be a valid insights metric","code":100}}'))
+            if path.startswith("556/insights?metric="):
+                metric = path.split("=")[1]
+                return {"data": [{"name": metric, "period": "lifetime", "values": [{"value": 40}]}]}
+            if path.startswith("107_1/insights"):
+                return {"data": [{"name": "post_media_view", "period": "lifetime", "values": [{"value": 470}]},
+                                 {"name": "post_total_media_view_unique", "period": "lifetime", "values": [{"value": 130}]},
+                                 {"name": "post_total_media_view_unique", "period": "day", "values": [{"value": 2}]},
+                                 {"name": "post_clicks", "period": "lifetime", "values": [{"value": 12}]}]}
+            if path.startswith("107_1?fields="):
+                return {"shares": {"count": 3}, "reactions": {"summary": {"total_count": 21}}, "comments": {"summary": {"total_count": 4}}}
+            if path.startswith("107_9/insights"):
+                return {"data": [{"name": "post_media_view", "period": "lifetime", "values": [{"value": 90}]}]}
+            if path.startswith("555/insights"):
+                return {"data": [{"name": n, "period": "lifetime", "values": [{"value": v}]} for n, v in
+                                 (("views", 900), ("reach", 600), ("likes", 50), ("comments", 5), ("shares", 7), ("saved", 9))]}
+            raise AssertionError(path)
+
+        def urlopen(request, timeout=None):
+            x_urls.append((request.full_url, request.get_header("Authorization")))
+            return io.BytesIO(json.dumps({"data": {"public_metrics": {"impression_count": 300, "like_count": 8, "reply_count": 1,
+                                                                      "retweet_count": 2, "quote_count": 1, "bookmark_count": 4}}}).encode())
+        xkeys = {"X_API_KEY": "a", "X_API_SECRET": "b", "X_ACCESS_TOKEN": "c", "X_ACCESS_TOKEN_SECRET": "d"}
+        with patch.dict(os.environ, {**FB, **xkeys}), patch.object(own_posts, "graph", side_effect=graph), \
+             patch.object(own_posts.urllib.request, "urlopen", side_effect=urlopen):
+            own_posts.refresh_stats(server)
+            reads = len(calls)
+            own_posts.refresh_stats(server)  # read again only when its time comes
+        self.assertEqual(len(calls), reads)
+        stats = self.request("GET", "/api/growth")[1]["own_posts"][0]["stats"]
+        self.assertEqual({k: v for k, v in stats["facebook"].items() if k != "at"},
+                         {"views": 470, "reached": 130, "clicks": 12, "likes": 21, "comments": 4, "shares": 3})
+        self.assertEqual({k: v for k, v in stats["instagram"].items() if k != "at"},
+                         {"views": 900, "reached": 600, "likes": 50, "comments": 5, "shares": 7, "saves": 9})
+        # Instagram refused one story metric: the others are still read one by one.
+        self.assertEqual({k: v for k, v in stats["instagram_story"].items() if k != "at"}, {"views": 40, "reached": 40, "shares": 40})
+        self.assertEqual(stats["facebook_story"]["views"], 90)
+        self.assertEqual({k: v for k, v in stats["x"].items() if k != "at"}, {"views": 300, "likes": 8, "comments": 1, "shares": 3, "saves": 4})
+        self.assertEqual(x_urls[0][0], "https://api.x.com/2/tweets/456?tweet.fields=public_metrics")
+        self.assertTrue(x_urls[0][1].startswith("OAuth "))
+        # A failed later read keeps the last numbers and says why.
+        with closing_db() as db, db:
+            old = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(timespec="seconds")
+            server.run(db, "UPDATE own_posts SET stats=? WHERE id=?", (json.dumps({"instagram": {**stats["instagram"], "at": old}}), post["id"]))
+        with patch.dict(os.environ, {**FB, "X_API_KEY": ""}), patch.object(own_posts, "graph", side_effect=urllib.error.URLError("down")):
+            own_posts.refresh_stats(server)
+        stats = self.request("GET", "/api/growth")[1]["own_posts"][0]["stats"]
+        self.assertEqual(stats["instagram"]["views"], 900)
+        self.assertIn("No answer from Instagram", stats["instagram"]["error"])
+        self.assertIn("X is not connected", stats["x"]["error"])
+        # A refused token is an error, not a missing metric: it is reported and the numbers are kept.
+        def denied(*args, **kwargs):
+            raise urllib.error.HTTPError("u", 400, "Bad", {}, io.BytesIO(b'{"error":{"message":"An access token is required","code":104}}'))
+        with closing_db() as db, db:
+            server.run(db, "UPDATE own_posts SET stats=? WHERE id=?", (json.dumps({"instagram": {**stats["instagram"], "at": old}}), post["id"]))
+        with patch.dict(os.environ, FB), patch.object(own_posts, "graph", side_effect=denied):
+            own_posts.refresh_stats(server)
+        stats = self.request("GET", "/api/growth")[1]["own_posts"][0]["stats"]
+        self.assertEqual(stats["instagram"]["views"], 900)
+        self.assertIn("access token", stats["instagram"]["error"])
+        # A post Meta cannot find (deleted on the app) refuses every metric: reported, numbers kept.
+        def gone(*args, **kwargs):
+            raise urllib.error.HTTPError("u", 400, "Bad", {}, io.BytesIO(b'{"error":{"message":"Object with ID 555 does not exist","code":100}}'))
+        with closing_db() as db, db:
+            server.run(db, "UPDATE own_posts SET stats=? WHERE id=?", (json.dumps({"instagram": {**stats["instagram"], "at": old}}), post["id"]))
+        with patch.dict(os.environ, FB), patch.object(own_posts, "graph", side_effect=gone):
+            own_posts.refresh_stats(server)
+        stats = self.request("GET", "/api/growth")[1]["own_posts"][0]["stats"]
+        self.assertEqual(stats["instagram"]["views"], 900)
+        self.assertIn("does not exist", stats["instagram"]["error"])
+
+    def test_refresh_button_reads_now_but_not_twice_in_five_minutes(self):
+        post, calls = self.published(minutes_ago=3 * 24 * 60), []
+
+        def graph(method, path, fields=None, body=None, content_type=None, timeout=60):
+            calls.append(path)
+            return {"data": []} if "/insights" in path else {}
+        with patch.dict(os.environ, {**FB, "X_API_KEY": ""}), patch.object(own_posts, "graph", side_effect=graph):
+            code, body = self.request("POST", f"/api/growth/own-posts/{post['id']}/stats")
+            reads = len(calls)
+            self.request("POST", f"/api/growth/own-posts/{post['id']}/stats")
+        self.assertEqual(code, 200, body)
+        self.assertGreater(reads, 0)
+        self.assertEqual(len(calls), reads)
+        self.assertEqual(body["stats"]["facebook"]["shares"], 0)
+
+    def test_results_timetable(self):
+        now = datetime.now(timezone.utc)
+        sent = lambda hours: {"at": (now - timedelta(hours=hours)).isoformat()}
+        checked = lambda hours: (now - timedelta(hours=hours)).isoformat()
+        due = own_posts.stats_due
+        self.assertTrue(due("instagram", sent(1), None, now))
+        self.assertFalse(due("instagram", sent(5), checked(0.5), now))   # hourly on the first day
+        self.assertTrue(due("instagram", sent(5), checked(1), now))
+        self.assertFalse(due("instagram", sent(48), checked(3), now))    # then every 6 hours
+        self.assertTrue(due("instagram", sent(48), checked(6), now))
+        self.assertFalse(due("instagram", sent(40 * 24), checked(7), now))  # stops after 30 days
+        self.assertTrue(due("instagram_story", sent(25), checked(1), now))   # a story: through its day
+        self.assertFalse(due("instagram_story", sent(30), checked(2), now))
+        self.assertFalse(due("x", sent(20), checked(6), now))            # X costs per read: every 12 hours
+        self.assertFalse(due("x", sent(10 * 24), checked(13), now))      # for a week
+
     def test_image_is_public_only_while_approved(self):
         post = self.made()
         with closing_db() as db:

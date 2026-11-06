@@ -817,6 +817,10 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .own-head small, .ag-row small a { font-size: 12px; color: var(--rf-muted); }
 .own-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .own-test { border-top: 1px solid var(--rf-line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.own-stats { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 12.5px; color: var(--rf-ink); }
+.own-stats b { font-size: 13px; }
+.own-stats em { flex-basis: 100%; font-style: normal; font-size: 11.5px; color: var(--rf-muted); }
+.own-stats.muted { color: var(--rf-muted); }
 .own-issues { margin: 0; padding-left: 18px; color: #B03A3A; font-size: 13px; }
 .own-plat small { display: block; font-size: 12px; color: var(--rf-muted); }
 .own-plat pre { margin: 4px 0; white-space: pre-wrap; font: 13px/1.4 Inter, var(--sans); color: var(--rf-ink); background: var(--rf-bg); border-radius: 8px; padding: 8px; }

@@ -1145,10 +1145,13 @@ class Handler(BaseHTTPRequestHandler):
                     with closing(connect()) as db, db:
                         return self.respond(200, own_posts.add_image(db, run, parts[3], parts[5], data)) or True
                 payload = self.read_optional_json()
-                actions = {"approve": own_posts.approve, "unapprove": own_posts.unapprove, "delete": own_posts.delete}
                 if len(parts) == 5 and parts[4] == "captions" and method == "POST":
                     # Gemini writes the captions from the image; outside a DB transaction because it waits on the network.
                     return self.respond(200, own_posts.write_captions(sys.modules[__name__], parts[3], payload)) or True
+                if len(parts) == 5 and parts[4] == "stats" and method == "POST":
+                    # Read the post's latest numbers from each platform now (outside a DB transaction: it waits on the network).
+                    return self.respond(200, own_posts.refresh_stats(sys.modules[__name__], parts[3])) or True
+                actions = {"approve": own_posts.approve, "unapprove": own_posts.unapprove, "delete": own_posts.delete}
                 with closing(connect()) as db, db:
                     if len(parts) == 3 and method == "POST":
                         result = own_posts.create(db, run, payload)

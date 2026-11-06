@@ -686,6 +686,10 @@ def prepare_approved(api):
     with closing(api.connect()) as db:
         released = {r["service"] for r in api.run(db, "SELECT service, config FROM content_rhythm_config") if (agent_of(json.loads(r["config"])) or AGENT_DEFAULTS)["auto_publish"] is True}
     own_posts.publish_due(api, released)
+    try:
+        own_posts.refresh_stats(api)  # the latest views, likes and shares of published posts (each read on its own timetable)
+    except Exception as exc:  # numbers are a nice-to-have: never stop publishing for them
+        logging.warning("Reading post results failed: %s", type(exc).__name__)
     with closing(api.connect()) as db:
         due = [dict(r) for r in api.run(db, """SELECT i.*,p.approved_png,w.scheduled_at FROM growth_items i
             JOIN content_rhythm_posts p ON p.item_id=i.id JOIN content_workflow w ON w.item_id=i.id

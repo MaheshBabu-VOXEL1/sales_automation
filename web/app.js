@@ -1082,7 +1082,15 @@ function ownResult(p, id, label) {
   const text = r.state === "sent" ? (r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Posted ↗</a>` : "Posted") + (r.comment ? ` · link comment ${esc(r.comment)}` : "")
     : r.state === "failed" ? `Failed: ${esc(r.error)}` : r.state === "uncertain" ? esc(r.error) : r.state === "sending" ? "Sending…" : p.state === "draft" ? "Will post" : "Waiting for its time";
   const retry = ["failed", "uncertain"].includes(r.state) ? `<button type="button" class="rf-btn" data-act="own-retry" data-id="${p.id}" data-platform="${id}" data-busy="…">Try again</button>` : "";
-  return `<div class="ag-row"><span><b>${label}</b><small>${text}</small></span>${retry}</div>`;
+  return `<div class="ag-row"><span><b>${label}</b><small>${text}</small>${r.state === "sent" ? ownStats(p.stats?.[id]) : ""}</span>${retry}</div>`;
+}
+// The numbers each platform reports for the published post, read by the worker (hourly on day one, then every 6 hours).
+const OWN_STATS = [["views", "view"], ["reached", "people reached"], ["likes", "like"], ["comments", "comment"], ["shares", "share"], ["saves", "save"], ["replies", "repl"], ["clicks", "link click"]];
+const ownCount = (n, l) => l === "people reached" ? l : l === "repl" ? (n === 1 ? "reply" : "replies") : n === 1 ? l : l + "s";
+function ownStats(n) {
+  if (!n) return `<small class="own-stats muted">Results appear within an hour</small>`;
+  const parts = OWN_STATS.filter(([k]) => Number.isInteger(n[k])).map(([k, l]) => `<span><b>${n[k].toLocaleString("en-IN")}</b> ${ownCount(n[k], l)}</span>`);
+  return `<small class="own-stats">${parts.length ? parts.join("") : "<span>No numbers from this platform yet</span>"}<em>${n.error ? "Last check failed: " + esc(n.error) : "Updated " + esc(ago(n.at))}</em></small>`;
 }
 function ownTest(p) {
   const t = S.ownTest?.[p.id];
@@ -1096,7 +1104,7 @@ function ownCard(p) {
   const started = OWN_PLATFORMS.some(([id]) => p.results[id]?.state);
   const actions = p.state === "draft"
     ? `<button type="button" class="rf-btn" data-act="own-edit" data-id="${p.id}">Edit</button><button type="button" class="rf-btn" data-act="own-test" data-id="${p.id}" data-busy="Testing…">Test</button><button type="button" class="rf-btn dark" data-act="own-approve" data-id="${p.id}" data-busy="Approving…">Approve</button>`
-    : `<button type="button" class="rf-btn" data-act="own-test" data-id="${p.id}" data-busy="Testing…">Test</button>${p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : ""}`;
+    : `<button type="button" class="rf-btn" data-act="own-test" data-id="${p.id}" data-busy="Testing…">Test</button>${OWN_PLATFORMS.some(([id]) => p.results[id]?.state === "sent") ? `<button type="button" class="rf-btn" data-act="own-stats" data-id="${p.id}" data-busy="Reading…">Refresh results</button>` : ""}${p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : ""}`;
   return `<section class="ag-card own-card"><div class="own-head">${p.images[slot] ? `<img src="${ownImg(p, slot)}" alt="">` : `<span class="own-noimg">No image</span>`}
       <span><b>${esc(p.title)}</b><small>${esc(svc(p.service).name)} · ${esc(p.scheduled_at ? contentTime(p.scheduled_at) : "No time set")}</small><span class="rf-pill ${cls}">${esc(label)}</span></span></div>
     ${OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("")}${ownTest(p)}<div class="own-actions">${actions}</div></section>`;
@@ -1171,6 +1179,7 @@ async function ownAct(d) {
       return;
     }
     case "own-save": await run(ownSave, "Saved. Use Test to check it.").then(() => { S.ownEdit = null; S.ownDraft = null; render(); }).catch(() => {}); return;
+    case "own-stats": await run(() => api(`/api/growth/own-posts/${p.id}/stats`, { method: "POST" }), "Results updated.").catch(() => {}); return;
     case "own-test": await run(() => api(`/api/growth/own-posts/${p.id}/test`, { method: "POST" }), "Test done. Nothing was posted.").then((t) => { S.ownTest = { ...(S.ownTest || {}), [p.id]: t }; render(); }).catch(() => {}); return;
     case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It posts at its time when Auto-publish is on.").catch(() => {}); return;
     case "own-unapprove": await run(() => api(`/api/growth/own-posts/${p.id}/unapprove`, { method: "POST", body: body() }), "Approval undone. Nothing will post.").catch(() => {}); return;

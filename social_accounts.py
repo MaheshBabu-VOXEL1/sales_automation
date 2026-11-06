@@ -81,11 +81,12 @@ def check_instagram():
     return {"username": str(username)[:100]}
 
 
-def oauth1_header(method, url, key, secret, token, token_secret):
+def oauth1_header(method, url, key, secret, token, token_secret, params=None):
+    """OAuth 1.0a header; params are the request's query fields, which are part of the signature."""
     q = lambda s: urllib.parse.quote(str(s), safe="~")
     oauth = {"oauth_consumer_key": key, "oauth_nonce": secrets.token_hex(16), "oauth_signature_method": "HMAC-SHA1",
              "oauth_timestamp": str(int(time.time())), "oauth_token": token, "oauth_version": "1.0"}
-    params = "&".join(f"{q(k)}={q(v)}" for k, v in sorted(oauth.items()))
+    params = "&".join(f"{q(k)}={q(v)}" for k, v in sorted({**(params or {}), **oauth}.items()))
     base = "&".join((method, q(url), q(params)))
     digest = hmac.new(f"{q(secret)}&{q(token_secret)}".encode(), base.encode(), hashlib.sha1).digest()
     oauth["oauth_signature"] = base64.b64encode(digest).decode()
