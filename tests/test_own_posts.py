@@ -177,6 +177,66 @@ class OwnPostsTest(unittest.TestCase):
         self.assertIn("Upload an image first", body["error"])
         network.assert_not_called()
 
+    def test_story_upload_turns_on_both_stories_and_x_stays_off(self):
+        post = self.made()
+        code, post = self.request("POST", f"/api/growth/own-posts/{post['id']}/image/story", picture((1080, 1920)), "image/png")
+        self.assertEqual(code, 200, post)
+        self.assertTrue(post["plan"]["instagram_story"]["on"] and post["plan"]["facebook_story"]["on"])
+        self.assertFalse(post["plan"]["x"]["on"])
+
+    def test_stories_and_x_publish_once_each_with_the_right_image(self):
+        calls, x_calls = [], []
+
+        def graph(method, path, fields=None, body=None, content_type=None, timeout=60):
+            calls.append((method, path, fields))
+            if path.endswith("/photos"):
+                return {"id": "88"} if b'name="published"\r\n\r\nfalse' in body else {"id": "77", "post_id": "1234567890_77"}
+            if path.endswith("/photo_stories"):
+                return {"success": True, "post_id": "1234567890_99"}
+            if "instagram_business_account" in path:
+                return {"instagram_business_account": {"id": "17841"}}
+            if path.endswith("/comments"):
+                return {"id": "c1"}
+            if path.endswith("/media"):
+                return {"id": "555"}
+            if "status_code" in path:
+                return {"status_code": "FINISHED"}
+            if path.endswith("/media_publish"):
+                return {"id": "999"}
+            return {"permalink": "https://www.instagram.com/p/abc/"}
+
+        def x_call(url, body, content_type, keys):
+            x_calls.append((url, body, content_type))
+            return {"data": {"id": "321"}} if url == own_posts.X_UPLOAD else {"data": {"id": "456"}}
+        post = self.made(x={"on": True, "image": "landscape", "caption": "XIM launches 16 Nov. https://voxel1.com/live/ #XIM"})
+        self.request("POST", f"/api/growth/own-posts/{post['id']}/image/story", picture((1080, 1920)), "image/png")
+        post = self.request("POST", f"/api/growth/own-posts/{post['id']}/image/landscape", picture((1600, 900)), "image/png")[1]
+        xkeys = {"X_API_KEY": "a", "X_API_SECRET": "b", "X_ACCESS_TOKEN": "c", "X_ACCESS_TOKEN_SECRET": "d"}
+        with patch.dict(os.environ, {**FB, **xkeys, "VOXEL1_PUBLIC_URL": "https://example.test"}):
+            code, approved = self.approve(post)
+            self.assertEqual(code, 200, approved)
+            with patch.object(own_posts, "graph", side_effect=graph), patch.object(own_posts, "x_call", side_effect=x_call):
+                done = self.publish(approved)
+                own_posts.publish_due(server, {"xim"})  # nothing posts twice
+        self.assertEqual(done["state"], "done", done["results"])
+        self.assertEqual(done["results"]["instagram_story"]["state"], "sent", done["results"]["instagram_story"])
+        self.assertEqual(done["results"]["facebook_story"]["url"], "https://www.facebook.com/1234567890_99")
+        self.assertEqual(done["results"]["x"]["url"], "https://x.com/i/web/status/456")
+        self.assertEqual([c[2] for c in calls if c[1].endswith("/photo_stories")], [{"photo_id": "88"}])
+        stories = [c[2] for c in calls if c[1].endswith("/media") and c[2].get("media_type") == "STORIES"]
+        self.assertEqual(len(stories), 1)
+        self.assertNotIn("caption", stories[0])
+        self.assertEqual(len(x_calls), 2)
+        self.assertEqual(json.loads(x_calls[1][1]), {"text": "XIM launches 16 Nov. https://voxel1.com/live/ #XIM", "media": {"media_ids": ["321"]}})
+
+    def test_x_text_over_280_and_missing_keys_block_approval(self):
+        post = self.made(x={"on": True, "image": "portrait", "caption": "x" * 281})
+        with patch.dict(os.environ, {"X_API_KEY": "", "X_API_SECRET": "", "X_ACCESS_TOKEN": "", "X_ACCESS_TOKEN_SECRET": ""}):
+            code, body = self.approve(post)
+        self.assertEqual(code, 400)
+        self.assertIn("280 characters", body["error"])
+        self.assertIn("X is not connected", body["error"])
+
     def test_image_is_public_only_while_approved(self):
         post = self.made()
         with closing_db() as db:
