@@ -6,6 +6,7 @@ worker thread from `python server.py` is replaced by /api/cron/tick, called ever
 
 import os
 import sys
+import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -25,4 +26,19 @@ server.init_db()
 
 
 class handler(server.Handler):
-    pass
+    def parse_request(self):
+        """vercel.json rewrites every path to /api/index?__path=<path>; put the path the browser asked for back."""
+        ok = super().parse_request()
+        if ok:
+            self.path = original_path(self.path)
+        return ok
+
+
+def original_path(path: str) -> str:
+    parts = urllib.parse.urlsplit(path)
+    if parts.path.rstrip("/") != "/api/index":
+        return path
+    query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    wanted = next((value for key, value in query if key == "__path"), "")
+    rest = urllib.parse.urlencode([(key, value) for key, value in query if key != "__path"])
+    return "/" + wanted.lstrip("/") + ("?" + rest if rest else "")
