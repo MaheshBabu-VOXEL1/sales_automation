@@ -1,6 +1,25 @@
+# Deploy on Vercel (Pro)
+
+Vercel runs the app only while it answers a request, so there is no always-on worker thread. Instead `vercel.json` sends every request to `api/index.py` (which uses the same `server.Handler`) and Vercel Cron calls `/api/cron/tick` every minute. Each tick does what the worker thread does on Render: prepares approved content, publishes posts that are due, and reads post results. A lease in the database (`worker_lease`) stops two ticks from running at once, and publishing still claims each platform before posting, so nothing is posted twice. Each run may last up to 800 seconds (Pro); a job cut off by that limit is marked "interrupted" after 20 minutes and never repeated.
+
+1. In Vercel, import the GitHub repository, framework preset **Other**, root directory left blank. Leave the build and output settings empty.
+2. In **Settings → Environment Variables** (Production), copy every variable from the Render service (Meta, X, Gemini, `VOXEL1_CONTENT_ONLY_WORKER` and so on), except `VOXEL1_HOST` and `PORT`, then add:
+
+   | Name | Value |
+   | --- | --- |
+   | `DATABASE_URL` | The Supabase **session pooler** URL (the same one Render uses). Required: Vercel's disk is read-only and wiped between runs, so SQLite cannot be used. |
+   | `VOXEL1_AUTH_USER`, `VOXEL1_AUTH_PASSWORD` | The sign-in details. |
+   | `VOXEL1_SESSION_SECRET` | A long random value (for example the output of `python -c "import secrets; print(secrets.token_urlsafe(48))"`). Sign-ins are signed with it, so they work on every copy of the app Vercel starts. |
+   | `CRON_SECRET` | Another long random value. Vercel sends it with each scheduled tick; any other caller gets 401. |
+   | `VOXEL1_TRUSTED_PROXY_HOPS` | `1`, so the sign-in limiter counts each visitor's own address. |
+
+   The app refuses to start when `DATABASE_URL`, `CRON_SECRET`, the sign-in details or `VOXEL1_SESSION_SECRET` are missing, rather than run without sign-in or storage. Images for Instagram are linked from the production domain (`VERCEL_PROJECT_PRODUCTION_URL`, set by Vercel); set `VOXEL1_PUBLIC_URL` only to use a custom domain.
+3. Deploy. Open `https://<project>.vercel.app/api/version`: it shows the deployed commit. Sign in, and after a minute check that the worker status shows a recent tick. **Settings → Cron Jobs** lists the tick and its recent runs.
+4. Switch over only after that check: turn Render's service off (or suspend it) once Vercel ticks, so the two do not both run. Posts would still not go out twice (each platform is claimed before posting), but two workers would double the paid calls for preparing content.
+
 # Deploy the demo on Render
 
-The Vercel "Other" import screen is not sufficient for this repository. `server.py` is a long-running Python HTTP server; the frontend calls its `/api` routes, and SQLite needs persistent storage. This procedure deploys the **current prototype** as a small password-protected demo, not as a production sales platform.
+This procedure deploys the **current prototype** as a small password-protected demo, not as a production sales platform.
 
 1. In Render, create a **Web Service** from `MaheshBabu-VOXEL1/sales_automation`, branch `main`, root directory left blank, runtime **Python**. A paid web instance is needed for the SQLite disk option; a separate PostgreSQL database can also provide persistence.
 2. Set build command to `pip install -r requirements.txt` and start command to `python server.py`.

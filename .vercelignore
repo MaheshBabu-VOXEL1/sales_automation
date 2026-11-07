@@ -1,0 +1,10 @@
+tests/
+docs/
+artifacts/
+meeting-transcript/
+.codex-transcription/
+data/
+__pycache__/
+*.md
+!OUTLOOK_SETUP.md
+!DRAFT_RHYTHM_GUIDE.md

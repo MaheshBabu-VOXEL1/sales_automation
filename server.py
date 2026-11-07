@@ -13,6 +13,7 @@ import base64
 import struct
 import binascii
 import hmac
+import hashlib
 import secrets
 import sqlite3
 import subprocess
@@ -23,7 +24,7 @@ from contextlib import closing
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from http.cookies import SimpleCookie
@@ -216,6 +217,8 @@ def init_db() -> None:
         run(db, """CREATE TABLE IF NOT EXISTS worker_heartbeat (
             name TEXT PRIMARY KEY, last_tick TEXT NOT NULL, last_ok TEXT NOT NULL DEFAULT '',
             last_error TEXT NOT NULL DEFAULT '', last_error_at TEXT NOT NULL DEFAULT '')""")
+        # On Vercel the scheduler starts each tick; this lease keeps two ticks from running at once.
+        run(db, "CREATE TABLE IF NOT EXISTS worker_lease (name TEXT PRIMARY KEY, held_until TEXT NOT NULL DEFAULT '')")
         run(db, f"""CREATE TABLE IF NOT EXISTS leads (
             id {identity} PRIMARY KEY,
             service TEXT NOT NULL, source_id TEXT NOT NULL,
@@ -661,6 +664,8 @@ class Handler(BaseHTTPRequestHandler):
             token = cookie["voxel1_session"].value if "voxel1_session" in cookie else ""
         except Exception:
             token = ""
+        if token and signed_session_ok(token):
+            return True
         with session_lock:
             expires = sessions.get(token, 0) if token else 0
             if expires > time.time():
@@ -742,6 +747,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/version":
             # Unauthenticated so an uptime check can confirm the deployed build; no secrets or data.
             return self.respond(200, {"commit": git_commit()})
+        if path == "/api/cron/tick":
+            # Vercel's scheduler calls this every minute with "Bearer <CRON_SECRET>"; it replaces the always-on worker thread.
+            secret = os.environ.get("CRON_SECRET", "")
+            if not secret or not hmac.compare_digest(self.headers.get("Authorization", "").encode(), f"Bearer {secret}".encode()):
+                return self.respond(401, {"error": "Not allowed."})
+            return self.respond(200, cron_tick())
         if path.startswith("/media/own/") and path.endswith(".jpg"):
             # Unauthenticated so Instagram can fetch the image of an approved post; the token is random and per upload.
             try:
@@ -959,7 +970,7 @@ class Handler(BaseHTTPRequestHandler):
                 with session_lock:
                     failed_logins.setdefault(remote, []).append(time.time())
                 return self.respond(401, {"error": "Invalid username or password."})
-            token = secrets.token_urlsafe(32)
+            token = signed_session(int(time.time()) + SESSION_SECONDS) if SESSION_SECRET else secrets.token_urlsafe(32)
             with session_lock:
                 failed_logins.pop(remote, None)
                 expired = [key for key, expiry in sessions.items() if expiry <= time.time()]
@@ -967,7 +978,8 @@ class Handler(BaseHTTPRequestHandler):
                     sessions.pop(key, None)
                 if len(sessions) >= 100:
                     sessions.clear()
-                sessions[token] = time.time() + SESSION_SECONDS
+                if not SESSION_SECRET:
+                    sessions[token] = time.time() + SESSION_SECONDS
             body = b'{"ok":true}'
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -1284,7 +1296,7 @@ def git_commit() -> str:
     """Deployed commit: Render's RENDER_GIT_COMMIT, else the local checkout's HEAD."""
     global _commit
     if _commit is None:
-        _commit = os.environ.get("RENDER_GIT_COMMIT", "")
+        _commit = os.environ.get("RENDER_GIT_COMMIT", "") or os.environ.get("VERCEL_GIT_COMMIT_SHA", "")
         if not _commit:
             try:
                 _commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, timeout=5).stdout.strip()
@@ -1353,6 +1365,65 @@ def rhythm_worker(stop):
     finally:
         with worker_runtime_lock:
             worker_runtime.update(running=False, busy=False)
+
+
+LEASE_SECONDS = 900  # longer than Vercel's longest run (800 s), so a cut-off tick frees the lease on its own
+
+
+def take_lease(seconds: int = LEASE_SECONDS) -> bool:
+    """Claim the tick; False while another tick still holds it."""
+    until = (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat(timespec="seconds")
+    with closing(connect()) as db, db:
+        run(db, "INSERT INTO worker_lease (name, held_until) VALUES ('tick', '') ON CONFLICT(name) DO NOTHING")
+        return run(db, "UPDATE worker_lease SET held_until=? WHERE name='tick' AND held_until<?", (until, now())).rowcount == 1
+
+
+def release_lease() -> None:
+    with closing(connect()) as db, db:
+        run(db, "UPDATE worker_lease SET held_until='' WHERE name='tick'")
+
+
+def recover_stale(minutes: int = 20) -> None:
+    """Without a long-running server there is no restart to recover on, so jobs cut off by the
+    run time limit are marked once they are older than any run can last. Never replayed."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+    with closing(connect()) as db, db:
+        run(db, "UPDATE agent_jobs SET state='interrupted', result=? WHERE state='running' AND updated_at<?",
+            (json.dumps({"message": "This job was cut off before it finished. Review results; it was not repeated to avoid duplicate charges or drafts."}), cutoff))
+        run(db, "UPDATE outlook_queue SET state='uncertain', result='Submission was cut off. Check Sent Items; this email will not be retried automatically.' WHERE state='sending' AND attempted_at<>'' AND attempted_at<?", (cutoff,))
+
+
+def cron_tick() -> dict:
+    """One scheduled pass on Vercel: the same work the worker thread does every 30 seconds on Render."""
+    if not take_lease():
+        return {"ran": False, "reason": "The previous tick is still running."}
+    try:
+        recover_stale()
+        worker_tick()
+    finally:
+        release_lease()
+    return {"ran": True}
+
+
+SESSION_SECRET = os.environ.get("VOXEL1_SESSION_SECRET", "")
+
+
+def _session_signature(expires: str) -> str:
+    # The sign-in details are part of the key, so changing the password signs everyone out.
+    key = hashlib.sha256(f"{SESSION_SECRET}|{AUTH_USER}|{AUTH_PASSWORD}".encode()).digest()
+    return hmac.new(key, expires.encode(), hashlib.sha256).hexdigest()
+
+
+def signed_session(expires: int) -> str:
+    """A sign-in that any copy of the app can check, so it survives Vercel starting new copies."""
+    return f"{expires}.{_session_signature(str(expires))}"
+
+
+def signed_session_ok(token: str) -> bool:
+    if not SESSION_SECRET:
+        return False
+    expires, _, signature = token.partition(".")
+    return expires.isdigit() and int(expires) > time.time() and hmac.compare_digest(signature, _session_signature(expires))
 
 
 if __name__ == "__main__":

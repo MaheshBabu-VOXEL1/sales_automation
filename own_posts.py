@@ -184,7 +184,9 @@ def public_jpeg(db, run, token):
 
 
 def public_url():
-    base = (os.environ.get("VOXEL1_PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+    # Vercel gives the production domain without "https://".
+    vercel = os.environ.get("VERCEL_PROJECT_PRODUCTION_URL", "").strip()
+    base = (os.environ.get("VOXEL1_PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL") or (f"https://{vercel}" if vercel else "")).strip().rstrip("/")
     return base if base.startswith("https://") else ""
 
 
