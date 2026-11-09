@@ -1,4 +1,5 @@
 {
+  "framework": null,
   "regions": ["hnd1"],
   "functions": {
     "api/index.py": {

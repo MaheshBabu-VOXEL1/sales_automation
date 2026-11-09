@@ -14,6 +14,7 @@ Vercel runs the app only while it answers a request, so there is no always-on wo
    | `VOXEL1_TRUSTED_PROXY_HOPS` | `1`, so the sign-in limiter counts each visitor's own address. |
 
    The app refuses to start when `DATABASE_URL`, `CRON_SECRET`, the sign-in details or `VOXEL1_SESSION_SECRET` are missing, rather than run without sign-in or storage. Images for Instagram are linked from the production domain (`VERCEL_PROJECT_PRODUCTION_URL`, set by Vercel); set `VOXEL1_PUBLIC_URL` only to use a custom domain.
+   `vercel.json` sets `"framework": null`, because the Python preset would ignore `api/index.py` and every page would answer 401. Vercel also blocks automatic deploys of commits whose author is not on the team; a team member can deploy instead with `vercel deploy --prod` from a clean export of the commit (`git archive`), which leaves out `.env` and uncommitted work.
 3. Deploy. Open `https://<project>.vercel.app/api/version`: it shows the deployed commit. Sign in, and after a minute check that the worker status shows a recent tick. **Settings → Cron Jobs** lists the tick and its recent runs.
 4. Switch over only after that check: turn Render's service off (or suspend it) once Vercel ticks, so the two do not both run. Posts would still not go out twice (each platform is claimed before posting), but two workers would double the paid calls for preparing content.
 

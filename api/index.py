@@ -26,19 +26,33 @@ server.init_db()
 
 
 class handler(server.Handler):
-    def parse_request(self):
-        """vercel.json rewrites every path to /api/index?__path=<path>; put the path the browser asked for back."""
-        ok = super().parse_request()
-        if ok:
-            self.path = original_path(self.path)
-        return ok
+    """vercel.json rewrites every path to /api/index?__path=<path>; put the path the browser asked for back."""
+
+    def _restored(self, method):
+        self.path = original_path(self.path)
+        return getattr(super(), method)()
+
+    def do_GET(self):
+        return self._restored("do_GET")
+
+    def do_HEAD(self):
+        return self._restored("do_HEAD")
+
+    def do_POST(self):
+        return self._restored("do_POST")
+
+    def do_PUT(self):
+        return self._restored("do_PUT")
+
+    def do_PATCH(self):
+        return self._restored("do_PATCH")
 
 
 def original_path(path: str) -> str:
     parts = urllib.parse.urlsplit(path)
-    if parts.path.rstrip("/") != "/api/index":
-        return path
     query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
-    wanted = next((value for key, value in query if key == "__path"), "")
     rest = urllib.parse.urlencode([(key, value) for key, value in query if key != "__path"])
-    return "/" + wanted.lstrip("/") + ("?" + rest if rest else "")
+    wanted = parts.path
+    if parts.path.rstrip("/") == "/api/index":
+        wanted = "/" + next((value for key, value in query if key == "__path"), "").lstrip("/")
+    return wanted + ("?" + rest if rest else "")

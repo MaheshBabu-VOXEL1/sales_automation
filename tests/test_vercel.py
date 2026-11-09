@@ -1,4 +1,5 @@
 """Running on Vercel: the scheduled tick replaces the worker thread, and sign-ins work on any copy of the app."""
+import importlib.util
 import io
 import json
 import tempfile
@@ -114,6 +115,19 @@ class VercelTest(unittest.TestCase):
             with patch.object(server, "SESSION_SECRET", ""):
                 self.assertEqual(self.request("GET", "/api/services/training/leads", headers={"Cookie": cookie})[0], 401)
             server.failed_logins.clear()
+
+    def test_every_request_reaches_the_page_it_asked_for(self):
+        root = Path(server.__file__).resolve().parent
+        # The "Python" preset ignores api/index.py and treats the whole repo as one app, so every page answers 401.
+        self.assertIsNone(json.loads((root / "vercel.json").read_text(encoding="utf-8"))["framework"])
+        spec = importlib.util.spec_from_file_location("vercel_index", root / "api" / "index.py")
+        index = importlib.util.module_from_spec(spec)
+        with patch.dict("os.environ", {"DATABASE_URL": "postgresql://x", "CRON_SECRET": "c"}), patch.object(server, "init_db"),                 patch.object(server, "PUBLIC_NO_AUTH", False), patch.object(server, "AUTH_USER", "u"),                 patch.object(server, "AUTH_PASSWORD", "p"), patch.object(server, "SESSION_SECRET", "s"):
+            spec.loader.exec_module(index)
+        self.assertEqual(index.original_path("/api/index?__path=api/x&a=1"), "/api/x?a=1")
+        self.assertEqual(index.original_path("/api/index?__path="), "/")
+        self.assertEqual(index.original_path("/login?__path=login"), "/login")
+        self.assertEqual(index.original_path("/login"), "/login")
 
     def test_vercel_reports_its_commit(self):
         with patch.object(server, "_commit", None), patch.dict("os.environ", {"RENDER_GIT_COMMIT": "", "VERCEL_GIT_COMMIT_SHA": "abc1234"}):
