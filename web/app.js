@@ -1092,6 +1092,18 @@ function ownStats(n) {
   const parts = OWN_STATS.filter(([k]) => Number.isInteger(n[k])).map(([k, l]) => `<span><b>${n[k].toLocaleString("en-IN")}</b> ${ownCount(n[k], l)}</span>`);
   return `<small class="own-stats">${parts.length ? parts.join("") : "<span>No numbers from this platform yet</span>"}<em>${n.error ? "Last check failed: " + esc(n.error) : "Updated " + esc(ago(n.at))}</em></small>`;
 }
+function ownAd(p) {
+  if (!p.ad?.on) return "";
+  const r = p.ad_result || {}, n = r.numbers;
+  const label = { creating: "Making the ad…", paused: "Paused test ad · spends nothing", active: "Running", finished: "Finished", stopped: "Stopped", failed: "Could not make the ad" }[r.state] || (p.ad_status?.live ? "Starts at the post's time" : "Not started · spending is switched off");
+  const buttons = [!r.state || r.state === "failed" ? `<button type="button" class="rf-btn" data-act="own-ad-create" data-id="${p.id}" data-busy="Making…">${r.state ? "Try again" : "Make paused test ad"}</button>` : "",
+    r.preview ? `<a class="rf-btn" href="${esc(r.preview)}" target="_blank" rel="noopener">See the ad</a>` : "",
+    ["paused", "active"].includes(r.state) ? `<button type="button" class="rf-btn" data-act="own-ad-stop" data-id="${p.id}" data-busy="Stopping…">Stop ad</button>` : ""].join("");
+  return `<div class="own-ad"><b>Ad with Sign up button</b><small>Up to Rs. ${esc(String(p.ad.budget))} over ${esc(String(p.ad.days))} days · ${esc(label)}</small>
+    ${r.error || r.reason ? `<small class="muted">${esc(r.error || r.reason)}</small>` : ""}
+    ${n ? `<small class="own-stats"><span><b>${n.views.toLocaleString("en-IN")}</b> views</span><span><b>${n.clicks.toLocaleString("en-IN")}</b> clicks</span><span><b>Rs. ${n.spent.toLocaleString("en-IN")}</b> spent</span></small>` : ""}
+    <div class="own-actions">${buttons}</div></div>`;
+}
 function ownTest(p) {
   const t = S.ownTest?.[p.id];
   if (!t) return "";
@@ -1107,7 +1119,7 @@ function ownCard(p) {
     : `<button type="button" class="rf-btn" data-act="own-test" data-id="${p.id}" data-busy="Testing…">Test</button>${OWN_PLATFORMS.some(([id]) => p.results[id]?.state === "sent") ? `<button type="button" class="rf-btn" data-act="own-stats" data-id="${p.id}" data-busy="Reading…">Refresh results</button>` : ""}${p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : ""}`;
   return `<section class="ag-card own-card"><div class="own-head">${p.images[slot] ? `<img src="${ownImg(p, slot)}" alt="">` : `<span class="own-noimg">No image</span>`}
       <span><b>${esc(p.title)}</b><small>${esc(svc(p.service).name)} · ${esc(p.scheduled_at ? contentTime(p.scheduled_at) : "No time set")}</small><span class="rf-pill ${cls}">${esc(label)}</span></span></div>
-    ${OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("")}${ownTest(p)}<div class="own-actions">${actions}</div></section>`;
+    ${OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("")}${ownAd(p)}${ownTest(p)}<div class="own-actions">${actions}</div></section>`;
 }
 const OWN_TABS = [["review", "To review"], ["approved", "Approved"], ["published", "Published"]];
 const ownTab = (p) => p.state === "draft" ? "review" : p.state === "done" ? "published" : "approved";
@@ -1146,12 +1158,16 @@ function ownEditor(p) {
       <button type="button" class="rf-btn dark" data-act="own-captions" data-id="${p.id}" data-busy="Gemini is writing…">${d.plan.facebook.caption || d.plan.instagram.caption ? "Rewrite captions with Gemini" : "Write captions with Gemini"}</button>
       <p class="ag-note">Gemini reads the image and writes the Facebook, Instagram and X captions in this offering's tone and rules. Uses one Gemini request. You can edit them below; nothing is posted.</p></section>
     ${OWN_PLATFORMS.map(plat).join("")}
+    <section class="ag-card"><div class="ag-row"><b>Run as ad</b><label class="own-on"><input type="checkbox" data-own="ad.on" ${d.ad.on ? "checked" : ""}> Sign up button</label></div>
+      <label>Maximum budget (Rs., plus GST)<input type="number" min="100" max="${p.ad_status?.max_budget || 5000}" data-own="ad.budget" value="${esc(String(d.ad.budget))}"></label>
+      <label>Days to run<input type="number" min="1" max="30" data-own="ad.days" value="${esc(String(d.ad.days))}"></label>
+      <p class="ag-note">Shows worldwide in Instagram and Facebook feeds, and in stories if a Story 9:16 image is uploaded. The Sign up button opens the registration link above. ${p.ad_status?.live ? "Spending is on: the ad starts at the post's time once approved." : "Spending is switched off, so ads stay paused and cost nothing."}</p></section>
     <section class="ag-card"><button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Deleting…">${S.ownDeleting === p.id ? "Tap again to delete this draft and its images" : "Delete this draft"}</button></section></div>
     <footer class="ag-foot"><button type="button" class="rf-btn" data-act="own-back">Back</button><button type="button" class="rf-btn dark" data-act="own-save" data-busy="Saving…">Save</button></footer></div>`;
 }
 function ownOpen(p) {
   const [date, time] = istParts(p.scheduled_at);
-  S.ownEdit = p.id; S.ownDraft = { title: p.title, link: p.link, date, time, plan: JSON.parse(JSON.stringify(p.plan)) };
+  S.ownEdit = p.id; S.ownDraft = { title: p.title, link: p.link, date, time, plan: JSON.parse(JSON.stringify(p.plan)), ad: { ...p.ad } };
 }
 async function ownSave() {
   const p = ownPost(S.ownEdit);
@@ -1179,6 +1195,8 @@ async function ownAct(d) {
       return;
     }
     case "own-save": await run(ownSave, "Saved. Use Test to check it.").then(() => { S.ownEdit = null; S.ownDraft = null; render(); }).catch(() => {}); return;
+    case "own-ad-create": await run(() => api(`/api/growth/own-posts/${p.id}/ad/create`, { method: "POST" }), "Done. The ad is paused and spends nothing.").catch(() => {}); return;
+    case "own-ad-stop": await run(() => api(`/api/growth/own-posts/${p.id}/ad/stop`, { method: "POST" }), "Ad stopped.").catch(() => {}); return;
     case "own-stats": await run(() => api(`/api/growth/own-posts/${p.id}/stats`, { method: "POST" }), "Results updated.").catch(() => {}); return;
     case "own-test": await run(() => api(`/api/growth/own-posts/${p.id}/test`, { method: "POST" }), "Test done. Nothing was posted.").then((t) => { S.ownTest = { ...(S.ownTest || {}), [p.id]: t }; render(); }).catch(() => {}); return;
     case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It posts at its time when Auto-publish is on.").catch(() => {}); return;

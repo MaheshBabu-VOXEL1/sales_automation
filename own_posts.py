@@ -23,6 +23,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 import growth
+import meta_ads
 import social_publish
 
 SLOTS = {"square": "Square", "portrait": "Portrait 4:5", "story": "Story 9:16", "landscape": "Landscape"}
@@ -47,9 +48,12 @@ def init(db, run):
     run(db, """CREATE TABLE IF NOT EXISTS own_post_images (
         post_id TEXT NOT NULL, slot TEXT NOT NULL, image TEXT NOT NULL, mime TEXT NOT NULL, width INTEGER NOT NULL,
         height INTEGER NOT NULL, token TEXT NOT NULL, PRIMARY KEY(post_id, slot))""")
-    if "stats" not in [c[0] for c in run(db, "SELECT * FROM own_posts LIMIT 0").description]:
-        # The numbers each platform reports for a published post (views, likes, shares...), refreshed by the worker.
-        run(db, "ALTER TABLE own_posts ADD COLUMN stats TEXT NOT NULL DEFAULT '{}'")
+    columns = [c[0] for c in run(db, "SELECT * FROM own_posts LIMIT 0").description]
+    # stats: the numbers each platform reports for a published post (views, likes, shares...), refreshed by the worker.
+    # ad: this post's ad settings; ad_result: the ad made from it (see meta_ads).
+    for column in ("stats", "ad", "ad_result"):
+        if column not in columns:
+            run(db, f"ALTER TABLE own_posts ADD COLUMN {column} TEXT NOT NULL DEFAULT '{{}}'")
 
 
 def blank_plan():
@@ -74,7 +78,8 @@ def snapshot(db, run):
     images = {}
     for r in run(db, "SELECT post_id, slot, width, height FROM own_post_images"):
         images.setdefault(r["post_id"], {})[r["slot"]] = {"width": r["width"], "height": r["height"]}
-    return [{**dict(r), "plan": full_plan(r["plan"]), "results": json.loads(r["results"]), "stats": json.loads(r["stats"]), "images": images.get(r["id"], {})}
+    return [{**dict(r), "plan": full_plan(r["plan"]), "results": json.loads(r["results"]), "stats": json.loads(r["stats"]), "images": images.get(r["id"], {}),
+             "ad": meta_ads.settings(r["ad"]), "ad_result": public_ad(r["ad_result"]), "ad_status": meta_ads.status()}
             for r in run(db, "SELECT * FROM own_posts ORDER BY scheduled_at DESC, created_at DESC")]
 
 
@@ -83,6 +88,19 @@ def get(db, run, post_id):
     if not row:
         raise LookupError("Post not found.")
     return {**dict(row), "plan": full_plan(row["plan"]), "results": json.loads(row["results"]), "stats": json.loads(row["stats"])}
+
+
+def public_ad(stored):
+    """What the screen needs about a post's ad, without Meta's internal IDs."""
+    result = json.loads(stored)
+    return {k: result[k] for k in ("state", "error", "reason", "preview", "numbers", "started_at", "ends_at") if k in result}
+
+
+def public(post):
+    """A post as sent to the browser: ad settings parsed, Meta's internal IDs left out."""
+    if not isinstance(post, dict) or "ad_result" not in post:
+        return post
+    return {**post, "ad": meta_ads.settings(post["ad"]), "ad_result": public_ad(post["ad_result"]), "ad_status": meta_ads.status()}
 
 
 def check_revision(post, payload):
@@ -125,8 +143,9 @@ def save(db, run, post_id, payload):
             default["caption"] = growth.text(p, "caption", {"instagram": IG_CAPTION, "x": 1000}.get(name, 5000))
         if "comment" in default:
             default["comment"] = growth.text(p, "comment", 1000)
-    changed = run(db, "UPDATE own_posts SET title=?, link=?, scheduled_at=?, plan=?, revision=revision+1, updated_at=? WHERE id=? AND revision=?",
-                  (title, link, scheduled, json.dumps(plan), growth.stamp(), post_id, post["revision"]))
+    # A changed post needs a fresh ad, so an old test ad is forgotten; being paused it can never spend.
+    changed = run(db, "UPDATE own_posts SET title=?, link=?, scheduled_at=?, plan=?, ad=?, ad_result='{}', revision=revision+1, updated_at=? WHERE id=? AND revision=?",
+                  (title, link, scheduled, json.dumps(plan), json.dumps(meta_ads.clean(payload.get("ad")) if "ad" in payload else meta_ads.settings(post["ad"])), growth.stamp(), post_id, post["revision"]))
     if changed.rowcount != 1:
         raise growth.Conflict("This post changed. Reload and try again.")
     return get(db, run, post_id)
@@ -160,7 +179,7 @@ def add_image(db, run, post_id, slot, data):
         for name in STORIES:
             if plan[name]["image"] == "story":
                 plan[name]["on"] = True
-    run(db, "UPDATE own_posts SET plan=?, revision=revision+1, updated_at=? WHERE id=?", (json.dumps(plan), growth.stamp(), post_id))
+    run(db, "UPDATE own_posts SET plan=?, ad_result='{}', revision=revision+1, updated_at=? WHERE id=?", (json.dumps(plan), growth.stamp(), post_id))
     return get(db, run, post_id)
 
 
@@ -224,6 +243,10 @@ def problems(db, run, post):
             issues.append("Add the link, or remove {link} from the first comment.")
         if issues:
             found[name] = issues
+    if meta_ads.settings(post["ad"])["on"]:
+        ad_issues = meta_ads.issues(post, set(images))
+        if ad_issues:
+            found["ad"] = ad_issues
     return found
 
 
@@ -259,6 +282,9 @@ def preview(db, run, post_id):
             out["platforms"][name] = {"account": accounts[name], "image": p["image"],
                                       "size": f"{picture['width']} × {picture['height']}" if picture else "",
                                       "caption": p.get("caption", ""), "comment": comment_text(post) if name == "facebook" else ""}
+    ad = meta_ads.settings(post["ad"])
+    if ad["on"]:
+        out["ad"] = {**ad, "link": post["link"], "story": "story" in images, "live": meta_ads.live()}
     return out
 
 
@@ -382,7 +408,7 @@ def approve(db, run, post_id, payload):
 def unapprove(db, run, post_id, payload):
     post = get(db, run, post_id)
     check_revision(post, payload)
-    if post["state"] != "approved" or any(r.get("state") in DONE for r in post["results"].values()):
+    if post["state"] != "approved" or any(r.get("state") in DONE for r in post["results"].values()) or json.loads(post["ad_result"]).get("state") == "active":
         raise ValueError("Only an approved post that has not started publishing can be taken back.")
     run(db, "UPDATE own_posts SET state='draft', revision=revision+1, updated_at=? WHERE id=?", (growth.stamp(), post_id))
     return get(db, run, post_id)

@@ -687,6 +687,11 @@ def prepare_approved(api):
         released = {r["service"] for r in api.run(db, "SELECT service, config FROM content_rhythm_config") if (agent_of(json.loads(r["config"])) or AGENT_DEFAULTS)["auto_publish"] is True}
     own_posts.publish_due(api, released)
     try:
+        import meta_ads
+        meta_ads.due(api, released)  # paused until META_ADS_LIVE=1
+    except Exception as exc:  # an ad problem must never stop normal posts
+        logging.warning("Running ads failed: %s", type(exc).__name__)
+    try:
         own_posts.refresh_stats(api)  # the latest views, likes and shares of published posts (each read on its own timetable)
     except Exception as exc:  # numbers are a nice-to-have: never stop publishing for them
         logging.warning("Reading post results failed: %s", type(exc).__name__)
