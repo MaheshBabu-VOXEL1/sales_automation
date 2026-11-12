@@ -6,7 +6,8 @@ Meta cannot spend past it, capped by META_ADS_MAX_BUDGET. An ad with few link cl
 
 Configuration (server environment, never sent to the browser):
   META_AD_ACCOUNT_ID (digits, without act_), META_ADS_TOKEN (needs ads_management and ads_read),
-  FACEBOOK_PAGE_ID, INSTAGRAM_ACCOUNT_ID; optional META_ADS_LIVE, META_ADS_MAX_BUDGET, META_ADS_MIN_CLICKS.
+  FACEBOOK_PAGE_ID, INSTAGRAM_ACCOUNT_ID; optional META_ADS_LIVE, META_ADS_MAX_BUDGET, META_ADS_MIN_CLICKS,
+  META_ADS_EXCLUDE (countries left out of worldwide, default TW SG TH), META_ADS_ADVERTISER (the name shown in Europe as who promotes and pays; default Voxel1 Solutions Pvt. Ltd.).
 """
 import base64
 import json
@@ -143,7 +144,10 @@ def window(post, ad, now):
 
 def targeting(ad, story):
     codes = country_list(ad["countries"])
-    return {"geo_locations": {"country_groups": ["worldwide"]} if codes is None else {"countries": codes},
+    # Some places only take ads from advertisers verified there (Taiwan, Singapore, Thailand), so "worldwide" leaves them out.
+    skip = country_list(env("META_ADS_EXCLUDE") or "TW SG TH") or []
+    places = {"geo_locations": {"country_groups": ["worldwide"]}, "excluded_geo_locations": {"countries": skip}} if codes is None else         {"geo_locations": {"countries": [c for c in codes if c not in skip]}}
+    return {**places,
             "publisher_platforms": ["facebook", "instagram"],
             "facebook_positions": ["feed", "story"] if story else ["feed"],
             "instagram_positions": ["stream", "story"] if story else ["stream"]}
@@ -167,6 +171,21 @@ def creative_spec(post, hashes):
                                     {"customization_spec": {**both, "facebook_positions": ["story"], "instagram_positions": ["story"]}, "image_label": {"name": "story"}}]}}
 
 
+def advertiser(account):
+    """The name Europe's law (DSA) shows as who the ad promotes and who pays: META_ADS_ADVERTISER, else the name
+    Meta itself suggests for this ad account (it can refuse a name it does not recognise), else the company name."""
+    if env("META_ADS_ADVERTISER"):
+        return env("META_ADS_ADVERTISER")
+    try:
+        for row in call("GET", f"{account}/dsa_recommendations").get("data", []):
+            for name in row.get("recommendations") or []:
+                if str(name).strip():
+                    return str(name).strip()
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, AttributeError):
+        pass
+    return "Voxel1 Solutions Pvt. Ltd."
+
+
 def build(post, pictures, result, keep):
     """Make the paused ad step by step, keeping each ID, so a retry carries on instead of making a second one."""
     account = "act_" + config()["account"]
@@ -181,12 +200,15 @@ def build(post, pictures, result, keep):
             keep(result)
     steps = (("campaign", "campaigns", lambda: {"name": name, "objective": "OUTCOME_TRAFFIC", "status": "PAUSED", "special_ad_categories": [], "is_adset_budget_sharing_enabled": False}),
              ("adset", "adsets", lambda: {"name": name, "campaign_id": result["campaign"], "status": "PAUSED", "lifetime_budget": ad["budget"] * 100,
-                                          "start_time": utc(start), "end_time": utc(end), "billing_event": "LINK_CLICKS", "optimization_goal": "LINK_CLICKS",
+                                          "start_time": utc(start), "end_time": utc(end), "billing_event": "IMPRESSIONS", "optimization_goal": "LINK_CLICKS",  # Meta refuses pay-per-click on new ad accounts
+                                          # EU law (DSA) needs who the ad promotes and who pays, since worldwide includes Europe.
+                                          "dsa_beneficiary": advertiser(account), "dsa_payor": advertiser(account),
                                           "bid_strategy": "LOWEST_COST_WITHOUT_CAP", "targeting": targeting(ad, "story" in hashes)}),
              ("creative", "adcreatives", lambda: {"name": name, **creative_spec(post, hashes)}),
              ("ad", "ads", lambda: {"name": name, "adset_id": result["adset"], "creative": {"creative_id": result["creative"]}, "status": "PAUSED"}))
     for key, edge, fields in steps:
         if key not in result:
+            result["step"] = key  # so a refusal says which step Meta stopped at
             result[key] = call("POST", f"{account}/{edge}", fields())["id"]
             keep(result)
     result["preview"] = call("GET", result["ad"], {"fields": "preview_shareable_link"}).get("preview_shareable_link", "")
@@ -226,7 +248,8 @@ def create_paused(api, post_id):
         made = build(post, pictures, claimed, lambda r: store(api, post_id, r))
         result = {**made, "state": "paused", "at": growth.stamp()}
     except (urllib.error.URLError, TimeoutError, OSError, KeyError, StopIteration, ValueError) as exc:
-        result = {**claimed, "state": "failed", "error": safe(exc), "at": growth.stamp()}
+        step = f" (at the {claimed['step']} step)" if claimed.get("step") else ""
+        result = {**claimed, "state": "failed", "error": safe(exc) + step, "at": growth.stamp()}
     store(api, post_id, result)
     with closing(api.connect()) as db, db:
         growth.event(db, api.run, post["service"], None, None, f"own_post_ad_{result['state']}", {"id": post_id, "title": post["title"]})
@@ -271,10 +294,16 @@ def stop(api, post_id, reason="Stopped by you."):
         return own_posts.get(db, api.run, post_id)
 
 
+# Meta's names for what people did on the ad (across Facebook and Instagram, feed and stories).
+ACTIONS = {"likes": "post_reaction", "comments": "comment", "shares": "post", "saves": "onsite_conversion.post_save"}
+
+
 def read_numbers(result):
-    rows = call("GET", f"{result['ad']}/insights", {"fields": "impressions,reach,inline_link_clicks,spend", "date_preset": "maximum"}).get("data", [])
+    rows = call("GET", f"{result['ad']}/insights", {"fields": "impressions,reach,inline_link_clicks,spend,actions", "date_preset": "maximum"}).get("data", [])
     row = rows[0] if rows else {}
+    done = {a.get("action_type"): a.get("value", 0) for a in row.get("actions") or [] if isinstance(a, dict)}
     return {"views": int(row.get("impressions", 0)), "reached": int(row.get("reach", 0)), "clicks": int(row.get("inline_link_clicks", 0)),
+            **{key: int(float(done.get(kind, 0))) for key, kind in ACTIONS.items()},
             "spent": float(row.get("spend", 0)), "checked": growth.stamp()}
 
 

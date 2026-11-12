@@ -21,8 +21,8 @@ AD = {"on": True, "budget": 1500, "days": 5, "countries": "IN, AE, SG"}
 class FakeMeta:
     """Stands in for Meta and records every request."""
 
-    def __init__(self, clicks=0, fail_on=None):
-        self.calls, self.clicks, self.fail_on = [], clicks, fail_on
+    def __init__(self, clicks=0, fail_on=None, recommend=None):
+        self.calls, self.clicks, self.fail_on, self.recommend = [], clicks, fail_on, recommend
 
     def __call__(self, method, path, fields=None):
         self.calls.append((method, path, fields or {}))
@@ -33,7 +33,9 @@ class FakeMeta:
         if edge == "adimages":
             return {"images": {"bytes": {"hash": f"hash{len(self.calls)}"}}}
         if edge == "insights":
-            return {"data": [{"impressions": "1000", "reach": "800", "inline_link_clicks": str(self.clicks), "spend": "600.5"}]}
+            return {"data": [{"impressions": "1000", "reach": "800", "inline_link_clicks": str(self.clicks), "spend": "600.5", "actions": [{"action_type": "post_reaction", "value": "40"}, {"action_type": "comment", "value": "3"}, {"action_type": "post", "value": "2"}]}]}
+        if edge == "dsa_recommendations":
+            return {"data": [{"recommendations": [self.recommend]}]} if self.recommend else {"data": []}
         if method == "GET":
             return {"preview_shareable_link": "https://fb.me/preview"}
         return {"id": edge + "-id", "success": True}
@@ -108,8 +110,9 @@ class MetaAdsTest(unittest.TestCase):
         self.assertEqual(set(meta.statuses()), {"PAUSED"})
         adset = meta.to("adsets")[0]
         self.assertEqual(adset["lifetime_budget"], 150000)  # Rs. 1,500 in paise
-        self.assertEqual((adset["billing_event"], adset["optimization_goal"]), ("LINK_CLICKS", "LINK_CLICKS"))
-        self.assertEqual(adset["targeting"]["geo_locations"], {"countries": ["IN", "AE", "SG"]})
+        self.assertEqual((adset["billing_event"], adset["optimization_goal"]), ("IMPRESSIONS", "LINK_CLICKS"))
+        self.assertEqual((adset["dsa_beneficiary"], adset["dsa_payor"]), ("Voxel1 Solutions Pvt. Ltd.", "Voxel1 Solutions Pvt. Ltd."))
+        self.assertEqual(adset["targeting"]["geo_locations"], {"countries": ["IN", "AE"]})  # SG needs advertiser verification there
         self.assertEqual((adset["targeting"]["facebook_positions"], adset["targeting"]["instagram_positions"]), (["feed"], ["stream"]))
         spec = meta.to("adcreatives")[0]["object_story_spec"]
         self.assertEqual((spec["page_id"], spec["instagram_user_id"]), ("123", "456"))
@@ -136,6 +139,7 @@ class MetaAdsTest(unittest.TestCase):
 
     def test_worldwide_is_one_setting(self):
         self.assertEqual(meta_ads.targeting({**AD, "countries": "worldwide"}, False)["geo_locations"], {"country_groups": ["worldwide"]})
+        self.assertEqual(meta_ads.targeting({**AD, "countries": "worldwide"}, False)["excluded_geo_locations"], {"countries": ["TW", "SG", "TH"]})
 
     def test_without_the_spending_switch_the_worker_never_starts_an_ad(self):
         meta = FakeMeta()
@@ -182,9 +186,17 @@ class MetaAdsTest(unittest.TestCase):
             post = self.made()
             meta_ads.create_paused(server, post["id"])
             self.assertEqual(self.result(post["id"])["state"], "failed")
+            self.assertIn("at the creative step", self.result(post["id"])["error"])
             meta_ads.create_paused(server, post["id"])
         self.assertEqual(self.result(post["id"])["state"], "paused")
         self.assertEqual((len(meta.to("campaigns")), len(meta.to("adsets")), len(meta.to("adimages"))), (1, 1, 1))
+
+    def test_europe_advertiser_name_is_the_one_meta_suggests(self):
+        meta = FakeMeta(recommend="VOXEL1 SOLUTIONS PRIVATE LIMITED")
+        with patch.dict(os.environ, ENV), patch.object(meta_ads, "call", meta):
+            meta_ads.create_paused(server, self.made()["id"])
+        adset = meta.to("adsets")[0]
+        self.assertEqual((adset["dsa_beneficiary"], adset["dsa_payor"]), ("VOXEL1 SOLUTIONS PRIVATE LIMITED",) * 2)
 
     def test_a_second_click_makes_no_second_ad(self):
         meta = FakeMeta()
@@ -232,6 +244,7 @@ class MetaAdsTest(unittest.TestCase):
             result = self.result(post["id"])
             self.assertEqual(result["state"], "active")
             self.assertEqual((result["numbers"]["clicks"], result["numbers"]["spent"]), (clicks, 600.5))
+            self.assertEqual([result["numbers"][k] for k in ("views", "reached", "likes", "comments", "shares", "saves")], [1000, 800, 40, 3, 2, 0])
 
     def test_an_ended_ad_is_closed(self):
         meta = FakeMeta(clicks=50)

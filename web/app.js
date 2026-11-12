@@ -1085,24 +1085,34 @@ function ownResult(p, id, label) {
   return `<div class="ag-row"><span><b>${label}</b><small>${text}</small>${r.state === "sent" ? ownStats(p.stats?.[id]) : ""}</span>${retry}</div>`;
 }
 // The numbers each platform reports for the published post, read by the worker (hourly on day one, then every 6 hours).
-const OWN_STATS = [["views", "view"], ["reached", "people reached"], ["likes", "like"], ["comments", "comment"], ["shares", "share"], ["saves", "save"], ["replies", "repl"], ["clicks", "link click"]];
-const ownCount = (n, l) => l === "people reached" ? l : l === "repl" ? (n === 1 ? "reply" : "replies") : n === 1 ? l : l + "s";
+const OWN_STATS = [["views", "Views"], ["reached", "Reached"], ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"], ["saves", "Saves"], ["replies", "Replies"], ["clicks", "Link clicks"]];
+const AD_STATS = [["views", "Views"], ["reached", "Reached"], ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"], ["saves", "Saves"], ["clicks", "Sign up clicks"]];
+// Numbers as small tiles: the number big, what it means underneath.
+const statTiles = (n, list) => list.filter(([k]) => Number.isInteger(n[k]))
+  .map(([k, l]) => `<span class="st-tile"><b>${n[k].toLocaleString("en-IN")}</b><small>${l}</small></span>`).join("");
 function ownStats(n) {
-  if (!n) return `<small class="own-stats muted">Results appear within an hour</small>`;
-  const parts = OWN_STATS.filter(([k]) => Number.isInteger(n[k])).map(([k, l]) => `<span><b>${n[k].toLocaleString("en-IN")}</b> ${ownCount(n[k], l)}</span>`);
-  return `<small class="own-stats">${parts.length ? parts.join("") : "<span>No numbers from this platform yet</span>"}<em>${n.error ? "Last check failed: " + esc(n.error) : "Updated " + esc(ago(n.at))}</em></small>`;
+  if (!n) return `<small class="st-note">Results appear within an hour</small>`;
+  const tiles = statTiles(n, OWN_STATS);
+  return `<div class="st-grid">${tiles || `<small class="st-note">No numbers from this platform yet</small>`}</div>
+    <small class="st-note${n.error ? " bad" : ""}">${n.error ? "Last check failed: " + esc(n.error) : "Updated " + esc(ago(n.at))}</small>`;
 }
 function ownAd(p) {
   if (!p.ad?.on) return "";
-  const r = p.ad_result || {}, n = r.numbers;
-  const label = { creating: "Making the ad…", paused: "Paused test ad · spends nothing", active: "Running", finished: "Finished", stopped: "Stopped", failed: "Could not make the ad" }[r.state] || (p.ad_status?.live ? "Starts at the post's time" : "Not started · spending is switched off");
+  const r = p.ad_result || {}, n = r.numbers, budget = Number(p.ad.budget) || 0;
+  const [label, tone] = { creating: ["Making the ad…", "wait"], paused: ["Paused test · spends nothing", "wait"], active: ["Running", "on"], finished: ["Finished", "done"], stopped: ["Stopped", "off"], failed: ["Could not make the ad", "bad"] }[r.state]
+    || [p.ad_status?.live ? "Starts at the post's time" : "Not started · spending is off", "wait"];
   const buttons = [!r.state || r.state === "failed" ? `<button type="button" class="rf-btn" data-act="own-ad-create" data-id="${p.id}" data-busy="Making…">${r.state ? "Try again" : "Make paused test ad"}</button>` : "",
     r.preview ? `<a class="rf-btn" href="${esc(r.preview)}" target="_blank" rel="noopener">See the ad</a>` : "",
     ["paused", "active"].includes(r.state) ? `<button type="button" class="rf-btn" data-act="own-ad-stop" data-id="${p.id}" data-busy="Stopping…">Stop ad</button>` : ""].join("");
-  return `<div class="own-ad"><b>Ad with Sign up button</b><small>Up to Rs. ${esc(String(p.ad.budget))} over ${esc(String(p.ad.days))} days · ${esc(label)}</small>
-    ${r.error || r.reason ? `<small class="muted">${esc(r.error || r.reason)}</small>` : ""}
-    ${n ? `<small class="own-stats"><span><b>${n.views.toLocaleString("en-IN")}</b> views</span><span><b>${n.clicks.toLocaleString("en-IN")}</b> clicks</span><span><b>Rs. ${n.spent.toLocaleString("en-IN")}</b> spent</span></small>` : ""}
-    <div class="own-actions">${buttons}</div></div>`;
+  const spent = n ? Math.min(100, budget ? n.spent / budget * 100 : 0) : 0;
+  return `<div class="own-ad">
+    <div class="ad-head"><b>Ad with Sign up button</b><span class="ad-pill ${tone}">${esc(label)}</span></div>
+    ${n ? `<div class="ad-spend"><span><b>Rs. ${n.spent.toLocaleString("en-IN")}</b> spent of Rs. ${budget.toLocaleString("en-IN")}</span><small>${esc(String(p.ad.days))} days</small></div>
+      <div class="ad-bar"><i style="width:${spent.toFixed(1)}%"></i></div>
+      <div class="st-grid">${statTiles(n, AD_STATS)}</div><small class="st-note">Updated ${esc(ago(n.checked))} · Facebook and Instagram together</small>`
+      : `<small class="st-note">Up to Rs. ${budget.toLocaleString("en-IN")} over ${esc(String(p.ad.days))} days. Views, likes and clicks show here once it runs.</small>`}
+    ${r.error || r.reason ? `<small class="st-note${r.error ? " bad" : ""}">${esc(r.error || r.reason)}</small>` : ""}
+    ${buttons ? `<div class="own-actions">${buttons}</div>` : ""}</div>`;
 }
 function ownTest(p) {
   const t = S.ownTest?.[p.id];
@@ -1195,7 +1205,10 @@ async function ownAct(d) {
       return;
     }
     case "own-save": await run(ownSave, "Saved. Use Test to check it.").then(() => { S.ownEdit = null; S.ownDraft = null; render(); }).catch(() => {}); return;
-    case "own-ad-create": await run(() => api(`/api/growth/own-posts/${p.id}/ad/create`, { method: "POST" }), "Done. The ad is paused and spends nothing.").catch(() => {}); return;
+    case "own-ad-create": await run(() => api(`/api/growth/own-posts/${p.id}/ad/create`, { method: "POST" }).then((r) => {
+      if (r.ad_result?.state === "failed") throw new Error(r.ad_result.error || "Meta could not make the ad.");
+      return r;
+    }), "Done. The ad is paused and spends nothing.").catch(async () => { await load().catch(() => {}); render(); }); return;
     case "own-ad-stop": await run(() => api(`/api/growth/own-posts/${p.id}/ad/stop`, { method: "POST" }), "Ad stopped.").catch(() => {}); return;
     case "own-stats": await run(() => api(`/api/growth/own-posts/${p.id}/stats`, { method: "POST" }), "Results updated.").catch(() => {}); return;
     case "own-test": await run(() => api(`/api/growth/own-posts/${p.id}/test`, { method: "POST" }), "Test done. Nothing was posted.").then((t) => { S.ownTest = { ...(S.ownTest || {}), [p.id]: t }; render(); }).catch(() => {}); return;
