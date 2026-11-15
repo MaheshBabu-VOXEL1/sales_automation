@@ -847,3 +847,26 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .ad-spend small { font-size: 11.5px; color: var(--rf-muted); }
 .ad-bar { height: 6px; border-radius: 999px; background: var(--rf-tint); overflow: hidden; }
 .ad-bar i { display: block; height: 100%; background: var(--rf-blue); border-radius: 999px; }
+
+/* Simple posts: one upload box, then Approve / Not approve */
+.own-new { display: grid; gap: 10px; }
+.own-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 12px; border: 2px dashed var(--rf-field); border-radius: 12px; background: #F7FAFD; cursor: pointer; text-align: center; }
+.own-drop:hover { border-color: var(--rf-blue); }
+.own-drop span { font-size: 28px; line-height: 1; color: var(--rf-blue); }
+.own-drop b { font-size: 15px; color: var(--rf-navy); }
+.own-drop small { font-size: 12px; color: var(--rf-muted); }
+.own-pics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; align-items: center; }
+.own-pics img { width: 100%; height: 110px; object-fit: contain; border-radius: 8px; border: 1px solid var(--rf-line); background: var(--rf-bg); }
+.own-new input[type="date"], .own-new input[type="time"] { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--rf-field); border-radius: 8px; font: 14px Inter, var(--sans); color: var(--rf-ink); background: #fff; box-sizing: border-box; }
+.own-new label { display: grid; gap: 4px; font-size: 12.5px; color: var(--rf-ink2); }
+.own-sum { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.own-sum b { font-size: 15px; color: var(--rf-navy); }
+.own-caps summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--rf-blue); }
+.own-caps small { display: block; margin-top: 8px; font-size: 12px; color: var(--rf-muted); }
+.own-caps pre { margin: 4px 0; white-space: pre-wrap; font: 13px/1.4 Inter, var(--sans); color: var(--rf-ink); background: var(--rf-bg); border-radius: 8px; padding: 8px; }
+.own-card .own-actions { justify-content: flex-end; }
+.own-caps label { display: grid; gap: 4px; margin-top: 8px; }
+.own-caps textarea, .own-caps input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--rf-field); border-radius: 8px; font: 13px/1.4 Inter, var(--sans); color: var(--rf-ink); background: #fff; resize: vertical; }
+.own-caps .own-actions { margin-top: 8px; }
+/* Own posts: left / right arrows above the one post on screen */
+.own-step { justify-content: center; margin: 4px 0 -4px; }

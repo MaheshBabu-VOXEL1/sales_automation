@@ -832,7 +832,7 @@ function addAgentChip(key, name) {
   list.push({ name, on: true }); return true;
 }
 // Company accounts, shared by every offering. Check reads the account name only; nothing is posted.
-const ACCOUNTS = [["facebook", "Facebook Page", "Publishes approved posts"], ["instagram", "Instagram", "Connected only, not publishing yet"], ["x", "X (Twitter)", "Connected only, not publishing yet"]];
+const ACCOUNTS = [["facebook", "Facebook Page", "Publishes approved posts"], ["instagram", "Instagram", "Publishes approved posts"], ["x", "X (Twitter)", "Publishes approved posts"]];
 const connectedAccounts = () => `<section class="ag-card"><div class="ag-head"><h3>Connected accounts</h3><small>All offerings</small></div>
   ${ACCOUNTS.map(([id, label, use]) => { const ready = (id === "facebook" ? S.growth.facebook : S.growth.social?.[id])?.configured;
     return `<div class="ag-row"><span><b>${label}</b><small>${ready ? use : "Not set up: add its keys to the server"}</small></span><button type="button" class="rf-btn" data-act="ag-account-check" data-account="${id}" data-busy="Checking…" ${ready ? "" : "disabled"}>Check</button></div>`; }).join("")}
@@ -844,7 +844,7 @@ function agentPage() {
     <header class="ag-top"><button type="button" class="ag-back" data-act="ag-back" aria-label="Back to posts"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg></button><b>Agent settings</b>
       <span class="rf-select"><select id="ag-service" aria-label="Offering">${SERVICES.map((s) => `<option value="${s.id}" ${service === s.id ? "selected" : ""}>${esc(svc(s.id).name)}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></header>
     <div class="ag-body">
-    <section class="ag-card">${agToggle("active", "Agent active", "Drafts new posts on schedule")}${agToggle("auto_publish", "Auto-publish approved posts", a.auto_publish ? "On: approved Facebook posts publish at their time" : "Off: approved posts wait for you to release")}</section>
+    <section class="ag-card">${agToggle("active", "Agent active", "Drafts new posts on schedule")}${agToggle("auto_publish", "Auto-publish approved posts", a.auto_publish ? "On: approved posts publish at their time" : "Off: approved posts wait for you to release")}</section>
     <section class="ag-card"><h3>Goal</h3>
       <div class="ag-seg" role="radiogroup" aria-label="Goal">${["Leads", "Awareness", "Enquiries"].map((g) => `<button type="button" role="radio" aria-checked="${a.goal === g}" data-act="ag-goal" data-goal="${g}">${g}</button>`).join("")}</div>
       <div class="ag-two"><label>Monthly target<input type="number" min="0" max="100000" inputmode="numeric" data-ag="monthly_target" value="${esc(a.monthly_target)}"></label>
@@ -1074,7 +1074,7 @@ function ownState(p) {
   if (p.state === "draft") return ["Draft", ""];
   if (results.some((r) => r === "failed" || r === "uncertain")) return ["Needs attention", "failed"];
   if (p.state === "done") return ["Published", "posted"];
-  return [results.some(Boolean) ? "Publishing…" : `Approved · posts ${contentTime(p.scheduled_at)}`, ""];
+  return [results.some(Boolean) ? "Publishing…" : "Approved", "posted"];
 }
 function ownResult(p, id, label) {
   const r = p.results[id] || {};
@@ -1101,8 +1101,7 @@ function ownAd(p) {
   const r = p.ad_result || {}, n = r.numbers, budget = Number(p.ad.budget) || 0;
   const [label, tone] = { creating: ["Making the ad…", "wait"], paused: ["Paused test · spends nothing", "wait"], active: ["Running", "on"], finished: ["Finished", "done"], stopped: ["Stopped", "off"], failed: ["Could not make the ad", "bad"] }[r.state]
     || [p.ad_status?.live ? "Starts at the post's time" : "Not started · spending is off", "wait"];
-  const buttons = [!r.state || r.state === "failed" ? `<button type="button" class="rf-btn" data-act="own-ad-create" data-id="${p.id}" data-busy="Making…">${r.state ? "Try again" : "Make paused test ad"}</button>` : "",
-    r.preview ? `<a class="rf-btn" href="${esc(r.preview)}" target="_blank" rel="noopener">See the ad</a>` : "",
+  const buttons = [r.preview ? `<a class="rf-btn" href="${esc(r.preview)}" target="_blank" rel="noopener">See the ad</a>` : "",
     ["paused", "active"].includes(r.state) ? `<button type="button" class="rf-btn" data-act="own-ad-stop" data-id="${p.id}" data-busy="Stopping…">Stop ad</button>` : ""].join("");
   const spent = n ? Math.min(100, budget ? n.spent / budget * 100 : 0) : 0;
   return `<div class="own-ad">
@@ -1114,111 +1113,161 @@ function ownAd(p) {
     ${r.error || r.reason ? `<small class="st-note${r.error ? " bad" : ""}">${esc(r.error || r.reason)}</small>` : ""}
     ${buttons ? `<div class="own-actions">${buttons}</div>` : ""}</div>`;
 }
-function ownTest(p) {
-  const t = S.ownTest?.[p.id];
-  if (!t) return "";
-  const issues = Object.values(t.problems).flat();
-  return `<div class="own-test"><b>Test · nothing was posted</b>${issues.length ? `<ul class="own-issues">${issues.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : "<p class=\"ag-note\">Ready: approve it and it posts at its time (when Auto-publish is on).</p>"}
-    ${Object.entries(t.platforms).map(([id, x]) => `<div class="own-plat"><small>${esc(x.account)} · ${esc(OWN_SLOTS.find(([s]) => s === x.image)?.[1] || x.image)}${x.size ? ` (${esc(x.size)})` : " (missing)"}</small>${x.caption ? `<pre>${esc(x.caption)}</pre>` : ""}${x.comment ? `<small>First comment: ${esc(x.comment)}</small>` : ""}</div>`).join("")}</div>`;
+// Sir's images come in four shapes; each goes to its slot by its shape.
+const ownShape = (w, h) => { const r = w / h; return r < 0.68 ? "story" : r < 0.9 ? "portrait" : r <= 1.1 ? "square" : "landscape"; };
+const OWN_LINK = "https://voxel1.com/live";
+// Which image each platform uses: the feed takes portrait (else square), stories the 9:16 one, X the wide one (else square or portrait).
+function ownPlanFor(slots, current) {
+  const feed = ["portrait", "square"].find((s) => slots.has(s)), x = ["landscape", "square", "portrait"].find((s) => slots.has(s));
+  const plan = JSON.parse(JSON.stringify(current));
+  for (const id of ["facebook", "instagram"]) Object.assign(plan[id], { on: Boolean(feed), image: feed || "portrait" });
+  for (const id of ["instagram_story", "facebook_story"]) Object.assign(plan[id], { on: slots.has("story"), image: "story" });
+  Object.assign(plan.x, { on: Boolean(x) && Boolean(S.growth.social?.x?.configured), image: x || "landscape" });
+  return plan;
 }
+function ownNewBox(target) {
+  const id = target !== "all" ? target : SERVICES[0].id, at = S.growth.content_rhythm?.agents?.[id]?.post_time || "10:00";
+  const day = S.ownDay || new Date(Date.now() + 86400000 + 330 * 60000).toISOString().slice(0, 10);
+  return `<section class="ag-card own-new"><label class="own-drop"><input type="file" id="own-files" accept="image/png,image/jpeg,.zip,application/zip" multiple hidden>
+      <span>+</span><b>Upload images</b><small>The images or their ZIP file: square, portrait, story and wide, all at once. The captions are written automatically.</small></label>
+    <div class="ag-two"><label>Post on<input type="date" id="own-date" value="${esc(day)}"></label><label>Time (IST)<input type="time" id="own-time" value="${esc(S.ownTime || at)}"></label></div></section>`;
+}
+// A ZIP of images (as sir's designer sends them) is opened in the browser: the PNG and JPEG files inside are used,
+// anything else (folders, __MACOSX, notes) is skipped. Reads the ZIP's central directory, so sizes are always known.
+async function ownUnzip(zip) {
+  const buf = new Uint8Array(await zip.arrayBuffer()), view = new DataView(buf.buffer);
+  let end = buf.length - 22;
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error(`${zip.name} is not a ZIP file that can be opened.`);
+  const out = [];
+  for (let i = 0, at = view.getUint32(end + 16, true); i < view.getUint16(end + 10, true); i++) {
+    if (view.getUint32(at, true) !== 0x02014b50) break;
+    const method = view.getUint16(at + 10, true), size = view.getUint32(at + 20, true), nameLen = view.getUint16(at + 28, true);
+    const extra = view.getUint16(at + 30, true), note = view.getUint16(at + 32, true), local = view.getUint32(at + 42, true);
+    const name = new TextDecoder().decode(buf.subarray(at + 46, at + 46 + nameLen));
+    at += 46 + nameLen + extra + note;
+    const base = name.split("/").pop(), type = /\.png$/i.test(base) ? "image/png" : /\.jpe?g$/i.test(base) ? "image/jpeg" : "";
+    if (!type || base.startsWith(".") || name.includes("__MACOSX")) continue;
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true), data = buf.subarray(start, start + size);
+    if (method !== 0 && method !== 8) throw new Error(`${base} in the ZIP uses a compression this browser cannot open. Extract the ZIP and upload the images.`);
+    const bytes = method === 0 ? data : await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();
+    out.push(new File([bytes], base, { type }));
+  }
+  if (!out.length) throw new Error(`No PNG or JPEG images were found in ${zip.name}.`);
+  return out;
+}
+async function ownCreate(chosen) {
+  const service = S.feedTarget && S.feedTarget !== "all" ? S.feedTarget : SERVICES[0].id;
+  const date = $("own-date")?.value, time = $("own-time")?.value;
+  if (!date || !time) { notice("Choose the date and time first.", true); return; }
+  S.ownDay = date; S.ownTime = time;
+  const files = [];
+  for (const file of chosen) {
+    if (!/zip/.test(file.type) && !/\.zip$/i.test(file.name)) { files.push(file); continue; }
+    try { files.push(...await ownUnzip(file)); } catch (err) { notice(err.message, true); return; }
+  }
+  const picked = [];
+  for (const file of files) {
+    if (!["image/png", "image/jpeg"].includes(file.type)) { notice(`${file.name} is not a PNG or JPEG image.`, true); return; }
+    const bitmap = await createImageBitmap(file);
+    picked.push({ file, slot: ownShape(bitmap.width, bitmap.height) });
+  }
+  const twice = picked.map((x) => x.slot).find((slot, i, all) => all.indexOf(slot) !== i);
+  if (twice) { notice(`Two images have the same shape (${OWN_SLOTS.find(([s]) => s === twice)[1]}). Upload one of each shape.`, true); return; }
+  await run(async () => {
+    let post = await api("/api/growth/own-posts", { method: "POST", body: JSON.stringify({ service }) });
+    S.ownCur = post.id;
+    for (const { file, slot } of picked) post = await api(`/api/growth/own-posts/${post.id}/image/${slot}`, { method: "POST", headers: { "Content-Type": file.type }, body: file });
+    post = await api(`/api/growth/own-posts/${post.id}`, { method: "PUT", body: JSON.stringify({ revision: post.revision, title: `Post for ${date}`, link: OWN_LINK, date, time,
+      plan: ownPlanFor(new Set(picked.map((x) => x.slot)), post.plan), ad: { on: false, budget: 1500, days: 5, countries: "worldwide" } }) });  // paid ads start later: switch on: true when told
+    // If Gemini fails, the post stays with a "Write captions" button.
+    await api(`/api/growth/own-posts/${post.id}/captions`, { method: "POST", body: JSON.stringify({ revision: post.revision, note: "" }) });
+  }, "Post ready. Check it, then approve.").catch(() => {});
+}
+// Captions fold away; on a draft they can be edited and saved, or written again by Gemini (with an optional wish).
+function ownCaptions(p) {
+  const rows = [["facebook", "Facebook"], ["instagram", "Instagram"], ["x", "X"]].filter(([id]) => p.plan[id]?.on);
+  if (!rows.length) return "";
+  const open = S.ownCapsOpen === p.id ? " open" : "";
+  if (p.state !== "draft") return `<details class="own-caps"${open}><summary>See the captions</summary>${rows.map(([id, l]) => `<small>${l}</small><pre>${esc(p.plan[id].caption)}</pre>`).join("")}</details>`;
+  return `<details class="own-caps" data-caps="${p.id}"${open}><summary>See or change the captions</summary>
+    ${rows.map(([id, l]) => `<label><small>${l}${id === "x" ? " (up to 280 characters)" : ""}</small><textarea rows="${id === "x" ? 3 : 6}" data-cap="${id}">${esc(p.plan[id].caption)}</textarea></label>`).join("")}
+    <div class="own-actions"><button type="button" class="rf-btn dark" data-act="own-cap-save" data-id="${p.id}" data-busy="Saving…">Save my changes</button></div>
+    <label><small>Or ask for new captions (optional wish, e.g. "shorter", "mention the free session")</small><input type="text" maxlength="300" data-cap-note="${p.id}" placeholder="What should be different?"></label>
+    <div class="own-actions"><button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write new captions</button></div></details>`;
+}
+const ownWhere = (p) => [p.plan.facebook?.on && "Facebook", p.plan.instagram?.on && "Instagram", (p.plan.instagram_story?.on || p.plan.facebook_story?.on) && "stories", p.plan.x?.on && "X"].filter(Boolean).join(", ");
 function ownCard(p) {
-  const [label, cls] = ownState(p), slot = p.plan.facebook?.image || "portrait";
-  const started = OWN_PLATFORMS.some(([id]) => p.results[id]?.state);
+  const [label, cls] = ownState(p), started = OWN_PLATFORMS.some(([id]) => p.results[id]?.state);
+  const pics = OWN_SLOTS.filter(([s]) => p.images[s]).map(([s, l]) => `<img src="${ownImg(p, s)}" alt="${l}" title="${l}">`).join("");
+  const missing = p.state === "draft" && OWN_PLATFORMS.some(([id]) => p.plan[id]?.on && "caption" in p.plan[id] && !p.plan[id].caption.trim());
   const actions = p.state === "draft"
-    ? `<button type="button" class="rf-btn" data-act="own-edit" data-id="${p.id}">Edit</button><button type="button" class="rf-btn" data-act="own-test" data-id="${p.id}" data-busy="Testing…">Test</button><button type="button" class="rf-btn dark" data-act="own-approve" data-id="${p.id}" data-busy="Approving…">Approve</button>`
-    : `<button type="button" class="rf-btn" data-act="own-test" data-id="${p.id}" data-busy="Testing…">Test</button>${OWN_PLATFORMS.some(([id]) => p.results[id]?.state === "sent") ? `<button type="button" class="rf-btn" data-act="own-stats" data-id="${p.id}" data-busy="Reading…">Refresh results</button>` : ""}${p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : ""}`;
-  return `<section class="ag-card own-card"><div class="own-head">${p.images[slot] ? `<img src="${ownImg(p, slot)}" alt="">` : `<span class="own-noimg">No image</span>`}
-      <span><b>${esc(p.title)}</b><small>${esc(svc(p.service).name)} · ${esc(p.scheduled_at ? contentTime(p.scheduled_at) : "No time set")}</small><span class="rf-pill ${cls}">${esc(label)}</span></span></div>
-    ${OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("")}${ownAd(p)}${ownTest(p)}<div class="own-actions">${actions}</div></section>`;
+    ? `${missing ? `<button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write captions</button>` : ""}<button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Removing…">${S.ownDeleting === p.id ? "Tap again to remove" : "Not approve"}</button><button type="button" class="rf-btn dark" data-act="own-approve" data-id="${p.id}" data-busy="Approving…">Approve</button>`
+    : p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : "";
+  return `<section class="ag-card own-card"><div class="own-pics">${pics || `<span class="own-noimg">No image</span>`}</div>
+    <div class="own-sum"><b>${esc(p.scheduled_at ? contentTime(p.scheduled_at) : "No time set")}</b><span class="rf-pill ${cls}">${esc(label)}</span></div>
+    <small class="st-note">${p.state === "approved" && !started ? "Posts automatically to " : ""}${esc(ownWhere(p) || "No platform")}${p.ad?.on ? " · ad with Sign up button" : ""}</small>
+    ${p.state === "draft" || !started ? ownCaptions(p) : OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("") + ownAd(p)}
+    ${actions ? `<div class="own-actions">${actions}</div>` : ""}</section>`;
 }
 const OWN_TABS = [["review", "To review"], ["approved", "Approved"], ["published", "Published"]];
+// The open tab's own posts. One is shown at a time, with left / right arrows, like the agent's posts.
+const ownList = () => { const target = S.feedTarget || "all", tab = OWN_TABS.some(([id]) => id === S.feedTab) ? S.feedTab : "review";
+  return (S.growth.own_posts || []).filter((p) => (target === "all" || p.service === target) && ownTab(p) === tab); };
+function ownAt(list) {
+  let at = list.findIndex((p) => p.id === S.ownCur);
+  if (at < 0) at = Math.min(S.ownIdx || 0, list.length - 1);
+  S.ownCur = list[at].id; S.ownIdx = at;
+  return at;
+}
+const ownStep = (list, at) => list.length < 2 ? "" : feedNav(list, at).replaceAll('data-act="feed-move"', 'data-act="own-move"').replace('class="rf-step"', 'class="rf-step own-step"');
 const ownTab = (p) => p.state === "draft" ? "review" : p.state === "done" ? "published" : "approved";
 function ownFeed() {
-  if (S.ownEdit && ownPost(S.ownEdit)) return ownEditor(ownPost(S.ownEdit));
   // The original Growth Engine layout (V1 menu, Agent settings, offering, tabs, footer), holding posts made from our own images.
   const target = S.feedTarget || "all", tab = OWN_TABS.some(([id]) => id === S.feedTab) ? S.feedTab : "review";
   const pool = (S.growth.own_posts || []).filter((p) => target === "all" || p.service === target);
-  const list = pool.filter((p) => ownTab(p) === tab), approved = pool.filter((p) => p.state === "approved");
+  const list = ownList(), approved = pool.filter((p) => p.state === "approved");
   const next = approved.map((p) => p.scheduled_at).filter(Boolean).sort()[0];
   const on = SERVICES.filter((s) => S.growth.content_rhythm?.agents?.[s.id]?.auto_publish && (target === "all" || target === s.id));
   return `<div class="rf">
     <header class="rf-top"><div class="rf-brandrow"><div class="rf-brand"><button type="button" class="rf-logo" data-act="feed-nav" aria-label="${S.feedNav ? "Hide" : "Show"} the menu (Leads, Emails, Content)" aria-expanded="${Boolean(S.feedNav)}">V1</button><b>Growth Engine</b></div>
       <span class="rf-tools"><button type="button" class="rf-gear" data-act="ag-open" aria-label="Agent settings"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button><span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></span></div>
       <nav class="rf-tabs" aria-label="Post status">${OWN_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${pool.filter((p) => ownTab(p) === id).length}</span></button>`).join("")}</nav></header>
-    <div class="rf-main own-main">${tab === "review" ? `<button type="button" class="rf-btn dark" data-act="own-new" data-busy="Creating…">+ New post from your images</button>
-      <p class="ag-note">Upload images made in your design tool, write a caption for each platform, test, then approve. Approved posts publish at their time to the Facebook Page, Instagram, their stories and X (each one you switch on) only when Auto-publish is on in Agent settings.</p>` : ""}
-      ${list.length ? list.map(ownCard).join("") : `<div class="rf-empty"><b>Nothing here</b><span>${tab === "review" ? "Make a post from your own images." : tab === "approved" ? "Approved posts wait here for their time." : "Published posts appear here with their links."}</span></div>`}</div>
+    <div class="rf-main own-main">${tab === "review" ? ownNewBox(target) : ""}
+      ${list.length ? (() => { const at = ownAt(list); return ownStep(list, at) + ownCard(list[at]); })() : `<div class="rf-empty"><b>Nothing here</b><span>${tab === "review" ? "Upload the images above to make a post." : tab === "approved" ? "Approved posts wait here for their time." : "Published posts appear here with their links."}</span></div>`}</div>
     <footer class="rf-foot"><span><b>${approved.length}</b> approved · ${on.length ? `auto-publish on for ${esc(on.map((s) => s.name).join(", "))}` : "auto-publish off"}</span><span>${next ? `Next post ${esc(contentTime(next))}` : "Nothing scheduled"}</span></footer></div>`;
-}
-function ownEditor(p) {
-  const d = S.ownDraft;
-  const plat = ([id, label]) => { const x = d.plan[id]; return `<section class="ag-card"><div class="ag-row"><b>${label}</b><label class="own-on"><input type="checkbox" data-own="plan.${id}.on" ${x.on ? "checked" : ""}> Post here</label></div>
-    <label>Image<select data-own="plan.${id}.image">${OWN_SLOTS.map(([s, l]) => `<option value="${s}" ${x.image === s ? "selected" : ""}>${l}${p.images[s] ? "" : " (not uploaded)"}</option>`).join("")}</select></label>
-    ${"caption" in x ? `<label>${id === "x" ? `Post text (${(x.caption || "").length}/280)` : "Caption (copied exactly)"}<textarea rows="${id === "x" ? 4 : 7}" data-own="plan.${id}.caption">${esc(x.caption)}</textarea></label>` : ""}
-    ${OWN_NOTES[id] ? `<p class="ag-note">${OWN_NOTES[id]}</p>` : ""}
-    ${id === "facebook" ? `<label>First comment ({link} becomes the link)<textarea rows="2" data-own="plan.${id}.comment">${esc(x.comment)}</textarea></label>` : ""}</section>`; };
-  return `<div class="rf ag"><header class="ag-top"><button type="button" class="ag-back" data-act="own-back" aria-label="Back to posts">‹</button><b>Edit post</b></header>
-    <div class="ag-body"><section class="ag-card"><label>Title (only for you)<input type="text" maxlength="200" data-own="title" value="${esc(d.title)}"></label>
-      <label>Date<input type="date" data-own="date" value="${esc(d.date)}"></label><label>Time (IST)<input type="time" data-own="time" value="${esc(d.time)}"></label>
-      <label>Registration link<input type="text" maxlength="500" data-own="link" value="${esc(d.link)}" placeholder="https://voxel1.com/live/"></label></section>
-    <section class="ag-card"><h3>Images</h3><div class="own-slots">${OWN_SLOTS.map(([s, l]) => `<label class="own-slot">${p.images[s] ? `<img src="${ownImg(p, s)}" alt="${l}"><small>${l} · ${p.images[s].width} × ${p.images[s].height}</small>` : `<span>+</span><small>${l}</small>`}<input type="file" accept="image/png,image/jpeg" data-own-slot="${s}" hidden></label>`).join("")}</div>
-      <p class="ag-note">PNG or JPEG up to 8 MB, posted exactly as uploaded. Instagram feed needs Portrait or Square.</p></section>
-    <section class="ag-card"><h3>Captions by Gemini</h3>
-      <label>Note for Gemini (optional)<textarea rows="2" maxlength="500" data-own="note" placeholder="e.g. Mention the free live session on 16 November">${esc(d.note || "")}</textarea></label>
-      <button type="button" class="rf-btn dark" data-act="own-captions" data-id="${p.id}" data-busy="Gemini is writing…">${d.plan.facebook.caption || d.plan.instagram.caption ? "Rewrite captions with Gemini" : "Write captions with Gemini"}</button>
-      <p class="ag-note">Gemini reads the image and writes the Facebook, Instagram and X captions in this offering's tone and rules. Uses one Gemini request. You can edit them below; nothing is posted.</p></section>
-    ${OWN_PLATFORMS.map(plat).join("")}
-    <section class="ag-card"><div class="ag-row"><b>Run as ad</b><label class="own-on"><input type="checkbox" data-own="ad.on" ${d.ad.on ? "checked" : ""}> Sign up button</label></div>
-      <label>Maximum budget (Rs., plus GST)<input type="number" min="100" max="${p.ad_status?.max_budget || 5000}" data-own="ad.budget" value="${esc(String(d.ad.budget))}"></label>
-      <label>Days to run<input type="number" min="1" max="30" data-own="ad.days" value="${esc(String(d.ad.days))}"></label>
-      <p class="ag-note">Shows worldwide in Instagram and Facebook feeds, and in stories if a Story 9:16 image is uploaded. The Sign up button opens the registration link above. ${p.ad_status?.live ? "Spending is on: the ad starts at the post's time once approved." : "Spending is switched off, so ads stay paused and cost nothing."}</p></section>
-    <section class="ag-card"><button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Deleting…">${S.ownDeleting === p.id ? "Tap again to delete this draft and its images" : "Delete this draft"}</button></section></div>
-    <footer class="ag-foot"><button type="button" class="rf-btn" data-act="own-back">Back</button><button type="button" class="rf-btn dark" data-act="own-save" data-busy="Saving…">Save</button></footer></div>`;
-}
-function ownOpen(p) {
-  const [date, time] = istParts(p.scheduled_at);
-  S.ownEdit = p.id; S.ownDraft = { title: p.title, link: p.link, date, time, plan: JSON.parse(JSON.stringify(p.plan)), ad: { ...p.ad } };
-}
-async function ownSave() {
-  const p = ownPost(S.ownEdit);
-  return api(`/api/growth/own-posts/${p.id}`, { method: "PUT", body: JSON.stringify({ revision: p.revision, ...S.ownDraft }) });
 }
 async function ownAct(d) {
   const p = d.id ? ownPost(d.id) : null, body = (extra = {}) => JSON.stringify({ revision: p.revision, ...extra });
   switch (d.act) {
-    case "own-new": {
-      const service = S.feedTarget && S.feedTarget !== "all" ? S.feedTarget : SERVICES[0].id;
-      const made = await run(() => api("/api/growth/own-posts", { method: "POST", body: JSON.stringify({ service }) })).catch(() => null);
-      if (made) { ownOpen(ownPost(made.id)); render(); window.scrollTo({ top: 0 }); }
+    case "own-move": {
+      const list = ownList(), next = list[list.findIndex((x) => x.id === S.ownCur) + Number(d.step)];
+      if (next) { S.ownCur = next.id; S.ownDeleting = null; render(); }
       return;
     }
-    case "own-edit": ownOpen(p); render(); window.scrollTo({ top: 0 }); return;
-    case "own-back": S.ownEdit = null; S.ownDraft = null; S.ownDeleting = null; render(); return;
     case "own-captions": {
-      // Save typed changes first, then Gemini writes into the saved version; keep the note for a rewrite.
-      const note = S.ownDraft.note || "";
-      const written = await run(async () => {
-        const saved = await ownSave();
-        return api(`/api/growth/own-posts/${saved.id}/captions`, { method: "POST", body: JSON.stringify({ revision: saved.revision, note }) });
-      }, "Gemini wrote the captions. Check them, edit if needed, then Save.").catch(() => null);
-      if (written) { ownOpen(written); S.ownDraft.note = note; render(); }
+      const note = document.querySelector(`[data-cap-note="${p.id}"]`)?.value || "";
+      S.ownCapsOpen = p.id;
+      await run(() => api(`/api/growth/own-posts/${p.id}/captions`, { method: "POST", body: body({ note }) }), "New captions written.").catch(() => {});
       return;
     }
-    case "own-save": await run(ownSave, "Saved. Use Test to check it.").then(() => { S.ownEdit = null; S.ownDraft = null; render(); }).catch(() => {}); return;
-    case "own-ad-create": await run(() => api(`/api/growth/own-posts/${p.id}/ad/create`, { method: "POST" }).then((r) => {
-      if (r.ad_result?.state === "failed") throw new Error(r.ad_result.error || "Meta could not make the ad.");
-      return r;
-    }), "Done. The ad is paused and spends nothing.").catch(async () => { await load().catch(() => {}); render(); }); return;
+    case "own-cap-save": {
+      // Save only the captions; everything else stays as it is.
+      const box = document.querySelector(`[data-caps="${p.id}"]`), plan = JSON.parse(JSON.stringify(p.plan));
+      box.querySelectorAll("[data-cap]").forEach((t) => { plan[t.dataset.cap].caption = t.value.trim(); });
+      const [date, time] = istParts(p.scheduled_at);
+      S.ownCapsOpen = p.id;
+      await run(() => api(`/api/growth/own-posts/${p.id}`, { method: "PUT", body: body({ title: p.title, link: p.link, date, time, plan }) }), "Captions saved.").catch(() => {});
+      return;
+    }
     case "own-ad-stop": await run(() => api(`/api/growth/own-posts/${p.id}/ad/stop`, { method: "POST" }), "Ad stopped.").catch(() => {}); return;
-    case "own-stats": await run(() => api(`/api/growth/own-posts/${p.id}/stats`, { method: "POST" }), "Results updated.").catch(() => {}); return;
-    case "own-test": await run(() => api(`/api/growth/own-posts/${p.id}/test`, { method: "POST" }), "Test done. Nothing was posted.").then((t) => { S.ownTest = { ...(S.ownTest || {}), [p.id]: t }; render(); }).catch(() => {}); return;
-    case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It posts at its time when Auto-publish is on.").catch(() => {}); return;
+    case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It posts at its date and time.").catch(() => {}); return;
     case "own-unapprove": await run(() => api(`/api/growth/own-posts/${p.id}/unapprove`, { method: "POST", body: body() }), "Approval undone. Nothing will post.").catch(() => {}); return;
     case "own-delete":
       // Two taps instead of confirm(): some browsers (the in-app pane) block confirm popups.
-      if (S.ownDeleting !== p.id) { S.ownDeleting = p.id; render(); notice("Tap the button again to delete this draft."); return; }
+      if (S.ownDeleting !== p.id) { S.ownDeleting = p.id; render(); return; }
       S.ownDeleting = null;
-      await run(() => api(`/api/growth/own-posts/${p.id}/delete`, { method: "POST", body: body() }), "Draft deleted.").then(() => { S.ownEdit = null; S.ownDraft = null; render(); }).catch(() => {});
+      await run(() => api(`/api/growth/own-posts/${p.id}/delete`, { method: "POST", body: body() }), "Removed. Nothing will post.").catch(() => {});
       return;
     case "own-retry": {
       const unsure = p.results[d.platform]?.state === "uncertain";
@@ -1227,16 +1276,6 @@ async function ownAct(d) {
       return;
     }
   }
-}
-async function ownUpload(input) {
-  const file = input.files[0], p = ownPost(S.ownEdit);
-  if (!file || !p) return;
-  if (!["image/png", "image/jpeg"].includes(file.type)) { notice("Choose a PNG or JPEG image.", true); return; }
-  // Keep typed changes: save the form first, then upload into the saved version.
-  await run(async () => {
-    const saved = await ownSave();
-    return api(`/api/growth/own-posts/${saved.id}/image/${input.dataset.ownSlot}`, { method: "POST", headers: { "Content-Type": file.type }, body: file });
-  }, "Image uploaded.").catch(() => {});
 }
 
 function feed() {
@@ -2106,15 +2145,8 @@ document.addEventListener("change", async (e) => {
   }
 });
 document.addEventListener("input", (e) => { if (e.target.id === "lead-q") { S.q = e.target.value; render(); } });
-// The post editor keeps what is typed in S.ownDraft, so a re-render (e.g. after an upload) never loses it.
-function ownField(e) {
-  const path = e.target.dataset?.own;
-  if (!path || !S.ownDraft) return;
-  const keys = path.split("."), last = keys.pop(), at = keys.reduce((o, k) => o[k], S.ownDraft);
-  at[last] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
-}
-document.addEventListener("input", ownField);
-document.addEventListener("change", (e) => { ownField(e); if (e.target.dataset?.ownSlot) ownUpload(e.target); });
+// The upload box: picking the images makes the post.
+document.addEventListener("change", (e) => { if (e.target.id === "own-files" && e.target.files.length) ownCreate([...e.target.files]); });
 // Sample screenshots for the agent: shrunk to 1024 px JPEGs in the browser before they are sent.
 async function sampleJpeg(file) {
   const bitmap = await createImageBitmap(file);
