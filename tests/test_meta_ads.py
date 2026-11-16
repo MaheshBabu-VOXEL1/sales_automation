@@ -116,7 +116,7 @@ class MetaAdsTest(unittest.TestCase):
         self.assertEqual((adset["targeting"]["facebook_positions"], adset["targeting"]["instagram_positions"]), (["feed"], ["stream"]))
         spec = meta.to("adcreatives")[0]["object_story_spec"]
         self.assertEqual((spec["page_id"], spec["instagram_user_id"]), ("123", "456"))
-        self.assertEqual(spec["link_data"]["call_to_action"], {"type": "SIGN_UP", "value": {"link": "https://voxel1.com/live/"}})
+        self.assertEqual(spec["link_data"]["call_to_action"], {"type": "CONTACT_US", "value": {"link": "https://voxel1.com/live/"}})
         result = self.result(post["id"])
         self.assertEqual((result["state"], result["preview"]), ("paused", "https://fb.me/preview"))
 
@@ -128,7 +128,7 @@ class MetaAdsTest(unittest.TestCase):
         positions = meta.to("adsets")[0]["targeting"]
         self.assertEqual((positions["facebook_positions"], positions["instagram_positions"]), (["feed", "story"], ["stream", "story"]))
         feed = meta.to("adcreatives")[0]["asset_feed_spec"]
-        self.assertEqual(feed["call_to_action_types"], ["SIGN_UP"])
+        self.assertEqual(feed["call_to_action_types"], ["CONTACT_US"])
         self.assertEqual(feed["link_urls"], [{"website_url": "https://voxel1.com/live/"}])
         self.assertEqual([r["image_label"]["name"] for r in feed["asset_customization_rules"]], ["feed", "story"])
         self.assertEqual(feed["asset_customization_rules"][1]["customization_spec"]["instagram_positions"], ["story"])
