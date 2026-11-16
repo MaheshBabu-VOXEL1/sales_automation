@@ -1115,7 +1115,7 @@ function ownAd(p) {
 }
 // Sir's images come in four shapes; each goes to its slot by its shape.
 const ownShape = (w, h) => { const r = w / h; return r < 0.68 ? "story" : r < 0.9 ? "portrait" : r <= 1.1 ? "square" : "landscape"; };
-const OWN_LINK = "https://voxel1.com/live";
+const OWN_LINK = "https://www.voxel1.com/#contact";
 // Which image each platform uses: the feed takes portrait (else square), stories the 9:16 one, X the wide one (else square or portrait).
 function ownPlanFor(slots, current) {
   const feed = ["portrait", "square"].find((s) => slots.has(s)), x = ["landscape", "square", "portrait"].find((s) => slots.has(s));

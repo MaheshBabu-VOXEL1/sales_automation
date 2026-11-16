@@ -34,7 +34,7 @@ X_LIMIT = 280
 X_UPLOAD = "https://api.x.com/2/media/upload"
 X_TWEETS = "https://api.x.com/2/tweets"
 X_MAX_IMAGE = 5 * 1024 * 1024
-DEFAULT_COMMENT = "Register for the live session: {link}"
+DEFAULT_COMMENT = "Book a demo: {link}"
 MAX_IMAGE = 8 * 1024 * 1024
 IG_CAPTION = 2200
 DONE = ("sending", "sent", "uncertain", "failed")
@@ -306,10 +306,10 @@ def caption_prompt(post, agent, facts, note):
         "registration_link": post["link"],
     }
     ending_fb = ("End the Facebook caption with one short line telling readers the link is in the first comment "
-                 "(for example: \"Register for the live session: link in comments.\")." if comment_on else
+                 "(for example: \"Book a demo: link in comments.\")." if comment_on else
                  "Do not write any web address in the Facebook caption.")
     ending_ig = ("End the Instagram caption with one short line pointing to the link in bio "
-                 "(for example: \"Link in bio → register for the live session\")." if link_on else
+                 "(for example: \"Book a demo: link in bio\")." if link_on else
                  "Do not mention a link in the Instagram caption.")
     return ("You write social media captions for the attached image, which the team designed and will post as it is. "
             "Read the text on the image and keep the captions consistent with it: same event, same date, same claims. "
