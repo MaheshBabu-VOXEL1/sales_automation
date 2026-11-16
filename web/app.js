@@ -1086,7 +1086,7 @@ function ownResult(p, id, label) {
 }
 // The numbers each platform reports for the published post, read by the worker (hourly on day one, then every 6 hours).
 const OWN_STATS = [["views", "Views"], ["reached", "Reached"], ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"], ["saves", "Saves"], ["replies", "Replies"], ["clicks", "Link clicks"]];
-const AD_STATS = [["views", "Views"], ["reached", "Reached"], ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"], ["saves", "Saves"], ["clicks", "Contact us clicks"]];
+const AD_STATS = [["views", "Views"], ["reached", "Reached"], ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"], ["saves", "Saves"], ["clicks", "Learn more clicks"]];
 // Numbers as small tiles: the number big, what it means underneath.
 const statTiles = (n, list) => list.filter(([k]) => Number.isInteger(n[k]))
   .map(([k, l]) => `<span class="st-tile"><b>${n[k].toLocaleString("en-IN")}</b><small>${l}</small></span>`).join("");
@@ -1105,7 +1105,7 @@ function ownAd(p) {
     ["paused", "active"].includes(r.state) ? `<button type="button" class="rf-btn" data-act="own-ad-stop" data-id="${p.id}" data-busy="Stopping…">Stop ad</button>` : ""].join("");
   const spent = n ? Math.min(100, budget ? n.spent / budget * 100 : 0) : 0;
   return `<div class="own-ad">
-    <div class="ad-head"><b>Ad with Contact us button</b><span class="ad-pill ${tone}">${esc(label)}</span></div>
+    <div class="ad-head"><b>Ad with Learn more button</b><span class="ad-pill ${tone}">${esc(label)}</span></div>
     ${n ? `<div class="ad-spend"><span><b>Rs. ${n.spent.toLocaleString("en-IN")}</b> spent of Rs. ${budget.toLocaleString("en-IN")}</span><small>${esc(String(p.ad.days))} days</small></div>
       <div class="ad-bar"><i style="width:${spent.toFixed(1)}%"></i></div>
       <div class="st-grid">${statTiles(n, AD_STATS)}</div><small class="st-note">Updated ${esc(ago(n.checked))} · Facebook and Instagram together</small>`
@@ -1206,7 +1206,7 @@ function ownCard(p) {
     : p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : "";
   return `<section class="ag-card own-card"><div class="own-pics">${pics || `<span class="own-noimg">No image</span>`}</div>
     <div class="own-sum"><b>${esc(p.scheduled_at ? contentTime(p.scheduled_at) : "No time set")}</b><span class="rf-pill ${cls}">${esc(label)}</span></div>
-    <small class="st-note">${p.state === "approved" && !started ? "Posts automatically to " : ""}${esc(ownWhere(p) || "No platform")}${p.ad?.on ? " · ad with Contact us button" : ""}</small>
+    <small class="st-note">${p.state === "approved" && !started ? "Posts automatically to " : ""}${esc(ownWhere(p) || "No platform")}${p.ad?.on ? " · ad with Learn more button" : ""}</small>
     ${p.state === "draft" || !started ? ownCaptions(p) : OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("") + ownAd(p)}
     ${actions ? `<div class="own-actions">${actions}</div>` : ""}</section>`;
 }

@@ -1,4 +1,4 @@
-"""Run an approved post as a Meta ad: Contact us button to the registration page, in Instagram and Facebook feed and stories.
+"""Run an approved post as a Meta ad: Learn more button to the registration page, in Instagram and Facebook feed, Reels and stories.
 
 Spending is off by default. An ad is always created PAUSED, which spends nothing. It only starts when the post's time
 comes, Auto-publish is on for the offering, and META_ADS_LIVE=1 is set on the server. Each ad has a lifetime budget, so
@@ -90,7 +90,7 @@ def issues(post, images):
     if not status()["configured"]:
         found.append("Meta ads are not connected on the server: add META_AD_ACCOUNT_ID, META_ADS_TOKEN and INSTAGRAM_ACCOUNT_ID.")
     if not post["link"].startswith("https://"):
-        found.append("Ads need the registration link, starting with https://, for the Contact us button.")
+        found.append("Ads need the registration link, starting with https://, for the Learn more button.")
     if not 100 <= ad["budget"] <= limit:
         found.append(f"Set the ad budget between Rs. 100 and Rs. {limit}.")
     if not 1 <= ad["days"] <= 30:
@@ -150,25 +150,25 @@ def targeting(ad, story):
     places = {"geo_locations": {"country_groups": ["worldwide"]}, "excluded_geo_locations": {"countries": skip}} if codes is None else         {"geo_locations": {"countries": [c for c in codes if c not in skip]}}
     return {**places,
             "publisher_platforms": ["facebook", "instagram"],
-            "facebook_positions": ["feed", "story"] if story else ["feed"],
-            "instagram_positions": ["stream", "story"] if story else ["stream"]}
+            "facebook_positions": ["feed", "facebook_reels", "story"] if story else ["feed", "facebook_reels"],
+            "instagram_positions": ["stream", "reels", "story"] if story else ["stream", "reels"]}
 
 
 def creative_spec(post, hashes):
-    """One ad with the feed image in feeds and, when there is one, the tall image in stories, all with a Contact us button and the headline sir chose."""
+    """One ad with the feed image in feeds and, when there is one, the tall image in stories, all with a Learn more button and the headline sir chose. Reels show the feed image."""
     c = config()
     text = post["plan"]["facebook"].get("caption") or post["plan"]["instagram"].get("caption")
     identity = {"page_id": c["page"], "instagram_user_id": c["instagram"]}
     if "story" not in hashes:
         return {"object_story_spec": {**identity, "link_data": {"image_hash": hashes["feed"], "link": post["link"], "message": text, "name": HEADLINE,
-                                                                "call_to_action": {"type": "CONTACT_US", "value": {"link": post["link"]}}}}}
+                                                                "call_to_action": {"type": "LEARN_MORE", "value": {"link": post["link"]}}}}}
     both = {"publisher_platforms": ["facebook", "instagram"]}
     return {"object_story_spec": identity,
             "asset_feed_spec": {"images": [{"hash": hashes[n], "adlabels": [{"name": n}]} for n in ("feed", "story")],
                                 "bodies": [{"text": text}], "titles": [{"text": HEADLINE}], "link_urls": [{"website_url": post["link"]}],
-                                "call_to_action_types": ["CONTACT_US"], "ad_formats": ["SINGLE_IMAGE"],
+                                "call_to_action_types": ["LEARN_MORE"], "ad_formats": ["SINGLE_IMAGE"],
                                 "asset_customization_rules": [
-                                    {"customization_spec": {**both, "facebook_positions": ["feed"], "instagram_positions": ["stream"]}, "image_label": {"name": "feed"}},
+                                    {"customization_spec": {**both, "facebook_positions": ["feed", "facebook_reels"], "instagram_positions": ["stream", "reels"]}, "image_label": {"name": "feed"}},
                                     {"customization_spec": {**both, "facebook_positions": ["story"], "instagram_positions": ["story"]}, "image_label": {"name": "story"}}]}}
 
 

@@ -113,10 +113,10 @@ class MetaAdsTest(unittest.TestCase):
         self.assertEqual((adset["billing_event"], adset["optimization_goal"]), ("IMPRESSIONS", "LINK_CLICKS"))
         self.assertEqual((adset["dsa_beneficiary"], adset["dsa_payor"]), ("Voxel1 Solutions Pvt. Ltd.", "Voxel1 Solutions Pvt. Ltd."))
         self.assertEqual(adset["targeting"]["geo_locations"], {"countries": ["IN", "AE"]})  # SG needs advertiser verification there
-        self.assertEqual((adset["targeting"]["facebook_positions"], adset["targeting"]["instagram_positions"]), (["feed"], ["stream"]))
+        self.assertEqual((adset["targeting"]["facebook_positions"], adset["targeting"]["instagram_positions"]), (["feed", "facebook_reels"], ["stream", "reels"]))
         spec = meta.to("adcreatives")[0]["object_story_spec"]
         self.assertEqual((spec["page_id"], spec["instagram_user_id"]), ("123", "456"))
-        self.assertEqual(spec["link_data"]["call_to_action"], {"type": "CONTACT_US", "value": {"link": "https://voxel1.com/live/"}})
+        self.assertEqual(spec["link_data"]["call_to_action"], {"type": "LEARN_MORE", "value": {"link": "https://voxel1.com/live/"}})
         result = self.result(post["id"])
         self.assertEqual((result["state"], result["preview"]), ("paused", "https://fb.me/preview"))
 
@@ -126,9 +126,9 @@ class MetaAdsTest(unittest.TestCase):
             post = self.made(story=True)
             meta_ads.create_paused(server, post["id"])
         positions = meta.to("adsets")[0]["targeting"]
-        self.assertEqual((positions["facebook_positions"], positions["instagram_positions"]), (["feed", "story"], ["stream", "story"]))
+        self.assertEqual((positions["facebook_positions"], positions["instagram_positions"]), (["feed", "facebook_reels", "story"], ["stream", "reels", "story"]))
         feed = meta.to("adcreatives")[0]["asset_feed_spec"]
-        self.assertEqual(feed["call_to_action_types"], ["CONTACT_US"])
+        self.assertEqual(feed["call_to_action_types"], ["LEARN_MORE"])
         self.assertEqual(feed["link_urls"], [{"website_url": "https://voxel1.com/live/"}])
         self.assertEqual([r["image_label"]["name"] for r in feed["asset_customization_rules"]], ["feed", "story"])
         self.assertEqual(feed["asset_customization_rules"][1]["customization_spec"]["instagram_positions"], ["story"])
