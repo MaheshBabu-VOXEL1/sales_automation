@@ -26,6 +26,31 @@ NON_BUYER_NAME = re.compile(r"\b(?:jobs?|job board|news|magazine|journal|review|
 NON_BUYER_INDUSTRIES = {"publishing", "newspapers", "online media", "staffing and recruiting"}
 
 
+# Social links Apollo already sends with its company and people results (no extra request, no extra cost).
+SOCIAL_HOSTS = {"linkedin": ("linkedin.com",), "facebook": ("facebook.com", "fb.com"), "twitter": ("twitter.com", "x.com")}
+SOCIAL_FIELDS = ("contact_linkedin", "company_linkedin", "company_facebook", "company_twitter")
+
+
+def social_url(value, kind):
+    """A profile link on the expected site, made https; anything else (another site, a bare name) is dropped."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if not re.match(r"https?://", text, re.IGNORECASE):
+        text = "https://" + text.lstrip("/")
+    parsed = urllib.parse.urlparse(text)
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    if not any(host == h or host.endswith("." + h) for h in SOCIAL_HOSTS[kind]) or not parsed.path.strip("/"):
+        return ""
+    return urllib.parse.urlunparse(("https", parsed.netloc, parsed.path, "", parsed.query, ""))[:300]
+
+
+def company_social(org):
+    return {"company_linkedin": social_url(org.get("linkedin_url"), "linkedin"),
+            "company_facebook": social_url(org.get("facebook_url"), "facebook"),
+            "company_twitter": social_url(org.get("twitter_url"), "twitter")}
+
+
 class ProviderError(RuntimeError):
     pass
 
@@ -286,7 +311,7 @@ def discover(icp, service, meter=None, skip_ids=()):
                       "category": str(org.get("industry") or "business")[:100], "city": str(org.get("city") or "")[:100],
                       "country": str(org.get("country") or (countries[0] if len(countries) == 1 else ""))[:100], "email": None, "phone": None,
                       "website": website, "source_url": website,
-                      "contact_name": "", "contact_title": "",
+                      "contact_name": "", "contact_title": "", "contact_linkedin": "", **company_social(org),
                       "evidence_url": "", "ai_screened": bool(gemini_key),
                       "match_reason": f"{searched} returned it. Brave found a page on {domain} mentioning {' or '.join(SERVICE_TERMS[service])}; the page itself is not stored.",
                       "ai_reason": ai_reason, "ai_model": gemini_model if gemini_key else ""})
@@ -303,6 +328,7 @@ def discover(icp, service, meter=None, skip_ids=()):
                 last = str(person.get("last_name") or person.get("last_name_obfuscated") or "").strip()
                 lead["contact_name"] = str(person.get("name") or " ".join(part for part in (first, last) if part))[:200]
                 lead["contact_title"] = str(person.get("title") or "")[:200]
+                lead["contact_linkedin"] = social_url(person.get("linkedin_url"), "linkedin")
                 if enrich and index < ENRICH_LIMIT and person.get("id"):
                     try:
                         meter.charge("apollo", "people_match")
@@ -311,6 +337,7 @@ def discover(icp, service, meter=None, skip_ids=()):
                         enriched = detail.get("person") or {}
                         if enriched.get("name"):
                             lead["contact_name"] = str(enriched["name"])[:200]
+                        lead["contact_linkedin"] = social_url(enriched.get("linkedin_url"), "linkedin") or lead["contact_linkedin"]
                         if enriched.get("email_status") == "verified" and enriched.get("email"):
                             email = str(enriched["email"]).strip()
                             if "@" in email and " " not in email:
@@ -332,6 +359,8 @@ def discover(icp, service, meter=None, skip_ids=()):
                     lead["category"] = str(organization["industry"])[:100]
                 if organization.get("phone"):
                     lead["phone"] = str(organization["phone"])[:100]
+                for key, url in company_social(organization).items():
+                    lead[key] = lead[key] or url
             except ProviderError as exc:
                 warnings.append(str(exc))
     return {"companies": found, "coverage": [{"country": name, "city": None, "found": sum(c["country"].casefold() == name.casefold() for c in found)} for name in countries],

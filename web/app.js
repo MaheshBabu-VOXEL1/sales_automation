@@ -34,6 +34,12 @@ const baseDomain = (host) => {
   const keep = n >= 3 && labels[n - 1].length === 2 && ["co", "com", "org", "net", "ac", "gov", "edu", "gob", "nic"].includes(labels[n - 2]) ? 3 : 2;
   return labels.slice(-keep).join(".");
 };
+// Social links Apollo sent with the lead: the contact's LinkedIn and the company's pages (only https links are shown).
+const leadSocial = (l) => {
+  const links = [[l.contact_linkedin, "Contact's LinkedIn"], [l.company_linkedin, "Company LinkedIn"], [l.company_facebook, "Facebook"], [l.company_twitter, "X"]]
+    .filter(([url]) => /^https:\/\//.test(url || ""));
+  return links.length ? `<p><span class="muted">Social</span><br>${links.map(([url, label]) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`).join(" · ")}</p>` : "";
+};
 const domainMismatch = (l) => {
   const email = String(l.email || "").trim(), web = String(l.website || "").trim();
   if (!email.includes("@") || !web) return false;
@@ -421,20 +427,30 @@ function leads(s) {
   return findPanel(s) + `<section class="panel">
     <div class="panel-h"><div><h2>Leads</h2><span class="note">Open a lead to see why it is listed, set its stage and owner, plan next steps and review it.</span></div><input class="search" type="search" id="lead-q" placeholder="Find a company" aria-label="Find a company" value="${esc(S.q)}"></div>
     <div class="filters"><div class="fgroup">${chips}</div></div>
-    <div class="tw"><table>
-      <thead><tr><th>Lead</th><th>Stage</th><th>Why listed</th><th>Next step</th><th>Owner</th></tr></thead>
-      <tbody>${list.length ? list.map((l) => {
-        const d = detail(l.id), nx = nextStep(l);
-        const stage = d.stage === "lost" ? '<span class="badge cold">Lost</span>' : `${STAGE_NAMES[d.stage]}`;
-        return `<tr class="click" data-lead="${l.id}" tabindex="0">
-          <td><b class="strong">${esc(l.company)}</b><span class="sub">${esc([l.city, l.country].filter(Boolean).join(", ") || "Location unknown")}</span></td>
-          <td><div class="stage"><span class="stage-l">${stage} ${interestBadge(l)}</span>${d.stage === "lost" ? "" : sbar(d.stage)}</div></td>
-          <td class="why"><span class="clamp">${esc(l.match_reason || "No reason recorded (saved before reasons were tracked).")}</span>${l.ai_screened ? '<span class="sub">Gemini: plausible buyer</span>' : ""}</td>
-          <td>${nx ? `${esc(nx.title)}<span class="sub">${esc(fmtWhen(nx))}</span>` : '<span class="muted">No next step</span>'}</td>
-          <td>${who(nx?.owner || d.owner)}</td></tr>`;
-      }).join("") : `<tr><td colspan="5" class="empty-cell">${all.length ? "No leads match this filter." : "No leads yet. Use Search companies or Add company."}</td></tr>`}</tbody>
-    </table></div>
+    <div class="lead-cards">${list.length ? list.map(leadCard).join("") : `<p class="empty-cell">${all.length ? "No leads match this filter." : "No leads yet. Use Search companies or Add company."}</p>`}</div>
   </section>`;
+}
+// One lead as a card: company, contact person, email, phone, website and social links at a glance; the card opens the lead.
+function leadCard(l) {
+  const d = detail(l.id), nx = nextStep(l);
+  const stage = d.stage === "lost" ? '<span class="badge cold">Lost</span>' : `<span class="lc-stage">${esc(STAGE_NAMES[d.stage])}</span>`;
+  const web = /^https?:\/\//.test(l.website || "") ? l.website : "";
+  const row = (label, value) => `<div class="lc-row"><span>${label}</span><div class="lc-val">${value}</div></div>`;
+  const social = [[l.contact_linkedin, "LinkedIn"], [l.company_linkedin, "Company LinkedIn"], [l.company_facebook, "Facebook"], [l.company_twitter, "X"]]
+    .filter(([url]) => /^https:\/\//.test(url || "")).map(([url, label]) => `<a class="lc-chip" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`).join("");
+  return `<article class="lead-card click" data-lead="${l.id}" tabindex="0" aria-label="Open ${esc(l.company)}">
+    <header class="lc-head"><div><b>${esc(l.company)}</b><small>${esc([l.category && l.category !== "business" ? l.category : "", [l.city, l.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ") || "Location unknown")}</small></div>
+      <div class="lc-tags">${stage}${interestBadge(l)}</div></header>
+    <div class="lc-body">
+      ${row("Name", l.contact_name ? `<b>${esc(l.contact_name)}</b>${l.contact_title ? `<small>${esc(l.contact_title)}</small>` : ""}` : '<em>Not found</em>')}
+      ${row("Email", l.email ? `<a href="mailto:${encodeURIComponent(l.email)}">${esc(l.email)}</a>` : "<em>Not available</em>")}
+      ${row("Phone", l.phone ? `<a href="tel:${encodeURIComponent(l.phone)}">${esc(l.phone)}</a><small>Company line</small>` : "<em>Not available</em>")}
+      ${row("Website", web ? `<a href="${esc(web)}" target="_blank" rel="noopener noreferrer">${esc(web.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))} ↗</a>` : "<em>Not available</em>")}
+      ${row("Social", social ? `<span class="lc-chips">${social}</span>` : "<em>None found</em>")}
+    </div>
+    <p class="lc-why clamp">${esc(l.match_reason || "No reason recorded.")}${l.ai_screened ? " · Gemini: plausible buyer" : ""}</p>
+    <footer class="lc-foot"><span>${nx ? `Next: ${esc(nx.title)}` : "No next step"}</span>${who(nx?.owner || d.owner)}</footer>
+  </article>`;
 }
 
 /* ---------- content ---------- */
@@ -1365,7 +1381,7 @@ function room(s, l) {
         <div><span class="lbl">Source</span><p>${source ? `<a href="${esc(source)}" target="_blank" rel="noopener noreferrer">${sourceLabel} ↗</a>` : esc(sourceLabel)}${web && web !== source ? ` · <a href="${esc(web)}" target="_blank" rel="noopener noreferrer">Website ↗</a>` : ""}</p><p class="muted">${esc(l.category && l.category !== "business" ? l.category : "Industry unconfirmed")}</p></div>
         <div><span class="lbl">Contact</span>${l.contact_name ? `<p><b>${esc(l.contact_name)}</b>${l.contact_title ? `<br><span class="muted">${esc(l.contact_title)}</span>` : ""}${l.contact_name.includes("*") ? '<br><span class="muted">Name partly hidden by provider</span>' : ""}</p>` : '<p class="muted">Decision-maker not found</p>'}
           ${l.email ? `<p><span class="muted">${apollo ? "Apollo email status: verified" : "Email (unverified)"}</span><br><a href="mailto:${encodeURIComponent(l.email)}">${esc(l.email)}</a></p>${domainMismatch(l) ? '<p class="blocked">This email’s domain doesn’t match the company website. The contact may not work here; confirm before using it. AI drafts won’t address this person by name.</p>' : ""}` : '<p class="muted">Work email unavailable</p>'}
-          ${l.phone ? `<p><span class="muted">${apollo ? "Company phone, not a direct line" : "Phone (unverified)"}</span><br><a href="tel:${encodeURIComponent(l.phone)}">${esc(l.phone)}</a></p>` : ""}</div>
+          ${l.phone ? `<p><span class="muted">${apollo ? "Company phone, not a direct line" : "Phone (unverified)"}</span><br><a href="tel:${encodeURIComponent(l.phone)}">${esc(l.phone)}</a></p>` : ""}${leadSocial(l)}</div>
         ${active ? `<div><span class="lbl">Interest (after a real response)</span><select id="interest" aria-label="Interest status"><option value="new" ${l.status === "new" ? "selected" : ""}>Needs review</option><option value="interested" ${l.status === "interested" ? "selected" : ""}>Interested</option><option value="not_interested" ${l.status === "not_interested" ? "selected" : ""}>Not interested</option></select>${l.notes ? `<p class="muted">“${esc(l.notes)}”</p>` : ""}</div>
           <div class="actions"><button class="btn" type="button" data-act="review" data-decision="rejected">Reject</button><button class="btn" type="button" data-act="review" data-decision="archived">Archive</button></div>`
           : `<div><span class="lbl">${l.review_decision === "rejected" ? "Rejected" : "Archived"}</span><p>${esc(reasonLabel(s.id, l.review_reason))}${l.reviewed_at ? `, ${esc(fmtDate(l.reviewed_at))}` : ""}</p>${l.review_note ? `<p class="muted">“${esc(l.review_note)}”</p>` : ""}<p class="muted">Kept with its history. Later searches skip it.</p></div>
@@ -2124,15 +2140,15 @@ function busyButton(el) {
 }
 
 document.addEventListener("click", (e) => {
-  const el = e.target.closest("button, tr.click");
+  const el = e.target.closest("button, tr.click, .lead-card");
   if (!el || el.disabled || el.closest("form") && el.type === "submit") return;
-  if (el.matches("tr.click") && e.target.closest("a, button, select, input")) return;
+  if (el.matches("tr.click, .lead-card") && e.target.closest("a, button, select, input")) return;
   if (el.dataset.busy && S.busy) return;
   const done = el.dataset.busy ? busyButton(el) : () => {};
   act(el).catch((error) => notice(error.message, true)).finally(done);
 });
 document.addEventListener("keydown", (e) => {
-  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.("tr.click")) { e.preventDefault(); act(e.target); }
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.("tr.click, .lead-card")) { e.preventDefault(); act(e.target); }
 });
 document.addEventListener("change", async (e) => {
   if (e.target.id === "show-approved") { S.af.show = e.target.checked; render(); }

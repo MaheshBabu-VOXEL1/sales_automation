@@ -232,7 +232,7 @@ def init_db() -> None:
             UNIQUE(service, source_id)
         )""")
         for column in ("contact_name", "contact_title", "evidence_url", "match_reason", "ai_reason", "ai_model", "screened_at",
-                       "review_reason", "review_note", "reviewed_at"):
+                       "review_reason", "review_note", "reviewed_at", *provider_search.SOCIAL_FIELDS):
             if DATABASE_URL:
                 run(db, f"ALTER TABLE leads ADD COLUMN IF NOT EXISTS {column} TEXT NOT NULL DEFAULT ''")
             elif column not in {row["name"] for row in run(db, "PRAGMA table_info(leads)")}:
@@ -506,8 +506,12 @@ def persist_discovery(service, discovery):
             screened = bool(company.get("ai_screened"))
             cur = run(db, """INSERT INTO leads
                 (service, source_id, company, category, city, country, email, phone, website, source_url, contact_name, contact_title, evidence_url, ai_screened,
-                 match_reason, ai_reason, ai_model, screened_at, discovered_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(service, source_id) DO UPDATE SET
+                 match_reason, ai_reason, ai_model, screened_at, discovered_at, updated_at, contact_linkedin, company_linkedin, company_facebook, company_twitter)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(service, source_id) DO UPDATE SET
+                contact_linkedin=CASE WHEN excluded.contact_linkedin <> '' THEN excluded.contact_linkedin ELSE leads.contact_linkedin END,
+                company_linkedin=CASE WHEN excluded.company_linkedin <> '' THEN excluded.company_linkedin ELSE leads.company_linkedin END,
+                company_facebook=CASE WHEN excluded.company_facebook <> '' THEN excluded.company_facebook ELSE leads.company_facebook END,
+                company_twitter=CASE WHEN excluded.company_twitter <> '' THEN excluded.company_twitter ELSE leads.company_twitter END,
                 company=excluded.company,
                 category=CASE WHEN excluded.category <> 'business' THEN excluded.category ELSE leads.category END,
                 city=CASE WHEN excluded.city <> '' THEN excluded.city ELSE leads.city END,
@@ -524,7 +528,8 @@ def persist_discovery(service, discovery):
                 screened_at=CASE WHEN excluded.ai_screened=1 THEN excluded.screened_at ELSE leads.screened_at END,
                 updated_at=excluded.updated_at""",
                 (service, company["source_id"], company["company"], company["category"], company["city"], company["country"], company["email"], company["phone"], company["website"], company["source_url"], company.get("contact_name", ""), company.get("contact_title", ""), company.get("evidence_url", ""), int(screened),
-                 company.get("match_reason", ""), company.get("ai_reason", "") if screened else "", company.get("ai_model", "") if screened else "", now() if screened else "", now(), now()))
+                 company.get("match_reason", ""), company.get("ai_reason", "") if screened else "", company.get("ai_model", "") if screened else "", now() if screened else "", now(), now(),
+                 *(company.get(field, "") for field in provider_search.SOCIAL_FIELDS)))
             lead_id = existing["id"] if existing else run(db, "SELECT id FROM leads WHERE service=? AND source_id=?", (service, company["source_id"])).fetchone()["id"]
             lead_ids.append(lead_id)
             log_event(db, lead_id, service, "found_again" if existing else "discovered",

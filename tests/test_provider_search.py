@@ -173,6 +173,35 @@ class ProviderSearchTest(unittest.TestCase):
         self.assertIsNone(result["companies"][3]["email"])
         self.assertEqual(result["companies"][3]["city"], "")
 
+    def test_social_links_apollo_sends_are_kept_and_checked(self):
+        def fake(url, _header, _key, params):
+            if url.endswith("mixed_companies/search"):
+                return {"organizations": [{"id": "a", "name": "Alpha", "website_url": "https://alpha.test",
+                                           "linkedin_url": "http://www.linkedin.com/company/alpha", "facebook_url": "facebook.com/alphaarch",
+                                           "twitter_url": "https://evil.test/alpha"}]}
+            if url == provider_search.BRAVE:
+                return {"web": {"results": [{"url": "https://alpha.test/bim", "title": "BIM projects"}]}}
+            if url.endswith("mixed_people/api_search"):
+                return {"people": [{"id": "p", "first_name": "Alex", "title": "BIM Manager", "linkedin_url": "http://www.linkedin.com/in/alex-a"}]}
+            if url.endswith("people/match"):
+                return {"person": {"name": "Alex Alpha"}}
+            return {"organization": {"twitter_url": "https://x.com/alpha_arch"}}
+        env = {"APOLLO_API_KEY": "secret", "BRAVE_SEARCH_API_KEY": "secret", "APOLLO_ENRICH_DETAILS": "1"}
+        with patch.dict(os.environ, env), patch.object(provider_search, "request_json", side_effect=fake) as request:
+            lead = provider_search.discover({"countries": ["India"]}, "bim")["companies"][0]
+        self.assertEqual(request.call_count, 5)  # the same calls as before: the links come with them
+        self.assertEqual(lead["contact_linkedin"], "https://www.linkedin.com/in/alex-a")
+        self.assertEqual(lead["company_linkedin"], "https://www.linkedin.com/company/alpha")
+        self.assertEqual(lead["company_facebook"], "https://facebook.com/alphaarch")
+        self.assertEqual(lead["company_twitter"], "https://x.com/alpha_arch")  # the wrong site from search is dropped, enrichment fills it
+
+    def test_social_url_accepts_only_the_expected_site(self):
+        self.assertEqual(provider_search.social_url("linkedin.com/in/pat", "linkedin"), "https://linkedin.com/in/pat")
+        self.assertEqual(provider_search.social_url("https://uk.linkedin.com/in/pat", "linkedin"), "https://uk.linkedin.com/in/pat")
+        for bad, kind in (("https://notlinkedin.com/in/pat", "linkedin"), ("https://box.com/pat", "twitter"), ("https://linkedin.com/", "linkedin"),
+                          ("javascript:alert(1)", "facebook"), ("", "facebook"), (None, "twitter")):
+            self.assertEqual(provider_search.social_url(bad, kind), "", bad)
+
 
 if __name__ == "__main__":
     unittest.main()
