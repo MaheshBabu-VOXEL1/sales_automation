@@ -275,7 +275,7 @@ class GrowthTest(unittest.TestCase):
 
     def test_agent_uses_saved_targeting_and_metered_search(self):
         config = self.campaign()
-        def discover(profile, service, meter, skip):
+        def discover(profile, service, meter, skip, start_page=1):
             self.assertEqual(profile["countries"], ["Saudi Arabia"])
             self.assertEqual(profile["keywords"], "Scan to BIM")
             meter.charge("apollo", "search")

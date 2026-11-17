@@ -193,11 +193,8 @@ def discovery(api, service, config):
 
         meter = GuardedMeter(allowance)
         try:
-            with closing(api.connect()) as db:
-                skip = {r["source_id"].split("/", 1)[1] for r in api.run(db,
-                    "SELECT source_id FROM leads WHERE service=? AND review_decision<>'active'", (service,))
-                    if r["source_id"].startswith("apollo/")}
-            result = provider_search.discover(config["targeting"], service, meter, skip)
+            skip, start_page = api.search_inputs(service)  # only companies not saved before, from where the last search stopped
+            result = provider_search.discover(config["targeting"], service, meter, skip, start_page)
             saved = api.persist_discovery(service, result)
         except Exception:
             api.finish_search(run_id, meter, "Scheduled discovery stopped or failed. Review the job status.")

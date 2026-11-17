@@ -91,18 +91,32 @@ class BudgetTest(unittest.TestCase):
             rows = [(row["provider"], row["operation"]) for row in server.run(db, "SELECT provider, operation FROM provider_usage ORDER BY id")]
         self.assertEqual(rows, [("apollo", "company_search"), ("brave", "web_search"), ("apollo", "people_search")])
 
+    def test_each_search_starts_where_the_last_stopped_and_skips_saved_companies(self):
+        calls = []
+        def discover(icp, service, meter, skip_ids, start_page=1):
+            calls.append((service, set(skip_ids), start_page))
+            return {"companies": [{"source_id": f"apollo/new{len(calls)}", "company": f"New {len(calls)}", "category": "architecture", "city": "", "country": "India",
+                                   "email": None, "phone": None, "website": "https://new.test", "source_url": "https://new.test"}],
+                    "coverage": [], "warnings": [], "source": "Apollo + Brave", "next_page": 3 + len(calls)}
+        with patch.dict(os.environ, {**KEYS, **LIMITS}, clear=True), patch.object(provider_search, "discover", side_effect=discover):
+            for _ in range(2):
+                self.assertEqual(self.request("POST", "/api/services/training/discover", CONFIRM)[0], 200)
+            self.assertEqual(self.request("POST", "/api/services/bim/discover", CONFIRM)[0], 200)
+        self.assertEqual(calls, [("training", set(), 1), ("training", {"new1"}, 4), ("bim", set(), 1)])  # each offering keeps its own place
+
     def test_exhausted_cap_blocks_next_search_before_any_request(self):
         limits = {**LIMITS, "VOXEL1_MONTHLY_APOLLO_REQUESTS": "15"}
         with patch.dict(os.environ, {**KEYS, **limits}, clear=True), patch.object(provider_search, "request_json", side_effect=fake_providers) as call:
             self.assertEqual(self.request("POST", "/api/services/training/discover", CONFIRM)[0], 200)
             self.assertEqual(self.request("POST", "/api/services/bim/discover", CONFIRM)[0], 200)
             calls_before = call.call_count
-            # 4 Apollo requests measured; 11 of the remaining 11 cover one more worst case.
+            # 4 Apollo requests measured; 11 of the remaining 11 cover one more worst case. That search finds only the
+            # company already saved, so it makes just the one Apollo page request and no paid follow-up.
             self.assertEqual(self.request("POST", "/api/services/training/discover", CONFIRM)[0], 200)
             code, body = self.request("POST", "/api/services/training/discover", CONFIRM)
-        self.assertEqual(calls_before + 3, call.call_count)
+        self.assertEqual(calls_before + 1, call.call_count)
         self.assertEqual(code, 409)
-        self.assertIn("Apollo: this search may need up to 11 requests but only 9 remain", body["error"])
+        self.assertIn("Apollo: this search may need up to 11 requests but only 10 remain", body["error"])
         self.assertEqual(self.run_count(), 3)
 
     def test_monthly_search_limit_counts_failed_searches(self):

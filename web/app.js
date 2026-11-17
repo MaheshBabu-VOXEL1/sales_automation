@@ -834,6 +834,8 @@ const REGION_GROUPS = [
   ["Regions", ["GCC", "Middle East", "South Asia", "Southeast Asia", "APAC", "Europe", "North America", "Latin America", "Africa", "Oceania"]],
   ["Countries", ["Australia", "Bahrain", "Bangladesh", "Canada", "China", "Egypt", "France", "Germany", "Hong Kong", "India", "Indonesia", "Ireland", "Italy", "Japan", "Kenya", "Kuwait", "Malaysia", "Nepal", "Netherlands", "New Zealand", "Nigeria", "Oman", "Philippines", "Qatar", "Saudi Arabia", "Singapore", "South Africa", "South Korea", "Spain", "Sri Lanka", "Sweden", "Switzerland", "Thailand", "Turkey", "UAE", "United Kingdom", "United States", "Vietnam"]],
 ];
+// Countries to tick for lead searches: only Voxel1's six target markets (user, 17 Nov); "Other" still takes any country.
+const TARGET_COUNTRIES = ["UAE", "Saudi Arabia", "Qatar", "India", "Singapore", "USA"];
 function regionPicker() {
   const have = new Set(S.agentDraft.regions.map((c) => c.name.toLowerCase()));
   const groups = REGION_GROUPS.map(([label, names]) => `<optgroup label="${label}">${names.filter((n) => !have.has(n.toLowerCase())).map((n) => `<option>${n}</option>`).join("")}</optgroup>`).join("");
@@ -1482,6 +1484,14 @@ function field(f) {
   const label = `<span class="flabel">${esc(f.label)}${f.optional ? ' <span class="optional">(optional)</span>' : ""}</span>`;
   if (f.type === "textarea") return `<label class="field ${f.full !== false ? "full" : ""}" for="${id}">${label}<textarea id="${id}" name="${f.name}" rows="${f.rows || 5}" maxlength="${f.max || 10000}" ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ""} ${req}>${esc(f.value || "")}</textarea></label>`;
   if (f.type === "select") return `<label class="field ${f.full ? "full" : ""}" for="${id}">${label}<select id="${id}" name="${f.name}" ${req}>${f.options.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(f.value ?? "") ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+  if (f.type === "checks") {
+    // Tick boxes for a list (e.g. countries); anything chosen earlier that is not in the list shows in "Other".
+    const chosen = new Set((f.value || []).map((x) => x.toLowerCase()));
+    const listed = new Set(f.options.map((x) => x.toLowerCase()));
+    const other = (f.value || []).filter((x) => !listed.has(x.toLowerCase())).join(", ");
+    return `<fieldset class="field full"><legend>${label}</legend><div class="checks">${f.options.map((o) => `<label><input type="checkbox" name="${f.name}" value="${esc(o)}" ${chosen.has(o.toLowerCase()) ? "checked" : ""}> ${esc(o)}</label>`).join("")}</div>
+      <input type="text" name="${f.name}_other" maxlength="300" value="${esc(other)}" placeholder="Other (comma separated, e.g. Jordan, Morocco)" aria-label="Other ${esc(f.label)}"></fieldset>`;
+  }
   return `<label class="field ${f.full ? "full" : ""}" for="${id}">${label}<input id="${id}" name="${f.name}" type="${f.type || "text"}" value="${esc(f.value ?? "")}" ${f.max ? `maxlength="${f.max}"` : ""} ${f.min !== undefined ? `min="${f.min}"` : ""} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ""} ${req}></label>`;
 }
 
@@ -1788,7 +1798,7 @@ async function search() {
   notice("Searching companies and checking public website evidence. This can take a few minutes.");
   await run(() => api(`/api/services/${id}/discover`, { method: "POST", body: JSON.stringify(body) }), (r) => {
     const parts = [`${r.source}: found ${r.found} candidate${r.found === 1 ? "" : "s"}, ${r.added} new.`];
-    if (r.skipped_reviewed) parts.push(`Skipped ${r.skipped_reviewed} rejected or archived.`);
+    if (r.skipped_reviewed) parts.push(`Skipped ${r.skipped_reviewed} already in your leads.`);
     if (r.warnings?.length) parts.push(`Some checks failed: ${r.warnings.join(" ")}`);
     if (r.usage) parts.push(`Requests sent: ${Object.entries(r.usage.actual).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}.`);
     return parts.join(" ");
@@ -1920,7 +1930,7 @@ async function act(el) {
           { name: "strategy", label: "Strategy", type: "textarea", rows: 3, max: 1000, value: st.strategy, full: true },
           { name: "full_rhythm", label: "Complete draft rhythm", type: "select", options: [["no", "Keep current discovery / selected drafting"], ["yes", "Automate all rhythm activities up to review drafts"]], value: c?.full_rhythm ? "yes" : "no", full: true },
           { name: "objective", label: "Service focus and campaign objective", value: c?.objective || t.goal || "", required: true, max: 500, full: true },
-          { name: "countries", label: "Target countries (comma separated)", value: t.countries.join(", "), required: true },
+          { name: "countries", label: "Target countries", type: "checks", options: TARGET_COUNTRIES, value: t.countries, required: true },
           { name: "industries", label: "Industries (comma separated: architecture, construction, engineering, real_estate, education)", value: t.categories.join(", "), required: true, full: true },
           { name: "service_focus", label: "Required service focus (every outbound draft must name it, e.g. Scan-to-BIM; comma-separate only if all phrases are required)", value: c?.service_focus || "", max: 200, optional: true, full: true },
           { name: "keywords", label: "Optional search keywords (discovery and research only; not a drafting requirement)", value: t.keywords, max: 500 },
@@ -2216,7 +2226,15 @@ $("editor-form").addEventListener("submit", async (e) => {
   const form = e.target;
   if (!form.reportValidity()) return;
   const values = {};
-  for (const f of S.editor.fields) values[f.name] = form.elements[f.name].value.trim();
+  for (const f of S.editor.fields) {
+    if (f.type !== "checks") { values[f.name] = form.elements[f.name].value.trim(); continue; }
+    // Ticked boxes plus anything typed under "Other", as one comma-separated list.
+    const picked = [...form.querySelectorAll(`input[type=checkbox][name="${f.name}"]:checked`)].map((b) => b.value);
+    const typed = form.elements[`${f.name}_other`].value.split(",").map((x) => x.trim()).filter(Boolean);
+    const all = [...new Set([...picked, ...typed])];
+    if (f.required && !all.length) { $("editor-error").textContent = `Choose at least one: ${f.label}.`; $("editor-error").hidden = false; return; }
+    values[f.name] = all.join(", ");
+  }
   try {
     await run(() => S.editor.submit(values), "Saved.");
     $("editor").close();

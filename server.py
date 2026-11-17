@@ -492,7 +492,23 @@ def finish_search(run_id: int, meter: provider_search.Meter, error: str = "") ->
             ("failed" if error else "completed", json.dumps(meter.totals()), error[:500], now(), run_id))
 
 
+def search_inputs(service: str) -> tuple[set, int]:
+    """What a company search needs so it brings only new companies: the Apollo IDs already saved for this offering
+    (whatever their review state) and the results page where the last search stopped."""
+    with connect() as db:
+        run(db, "CREATE TABLE IF NOT EXISTS lead_search_cursor (service TEXT PRIMARY KEY, page INTEGER NOT NULL DEFAULT 1)")
+        seen = {row["source_id"].split("/", 1)[1] for row in run(db, "SELECT source_id FROM leads WHERE service=?", (service,))
+                if row["source_id"].startswith("apollo/")}
+        row = run(db, "SELECT page FROM lead_search_cursor WHERE service=?", (service,)).fetchone()
+    return seen, (row["page"] if row else 1)
+
+
 def persist_discovery(service, discovery):
+    if isinstance(discovery.get("next_page"), int):
+        with connect() as db:
+            run(db, "CREATE TABLE IF NOT EXISTS lead_search_cursor (service TEXT PRIMARY KEY, page INTEGER NOT NULL DEFAULT 1)")
+            run(db, "INSERT INTO lead_search_cursor (service, page) VALUES (?, ?) ON CONFLICT(service) DO UPDATE SET page=excluded.page",
+                (service, max(1, discovery["next_page"])))
     companies = discovery["companies"]
     inserted = 0
     lead_ids = []
@@ -1078,10 +1094,8 @@ class Handler(BaseHTTPRequestHandler):
                             return self.respond(409, {"error": str(exc), "budget": budget_status(db)})
                     meter = provider_search.Meter(allowance)
                     try:
-                        with connect() as db:
-                            skip_ids = {row["source_id"].split("/", 1)[1] for row in run(db, "SELECT source_id FROM leads WHERE service=? AND review_decision<>'active'", (service,))
-                                        if row["source_id"].startswith("apollo/")}
-                        discovery = provider_search.discover(icp, service, meter, skip_ids)
+                        skip_ids, start_page = search_inputs(service)
+                        discovery = provider_search.discover(icp, service, meter, skip_ids, start_page)
                     except Exception as exc:
                         finish_search(run_id, meter, str(exc) or exc.__class__.__name__)
                         raise

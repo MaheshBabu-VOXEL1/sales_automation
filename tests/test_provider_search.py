@@ -195,6 +195,40 @@ class ProviderSearchTest(unittest.TestCase):
         self.assertEqual(lead["company_facebook"], "https://facebook.com/alphaarch")
         self.assertEqual(lead["company_twitter"], "https://x.com/alpha_arch")  # the wrong site from search is dropped, enrichment fills it
 
+    def test_saved_companies_are_passed_over_and_the_next_page_is_read(self):
+        pages = []
+        def fake(url, _header, _key, params):
+            if url.endswith("mixed_companies/search"):
+                pages.append(params["page"])
+                base = (params["page"] - 1) * 10
+                return {"organizations": [{"id": str(base + i), "name": f"Firm {base + i}", "website_url": f"https://firm{base + i}.test"} for i in range(10)]}
+            if url == provider_search.BRAVE:
+                domain = params["q"].split("site:", 1)[1].split(" ", 1)[0]
+                return {"web": {"results": [{"url": f"https://{domain}/bim", "title": "BIM projects"}]}}
+            return {"people": []}
+        seen = {str(i) for i in range(10, 25)}  # page 2 all saved, page 3 half saved
+        with patch.dict(os.environ, {"APOLLO_API_KEY": "secret", "BRAVE_SEARCH_API_KEY": "secret"}), patch.object(provider_search, "request_json", side_effect=fake):
+            meter = provider_search.Meter(provider_search.estimate_requests({}))
+            result = provider_search.discover({"countries": ["India"]}, "bim", meter, seen, start_page=2)
+        self.assertEqual(pages, [2, 3, 4])  # starts where the last search stopped
+        # 3 pages read leave room for 8 companies (3 + 8 = 11 Apollo requests, the confirmed estimate).
+        self.assertEqual([c["company"] for c in result["companies"]], [f"Firm {i}" for i in range(25, 33)])
+        self.assertTrue(all(c["source_id"].split("/")[1] not in seen for c in result["companies"]))
+        self.assertEqual(result["skipped_reviewed"], 15)
+        self.assertEqual(result["next_page"], 5)
+        self.assertLessEqual(meter.used("apollo"), 11)  # never more than the estimate the person confirmed
+
+    def test_the_end_of_results_starts_the_next_search_from_the_first_page(self):
+        def fake(url, _header, _key, params):
+            if url.endswith("mixed_companies/search"):
+                return {"organizations": [{"id": "z", "name": "Last Firm", "website_url": "https://last.test"}]}
+            if url == provider_search.BRAVE:
+                return {"web": {"results": [{"url": "https://last.test/bim", "title": "BIM projects"}]}}
+            return {"people": []}
+        with patch.dict(os.environ, {"APOLLO_API_KEY": "secret", "BRAVE_SEARCH_API_KEY": "secret"}), patch.object(provider_search, "request_json", side_effect=fake):
+            result = provider_search.discover({"countries": ["India"]}, "bim", None, set(), start_page=7)
+        self.assertEqual((len(result["companies"]), result["next_page"]), (1, 1))
+
     def test_social_url_accepts_only_the_expected_site(self):
         self.assertEqual(provider_search.social_url("linkedin.com/in/pat", "linkedin"), "https://linkedin.com/in/pat")
         self.assertEqual(provider_search.social_url("https://uk.linkedin.com/in/pat", "linkedin"), "https://uk.linkedin.com/in/pat")

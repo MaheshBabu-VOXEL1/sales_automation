@@ -126,10 +126,12 @@ class ReviewTest(unittest.TestCase):
         _, rejected = self.request("PATCH", f"/api/services/training/leads/{lead['id']}/review", {"decision": "rejected", "reason": "not_target_industry"})
         fake = FakeProviders()
         result = self.search(fake)
-        self.assertEqual(fake.brave_domains(), ["beta.test"])  # No Brave request for the rejected company.
-        self.assertEqual(sum(url.endswith("mixed_people/api_search") for url, _ in fake.calls), 1)
-        self.assertEqual(result["skipped_reviewed"], 1)
-        self.assertEqual(result["usage"]["actual"], {"apollo": 2, "brave": 1, "gemini": 0})
+        # Both companies are already saved (one rejected, one still active), so the search asks Apollo for the page
+        # and makes no paid follow-up request for either: every search brings only companies not seen before.
+        self.assertEqual(fake.brave_domains(), [])
+        self.assertEqual(sum(url.endswith("mixed_people/api_search") for url, _ in fake.calls), 0)
+        self.assertEqual(result["skipped_reviewed"], 2)
+        self.assertEqual(result["usage"]["actual"], {"apollo": 1, "brave": 0, "gemini": 0})
         after = self.leads()["Alpha Architects"]
         self.assertEqual((after["review_decision"], after["updated_at"]), ("rejected", rejected["updated_at"]))
         _, history = self.request("GET", f"/api/services/training/leads/{lead['id']}/history")

@@ -13,6 +13,7 @@ BRAVE = "https://api.search.brave.com/res/v1/web/search"
 GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/"
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"  # Google closed gemini-2.5-flash-lite to new users.
 LIMIT = 10  # At most ten company candidates per click.
+MAX_PAGES = 3  # Apollo result pages read per search to find companies not saved before.
 ENRICH_LIMIT = 3  # Paid enrichment never exceeds three companies and three people per click.
 DEFAULT_TITLES = {
     "training": ("BIM Manager", "Learning and Development Manager", "Training Manager", "Technical Director"),
@@ -240,8 +241,10 @@ def gemini_buyer_candidate(org, service, hits, api_key):
         raise ProviderError(f"Gemini qualification failed ({gemini_failure(exc)}); no uncertain candidate was saved.") from exc
 
 
-def discover(icp, service, meter=None, skip_ids=()):
-    """skip_ids: Apollo organization IDs the team rejected or archived; no further requests are made for them."""
+def discover(icp, service, meter=None, skip_ids=(), start_page=1):
+    """skip_ids: Apollo organization IDs already saved for this offering (new, kept, rejected or archived); no further
+    requests are made for them, so every search brings only companies not seen before. start_page: the Apollo results
+    page where the last search stopped; the result's next_page is where the next one starts (1 again at the end)."""
     meter = meter or Meter()
     apollo_key = os.environ.get("APOLLO_API_KEY", "")
     brave_key = os.environ.get("BRAVE_SEARCH_API_KEY", "")
@@ -260,22 +263,39 @@ def discover(icp, service, meter=None, skip_ids=()):
         params["q_not_organization_keyword_tags[]"] = exclusions[:5]
     if icp.get("employee_min") or icp.get("employee_max"):
         params["organization_num_employees_ranges[]"] = f'{icp.get("employee_min") or 1},{icp.get("employee_max") or 1000000}'
-    meter.charge("apollo", "company_search")
-    response = request_json(APOLLO + "/mixed_companies/search", "x-api-key", apollo_key, params)
-    if not isinstance(response, dict) or not isinstance(response.get("organizations"), list):
-        raise ProviderError("Apollo returned an unexpected company response.")
+    # New companies only: pages are read from where the last search stopped, and companies already saved are
+    # passed over, until there are enough new ones or MAX_PAGES pages have been read. Each extra page read leaves
+    # room for one company fewer, so a search never needs more Apollo requests than the estimate (1 + LIMIT).
+    fresh, skipped_reviewed, page = [], 0, max(1, int(start_page or 1))
+    next_page = page
+    for read in range(MAX_PAGES):
+        if len(fresh) >= LIMIT - read:
+            break
+        meter.charge("apollo", "company_search")
+        response = request_json(APOLLO + "/mixed_companies/search", "x-api-key", apollo_key, {**params, "page": page})
+        if not isinstance(response, dict) or not isinstance(response.get("organizations"), list):
+            raise ProviderError("Apollo returned an unexpected company response.")
+        orgs = response["organizations"]
+        for org in orgs[:LIMIT]:
+            if not isinstance(org, dict) or not org.get("id"):
+                continue
+            if str(org["id"]) in skip_ids:
+                skipped_reviewed += 1
+            elif len(fresh) < LIMIT - read:
+                fresh.append(org)
+        # The end of Apollo's results: the next search starts again from the first page (anything new is near the top).
+        next_page = 1 if len(orgs) < LIMIT else page + 1
+        if next_page == 1:
+            break
+        page = next_page
     found = []
     warnings = []
     enrich = os.environ.get("APOLLO_ENRICH_DETAILS") == "1"
     gemini_key = os.environ.get("GEMINI_API_KEY", "")
     gemini_model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
-    skipped_reviewed = 0
     searched = "Apollo company search in " + ", ".join(countries[:5]) + (f" for {', '.join(keywords[:5])}" if keywords else "")
-    for org in response["organizations"][:LIMIT]:
-        if not isinstance(org, dict) or not org.get("id") or not org.get("name") or obvious_non_buyer(org):
-            continue
-        if str(org["id"]) in skip_ids:
-            skipped_reviewed += 1
+    for org in fresh:
+        if not org.get("name") or obvious_non_buyer(org):
             continue
         website = website_of(org)
         if not website:
@@ -364,4 +384,4 @@ def discover(icp, service, meter=None, skip_ids=()):
             except ProviderError as exc:
                 warnings.append(str(exc))
     return {"companies": found, "coverage": [{"country": name, "city": None, "found": sum(c["country"].casefold() == name.casefold() for c in found)} for name in countries],
-            "warnings": list(dict.fromkeys(warnings)), "source": "Apollo + Brave", "skipped_reviewed": skipped_reviewed}
+            "warnings": list(dict.fromkeys(warnings)), "source": "Apollo + Brave", "skipped_reviewed": skipped_reviewed, "next_page": next_page}
