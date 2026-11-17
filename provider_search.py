@@ -30,6 +30,15 @@ NON_BUYER_INDUSTRIES = {"publishing", "newspapers", "online media", "staffing an
 # Social links Apollo already sends with its company and people results (no extra request, no extra cost).
 SOCIAL_HOSTS = {"linkedin": ("linkedin.com",), "facebook": ("facebook.com", "fb.com"), "twitter": ("twitter.com", "x.com")}
 SOCIAL_FIELDS = ("contact_linkedin", "company_linkedin", "company_facebook", "company_twitter")
+# Pictures Apollo sends with the same results: the contact's photo and the company's logo (https links only).
+PICTURE_FIELDS = ("contact_photo", "company_logo")
+LEAD_EXTRA_FIELDS = SOCIAL_FIELDS + PICTURE_FIELDS
+
+
+def picture_url(value):
+    text = str(value or "").strip()
+    parsed = urllib.parse.urlparse(text)
+    return text[:500] if parsed.scheme == "https" and parsed.hostname and "." in parsed.hostname else ""
 
 
 def social_url(value, kind):
@@ -332,6 +341,7 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1):
                       "country": str(org.get("country") or (countries[0] if len(countries) == 1 else ""))[:100], "email": None, "phone": None,
                       "website": website, "source_url": website,
                       "contact_name": "", "contact_title": "", "contact_linkedin": "", **company_social(org),
+                      "contact_photo": "", "company_logo": picture_url(org.get("logo_url")),
                       "evidence_url": "", "ai_screened": bool(gemini_key),
                       "match_reason": f"{searched} returned it. Brave found a page on {domain} mentioning {' or '.join(SERVICE_TERMS[service])}; the page itself is not stored.",
                       "ai_reason": ai_reason, "ai_model": gemini_model if gemini_key else ""})
@@ -349,6 +359,7 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1):
                 lead["contact_name"] = str(person.get("name") or " ".join(part for part in (first, last) if part))[:200]
                 lead["contact_title"] = str(person.get("title") or "")[:200]
                 lead["contact_linkedin"] = social_url(person.get("linkedin_url"), "linkedin")
+                lead["contact_photo"] = picture_url(person.get("photo_url"))
                 if enrich and index < ENRICH_LIMIT and person.get("id"):
                     try:
                         meter.charge("apollo", "people_match")
@@ -358,6 +369,7 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1):
                         if enriched.get("name"):
                             lead["contact_name"] = str(enriched["name"])[:200]
                         lead["contact_linkedin"] = social_url(enriched.get("linkedin_url"), "linkedin") or lead["contact_linkedin"]
+                        lead["contact_photo"] = picture_url(enriched.get("photo_url")) or lead["contact_photo"]
                         if enriched.get("email_status") == "verified" and enriched.get("email"):
                             email = str(enriched["email"]).strip()
                             if "@" in email and " " not in email:
@@ -379,7 +391,7 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1):
                     lead["category"] = str(organization["industry"])[:100]
                 if organization.get("phone"):
                     lead["phone"] = str(organization["phone"])[:100]
-                for key, url in company_social(organization).items():
+                for key, url in {**company_social(organization), "company_logo": picture_url(organization.get("logo_url"))}.items():
                     lead[key] = lead[key] or url
             except ProviderError as exc:
                 warnings.append(str(exc))

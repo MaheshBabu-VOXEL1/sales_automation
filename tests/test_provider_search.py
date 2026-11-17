@@ -229,6 +229,21 @@ class ProviderSearchTest(unittest.TestCase):
             result = provider_search.discover({"countries": ["India"]}, "bim", None, set(), start_page=7)
         self.assertEqual((len(result["companies"]), result["next_page"]), (1, 1))
 
+    def test_contact_photo_and_company_logo_are_kept_as_https_links(self):
+        def fake(url, _header, _key, params):
+            if url.endswith("mixed_companies/search"):
+                return {"organizations": [{"id": "a", "name": "Alpha", "website_url": "https://alpha.test", "logo_url": "https://logos.example/alpha.png"},
+                                          {"id": "b", "name": "Beta", "website_url": "https://beta.test", "logo_url": "http://logos.example/beta.png"}]}
+            if url == provider_search.BRAVE:
+                domain = params["q"].split("site:", 1)[1].split(" ", 1)[0]
+                return {"web": {"results": [{"url": f"https://{domain}/bim", "title": "BIM projects"}]}}
+            person = "https://photos.example/alex.jpg" if params["organization_ids[]"] == ["a"] else "javascript:alert(1)"
+            return {"people": [{"first_name": "Alex", "title": "BIM Manager", "photo_url": person}]}
+        with patch.dict(os.environ, {"APOLLO_API_KEY": "secret", "BRAVE_SEARCH_API_KEY": "secret"}), patch.object(provider_search, "request_json", side_effect=fake):
+            alpha, beta = provider_search.discover({"countries": ["India"]}, "bim")["companies"]
+        self.assertEqual((alpha["contact_photo"], alpha["company_logo"]), ("https://photos.example/alex.jpg", "https://logos.example/alpha.png"))
+        self.assertEqual((beta["contact_photo"], beta["company_logo"]), ("", ""))  # only https pictures are kept
+
     def test_social_url_accepts_only_the_expected_site(self):
         self.assertEqual(provider_search.social_url("linkedin.com/in/pat", "linkedin"), "https://linkedin.com/in/pat")
         self.assertEqual(provider_search.social_url("https://uk.linkedin.com/in/pat", "linkedin"), "https://uk.linkedin.com/in/pat")

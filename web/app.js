@@ -427,29 +427,69 @@ function leads(s) {
   return findPanel(s) + `<section class="panel">
     <div class="panel-h"><div><h2>Leads</h2><span class="note">Open a lead to see why it is listed, set its stage and owner, plan next steps and review it.</span></div><input class="search" type="search" id="lead-q" placeholder="Find a company" aria-label="Find a company" value="${esc(S.q)}"></div>
     <div class="filters"><div class="fgroup">${chips}</div></div>
-    <div class="lead-cards">${list.length ? list.map(leadCard).join("") : `<p class="empty-cell">${all.length ? "No leads match this filter." : "No leads yet. Use Search companies or Add company."}</p>`}</div>
+    <div class="lead-cards">${list.length ? (() => { const at = leadAt(list); return leadNav(list, at) + leadCard(list[at]); })() : `<p class="empty-cell">${all.length ? "No leads match this filter." : "No leads yet. Use Search companies or Add company."}</p>`}</div>
   </section>`;
 }
-// One lead as a card: company, contact person, email, phone, website and social links at a glance; the card opens the lead.
+// One lead at a time, with left / right arrows, like the posts (sir, 17 Nov).
+function leadAt(list) {
+  let at = list.findIndex((l) => l.id === S.leadCur);
+  if (at < 0) at = Math.min(S.leadIdx || 0, list.length - 1);
+  S.leadCur = list[at].id; S.leadIdx = at;
+  return at;
+}
+const leadNav = (list, at) => list.length < 2 ? "" : feedNav(list, at).replaceAll('data-act="feed-move"', 'data-act="lead-move"').replaceAll("post", "lead").replace('class="rf-step"', 'class="rf-step lead-step"');
+const ICONS = {
+  email: '<path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/>',
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1"/>',
+  web: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  linkedin: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7"/>',
+  instagram: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5v.01"/>',
+  facebook: '<path d="M14 8h3V4h-3a4 4 0 0 0-4 4v3H7v4h3v6h4v-6h3l1-4h-4V8z"/>',
+  x: '<path d="M4 4l16 16M20 4 4 20"/>',
+};
+const icon = (name) => `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+// Photo (else company logo, else initials); a picture that fails to load falls back to the initials.
+function leadAvatar(l) {
+  const name = l.contact_name && !l.contact_name.includes("*") ? l.contact_name : l.company;
+  const initials = esc(name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase());
+  const pic = [l.contact_photo, l.company_logo].find((u) => /^https:\/\//.test(u || ""));
+  return `<span class="lc-avatar">${pic ? `<img src="${esc(pic)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}<b>${initials}</b></span>`;
+}
+// One lead as a small card: photo, name, company, one-tap contact icons, and "Show more" for the rest; the card opens the lead.
 function leadCard(l) {
   const d = detail(l.id), nx = nextStep(l);
   const stage = d.stage === "lost" ? '<span class="badge cold">Lost</span>' : `<span class="lc-stage">${esc(STAGE_NAMES[d.stage])}</span>`;
   const web = /^https?:\/\//.test(l.website || "") ? l.website : "";
+  const https = (u) => /^https:\/\//.test(u || "");
+  const links = [
+    [l.email && `mailto:${encodeURIComponent(l.email)}`, "email", `Email ${l.email || ""}`],
+    [l.phone && `tel:${encodeURIComponent(l.phone)}`, "phone", `Call ${l.phone || ""}`],
+    [https(l.contact_linkedin) && l.contact_linkedin, "linkedin", `${l.contact_name || "Contact"} on LinkedIn`],
+    [https(l.company_linkedin) && l.company_linkedin, "linkedin", `${l.company} on LinkedIn`],
+    [https(l.company_instagram) && l.company_instagram, "instagram", `${l.company} on Instagram`],
+    [https(l.company_facebook) && l.company_facebook, "facebook", `${l.company} on Facebook`],
+    [https(l.company_twitter) && l.company_twitter, "x", `${l.company} on X`],
+    [web, "web", `Website ${web}`],
+  ].filter(([href]) => href);
   const row = (label, value) => `<div class="lc-row"><span>${label}</span><div class="lc-val">${value}</div></div>`;
-  const social = [[l.contact_linkedin, "LinkedIn"], [l.company_linkedin, "Company LinkedIn"], [l.company_facebook, "Facebook"], [l.company_twitter, "X"]]
-    .filter(([url]) => /^https:\/\//.test(url || "")).map(([url, label]) => `<a class="lc-chip" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`).join("");
   return `<article class="lead-card click" data-lead="${l.id}" tabindex="0" aria-label="Open ${esc(l.company)}">
-    <header class="lc-head"><div><b>${esc(l.company)}</b><small>${esc([l.category && l.category !== "business" ? l.category : "", [l.city, l.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ") || "Location unknown")}</small></div>
-      <div class="lc-tags">${stage}${interestBadge(l)}</div></header>
-    <div class="lc-body">
-      ${row("Name", l.contact_name ? `<b>${esc(l.contact_name)}</b>${l.contact_title ? `<small>${esc(l.contact_title)}</small>` : ""}` : '<em>Not found</em>')}
-      ${row("Email", l.email ? `<a href="mailto:${encodeURIComponent(l.email)}">${esc(l.email)}</a>` : "<em>Not available</em>")}
-      ${row("Phone", l.phone ? `<a href="tel:${encodeURIComponent(l.phone)}">${esc(l.phone)}</a><small>Company line</small>` : "<em>Not available</em>")}
-      ${row("Website", web ? `<a href="${esc(web)}" target="_blank" rel="noopener noreferrer">${esc(web.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))} ↗</a>` : "<em>Not available</em>")}
-      ${row("Social", social ? `<span class="lc-chips">${social}</span>` : "<em>None found</em>")}
-    </div>
-    <p class="lc-why clamp">${esc(l.match_reason || "No reason recorded.")}${l.ai_screened ? " · Gemini: plausible buyer" : ""}</p>
-    <footer class="lc-foot"><span>${nx ? `Next: ${esc(nx.title)}` : "No next step"}</span>${who(nx?.owner || d.owner)}</footer>
+    <div class="lc-tags">${stage}${interestBadge(l)}</div>
+    <header class="lc-person">${leadAvatar(l)}<div>
+      <b>${esc(l.contact_name || "Contact not found")}</b>${l.contact_title ? `<small>${esc(l.contact_title)}</small>` : ""}
+      <span class="lc-company">${esc(l.company)}</span>
+      <small>${esc([l.category && l.category !== "business" ? l.category : "", [l.city, l.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ") || "Location unknown")}</small></div></header>
+    <div class="lc-icons">${links.length ? links.map(([href, name, label]) => `<a class="lc-icon ${name}" href="${esc(href)}" ${href.startsWith("http") ? 'target="_blank" rel="noopener noreferrer"' : ""} title="${esc(label)}" aria-label="${esc(label)}">${icon(name)}</a>`).join("") : '<em class="muted">No contact links found</em>'}</div>
+    <details class="lc-more"${S.leadMore === l.id ? " open" : ""} data-more="${l.id}"><summary>Show more</summary>
+      <div class="lc-body">
+        ${row("Email", l.email ? `<a href="mailto:${encodeURIComponent(l.email)}">${esc(l.email)}</a>` : "<em>Not available</em>")}
+        ${row("Phone", l.phone ? `<a href="tel:${encodeURIComponent(l.phone)}">${esc(l.phone)}</a><small>Company line</small>` : "<em>Not available</em>")}
+        ${row("Website", web ? `<a href="${esc(web)}" target="_blank" rel="noopener noreferrer">${esc(web.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))} ↗</a>` : "<em>Not available</em>")}
+        ${row("Why listed", `${esc(l.match_reason || "No reason recorded.")}${l.ai_screened ? "<small>Gemini: plausible buyer</small>" : ""}`)}
+        ${row("Next step", nx ? esc(nx.title) : "<em>None yet</em>")}
+        ${row("Owner", who(nx?.owner || d.owner))}
+      </div>
+      <button type="button" class="btn pri lc-open" data-lead="${l.id}">Open lead</button>
+    </details>
   </article>`;
 }
 
@@ -1865,6 +1905,7 @@ async function act(el) {
   if (d.goto) { const [sid, lid] = d.goto.split(":"); openLead(sid, Number(lid)); return; }
   if (d.lead) { openLead(S.sel, Number(d.lead)); return; }
   if (d.lf) { S.lf = d.lf; render(); return; }
+  if (d.act === "lead-move") { S.leadCur = null; S.leadIdx = (S.leadIdx || 0) + Number(d.step); S.leadMore = null; render(); return; }
   if (d.af) { const [k, v] = d.af.split(":"); S.af[k] = v; render(); return; }
   if (d.item) {
     // In the one-post view, a decision that went through moves on to the next post.
@@ -2152,7 +2193,7 @@ function busyButton(el) {
 document.addEventListener("click", (e) => {
   const el = e.target.closest("button, tr.click, .lead-card");
   if (!el || el.disabled || el.closest("form") && el.type === "submit") return;
-  if (el.matches("tr.click, .lead-card") && e.target.closest("a, button, select, input")) return;
+  if (el.matches("tr.click, .lead-card") && e.target.closest("a, button, select, input, details")) return;
   if (el.dataset.busy && S.busy) return;
   const done = el.dataset.busy ? busyButton(el) : () => {};
   act(el).catch((error) => notice(error.message, true)).finally(done);
@@ -2172,6 +2213,8 @@ document.addEventListener("change", async (e) => {
   }
 });
 document.addEventListener("input", (e) => { if (e.target.id === "lead-q") { S.q = e.target.value; render(); } });
+// A lead card's "Show more" stays open when the screen redraws.
+document.addEventListener("toggle", (e) => { if (e.target.dataset?.more) S.leadMore = e.target.open ? Number(e.target.dataset.more) : (S.leadMore === Number(e.target.dataset.more) ? null : S.leadMore); }, true);
 // The upload box: picking the images makes the post.
 document.addEventListener("change", (e) => { if (e.target.id === "own-files" && e.target.files.length) ownCreate([...e.target.files]); });
 // Sample screenshots for the agent: shrunk to 1024 px JPEGs in the browser before they are sent.
