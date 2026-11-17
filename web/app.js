@@ -18,6 +18,7 @@ const CHANNEL_ICON = { Internal: ["·", "#5B6879"], Email: ["@", "#4A6785"], Lin
 const S = {
   growth: null, icp: {}, leads: {}, budget: null,
   page: "service", sel: "bim", view: "content", lead: null,
+  feedNav: true,  // the top menu (Waiting for you; Leads, Emails, Content) shows by default; the V1 button hides it
   lf: "active", q: "", showDoneTasks: false,
   af: { p: "all", s: "all", t: "all", show: false },
   open: {}, history: {}, busy: false, editor: null, contentStep: "all",
