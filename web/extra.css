@@ -894,7 +894,12 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .lc-icons { display: flex; flex-wrap: wrap; gap: 8px; }
 .lc-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line2); color: var(--fg); background: var(--surface); text-decoration: none; transition: background .12s; }
 .lc-icon:hover { background: var(--soft); }
-.lc-icon.linkedin { color: #0A66C2; } .lc-icon.facebook { color: #1877F2; } .lc-icon.instagram { color: #C13584; }
+/* Each contact icon in its own colour, white symbol on a filled circle (like the apps): email red, phone green,
+   website blue, LinkedIn and Facebook in their own blues, X black, Instagram pink. */
+.lc-icon.email, .lc-icon.phone, .lc-icon.web, .lc-icon.linkedin, .lc-icon.facebook, .lc-icon.x, .lc-icon.instagram { color: #fff; border-color: transparent; }
+.lc-icon.email { background: #EA4335; } .lc-icon.phone { background: #1E9E4A; } .lc-icon.web { background: #1A73E8; }
+.lc-icon.linkedin { background: #0A66C2; } .lc-icon.facebook { background: #1877F2; } .lc-icon.x { background: #111; } .lc-icon.instagram { background: #D62976; }
+.lc-icon.email:hover, .lc-icon.phone:hover, .lc-icon.web:hover, .lc-icon.linkedin:hover, .lc-icon.facebook:hover, .lc-icon.x:hover, .lc-icon.instagram:hover { filter: brightness(1.1); }
 .lc-more summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); list-style: none; }
 .lc-more summary::-webkit-details-marker { display: none; }
 .lc-more summary::after { content: " ▾"; } .lc-more[open] summary::after { content: " ▴"; }
