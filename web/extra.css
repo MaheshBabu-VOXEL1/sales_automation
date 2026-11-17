@@ -632,6 +632,12 @@ tbody tr.click:hover td { background: transparent; }
 .ns > div > .actions { grid-column: 2 / -1; grid-row: 3; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
 .ns > div > :not(b):not(.st):not(.when):not(.actions) { grid-column: 2 / -1; }
 .ns .actions .btn { justify-content: center; text-align: center; padding: 0 4px; font-size: 13px; }
+/* Lead room: the app is one narrow column, so Next steps and the room outline stack instead of squeezing side by side,
+   and each step's buttons keep their full labels (View text, Approve, Edit, Reject), wrapping to a new line if needed. */
+.grid2 { grid-template-columns: minmax(0, 1fr); }
+.ns > div > .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ns .actions .btn { flex: 1 1 auto; min-width: 76px; padding: 0 12px; white-space: nowrap; }
+.ns > div > b { overflow-wrap: anywhere; }
 /* Email rows: date and status on one line, then the email and its buttons */
 .tw table.wk tr:not(.click):not(.wk-detail):not(.wk-empty) > td.wk-date { flex: 1 1 auto; }
 .tw table.wk tr:not(.click):not(.wk-detail):not(.wk-empty) > td:last-child:not(.wk-date) { order: 1; flex: 0 0 auto; }
