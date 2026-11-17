@@ -64,7 +64,8 @@ class AppTest(unittest.TestCase):
             self.assertEqual((code, result), (200, {"ok": True}))
             cookie = self.last_headers["Set-Cookie"]
             self.assertIn("HttpOnly", cookie)
-            self.assertIn("SameSite=Strict", cookie)
+            self.assertIn("SameSite=Lax", cookie)  # opening the app from a link keeps the sign-in
+            self.assertIn(f"Max-Age={3 * 24 * 60 * 60}", cookie)
             self.assertIn("Secure", cookie)
             code, leads = self.request("GET", "/api/services/training/leads", headers={"Cookie": cookie.split(";", 1)[0]})
             self.assertEqual((code, leads), (200, []))
@@ -72,6 +73,32 @@ class AppTest(unittest.TestCase):
             self.assertEqual(code, 403)
             server.sessions.clear()
             server.failed_logins.clear()
+
+    def test_sign_in_lasts_three_days_from_the_last_visit(self):
+        def visit(cookie):
+            handler = object.__new__(server.Handler)
+            handler.path, handler.rfile, handler.wfile = "/api/services/training/leads", io.BytesIO(b""), io.BytesIO()
+            handler.headers = {"Content-Length": "0", "Cookie": f"voxel1_session={cookie}", "Host": "example.vercel.app"}
+            headers = {}
+            handler.send_response = lambda code: setattr(handler, "response_code", code)
+            handler.send_header = lambda name, value: headers.__setitem__(name, value)
+            with patch.object(server.BaseHTTPRequestHandler, "end_headers", lambda self: None):
+                handler.do_GET()
+            return handler.response_code, headers.get("Set-Cookie", "")
+        env = {"PUBLIC_NO_AUTH": False, "AUTH_USER": "team", "AUTH_PASSWORD": "secret", "SESSION_SECRET": "test-secret"}
+        with patch.multiple(server, **env):
+            now = int(server.time.time())
+            fresh = server.signed_session(now + server.SESSION_SECONDS - 60)  # signed in a minute ago
+            self.assertEqual(visit(fresh), (200, ""))  # used within the hour: no new cookie needed
+            older = server.signed_session(now + 3600)  # last used about 2 days 23 hours ago, still valid
+            code, cookie = visit(older)
+            self.assertEqual(code, 200)
+            renewed = cookie.split(";", 1)[0].split("=", 1)[1]
+            self.assertTrue(server.signed_session_ok(renewed))
+            self.assertGreater(int(renewed.split(".")[0]), now + server.SESSION_SECONDS - 5)  # 3 more days from now
+            self.assertIn("SameSite=Lax", cookie)
+            expired = server.signed_session(now - 1)  # 3 days without a visit
+            self.assertEqual(visit(expired)[0], 401)
 
     def test_browser_login_limits_failed_attempts(self):
         with patch.object(server, "PUBLIC_NO_AUTH", False), patch.object(server, "AUTH_USER", "team"), patch.object(server, "AUTH_PASSWORD", "secret"):

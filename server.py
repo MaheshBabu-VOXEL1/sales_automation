@@ -51,7 +51,9 @@ PORT = int(os.environ.get("VOXEL1_PORT", os.environ.get("PORT", "8001")))
 AUTH_USER = os.environ.get("VOXEL1_AUTH_USER", "")
 AUTH_PASSWORD = os.environ.get("VOXEL1_AUTH_PASSWORD", "")
 PUBLIC_NO_AUTH = os.environ.get("VOXEL1_PUBLIC_NO_AUTH", "") == "1"
-SESSION_SECONDS = 8 * 60 * 60
+# Signed in until 3 days pass without using the app (user, 17 Nov): each visit renews it, at most once an hour.
+SESSION_SECONDS = 3 * 24 * 60 * 60
+SESSION_RENEW_AFTER = 60 * 60
 sessions: dict[str, float] = {}
 failed_logins: dict[str, list[float]] = {}
 session_lock = threading.Lock()
@@ -669,7 +671,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def end_headers(self):
+        # A sign-in in use is renewed on the way out, so it lasts SESSION_SECONDS from the last visit.
+        renew, self._renew_session = getattr(self, "_renew_session", None), None
+        if renew:
+            self.send_header("Set-Cookie", self.session_cookie(renew, SESSION_SECONDS))
+        super().end_headers()
+
     def authorized(self) -> bool:
+        self._renew_session = None  # one handler can serve several requests on a kept-alive connection
         if PUBLIC_NO_AUTH or not (AUTH_USER and AUTH_PASSWORD):
             return True
         value = self.headers.get("Authorization", "")
@@ -690,10 +700,15 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             token = ""
         if token and signed_session_ok(token):
+            if int(token.split(".", 1)[0]) - time.time() < SESSION_SECONDS - SESSION_RENEW_AFTER:
+                self._renew_session = signed_session(int(time.time()) + SESSION_SECONDS)
             return True
         with session_lock:
             expires = sessions.get(token, 0) if token else 0
             if expires > time.time():
+                if expires - time.time() < SESSION_SECONDS - SESSION_RENEW_AFTER:
+                    sessions[token] = time.time() + SESSION_SECONDS
+                    self._renew_session = token
                 return True
             if token:
                 sessions.pop(token, None)
@@ -711,7 +726,9 @@ class Handler(BaseHTTPRequestHandler):
     def session_cookie(self, token: str, max_age: int) -> str:
         host = self.headers.get("Host", "")
         secure = self.headers.get("X-Forwarded-Proto", "").lower() == "https" or not host.startswith(("localhost", "127.0.0.1"))
-        return f"voxel1_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}" + ("; Secure" if secure else "")
+        # Lax, not Strict: opening the app from a link (WhatsApp, email) keeps the sign-in; cross-site writes are still
+        # refused by same_origin_write.
+        return f"voxel1_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}" + ("; Secure" if secure else "")
 
     def same_origin_write(self) -> bool:
         # Reject browser-initiated cross-site writes, including a form POST.
