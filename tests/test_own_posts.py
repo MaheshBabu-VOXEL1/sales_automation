@@ -229,6 +229,93 @@ class OwnPostsTest(unittest.TestCase):
         self.assertEqual(len(x_calls), 2)
         self.assertEqual(json.loads(x_calls[1][1]), {"text": "XIM launches 16 Nov. https://voxel1.com/live/ #XIM", "media": {"media_ids": ["321"]}})
 
+    def carousel(self, count=5, size=(1080, 1350)):
+        """A draft whose Instagram, Facebook and X all take the carousel of `count` slides."""
+        post = self.request("POST", "/api/growth/own-posts", {"service": "xim"})[1]
+        for n in range(1, count + 1):
+            post = self.request("POST", f"/api/growth/own-posts/{post['id']}/image/slide{n}", picture(size), "image/png")[1]
+        at = datetime.now(own_posts.growth.IST) + timedelta(days=1)
+        body = {"revision": post["revision"], "title": "Carousel", "link": "https://www.voxel1.com/#contact",
+                "date": at.strftime("%Y-%m-%d"), "time": at.strftime("%H:%M"),
+                "plan": {"facebook": {"on": True, "image": "carousel", "caption": "Five steps to XIM.", "comment": "Contact us: {link}"},
+                         "instagram": {"on": True, "image": "carousel", "caption": "Five steps to XIM. Link in bio"},
+                         "x": {"on": True, "image": "carousel", "caption": "Five steps to XIM #XIM"}}}
+        code, post = self.request("PUT", f"/api/growth/own-posts/{post['id']}", body)
+        self.assertEqual(code, 200, post)
+        return post
+
+    def test_carousel_posts_all_slides_to_instagram_and_facebook_and_four_to_x(self):
+        calls, x_calls, counter = [], [], iter(range(100, 200))
+
+        def graph(method, path, fields=None, body=None, content_type=None, timeout=60):
+            calls.append((method, path, fields, body))
+            if path.endswith("/photos"):
+                assert b'name="published"\r\n\r\nfalse' in body  # slides are uploaded unpublished first
+                return {"id": str(next(counter))}
+            if path.endswith("/feed"):
+                return {"id": "1234567890_55"}
+            if path.endswith("/comments"):
+                return {"id": "c1"}
+            if "instagram_business_account" in path:
+                return {"instagram_business_account": {"id": "17841"}}
+            if path.endswith("/media"):
+                return {"id": str(next(counter))}
+            if "status_code" in path:
+                return {"status_code": "FINISHED"}
+            if path.endswith("/media_publish"):
+                return {"id": "999"}
+            return {"permalink": "https://www.instagram.com/p/car/"}
+
+        def x_call(url, body, content_type, keys):
+            x_calls.append((url, body))
+            return {"data": {"id": str(300 + len(x_calls))}} if url == own_posts.X_UPLOAD else {"data": {"id": "456"}}
+        post = self.carousel(5)
+        xkeys = {"X_API_KEY": "a", "X_API_SECRET": "b", "X_ACCESS_TOKEN": "c", "X_ACCESS_TOKEN_SECRET": "d"}
+        with patch.dict(os.environ, {**FB, **xkeys, "VOXEL1_PUBLIC_URL": "https://example.test"}):
+            with patch.object(own_posts.social_publish, "check_connection", return_value={"page_name": "Voxel1 BIM"}), \
+                 patch("social_accounts.check_instagram", return_value={"username": "voxel1bim"}), \
+                 patch("social_accounts.check_x", return_value={"username": "Voxel1Bim"}):
+                test = self.request("POST", f"/api/growth/own-posts/{post['id']}/test")[1]
+            self.assertEqual(test["problems"], {})
+            self.assertEqual((test["platforms"]["instagram"]["size"], test["platforms"]["x"]["size"]), ("5 slides of 1080 × 1350", "4 slides of 1080 × 1350"))
+            code, approved = self.approve(post)
+            self.assertEqual(code, 200, approved)
+            with patch.object(own_posts, "graph", side_effect=graph), patch.object(own_posts, "x_call", side_effect=x_call):
+                done = self.publish(approved)
+                own_posts.publish_due(server, {"xim"})  # nothing posts twice
+        self.assertEqual(done["state"], "done", done["results"])
+        # Facebook: 5 unpublished photos, then one post that shows them all, then the link comment.
+        self.assertEqual(sum(1 for c in calls if c[1].endswith("/photos")), 5)
+        feed = next(c[2] for c in calls if c[1].endswith("/feed"))
+        self.assertEqual(feed["message"], "Five steps to XIM.")
+        self.assertEqual([json.loads(feed[f"attached_media[{n}]"])["media_fbid"] for n in range(5)], ["100", "101", "102", "103", "104"])
+        self.assertEqual((done["results"]["facebook"]["url"], done["results"]["facebook"]["slides"], done["results"]["facebook"]["comment"]),
+                         ("https://www.facebook.com/1234567890_55", 5, "added"))
+        # Instagram: one item per slide, in order, then the carousel with the caption.
+        media = [c[2] for c in calls if c[1].endswith("/media")]
+        items = [m for m in media if m.get("is_carousel_item") == "true"]
+        self.assertEqual(len(items), 5)
+        self.assertTrue(all(m["image_url"].startswith("https://example.test/media/own/") and "caption" not in m for m in items))
+        parent = next(m for m in media if m.get("media_type") == "CAROUSEL")
+        self.assertEqual((parent["children"], parent["caption"]), ("105,106,107,108,109", "Five steps to XIM. Link in bio"))
+        self.assertEqual(done["results"]["instagram"]["url"], "https://www.instagram.com/p/car/")
+        # X: its limit is 4 images, so slides 1-4 are uploaded and attached to one post.
+        uploads = [c for c in x_calls if c[0] == own_posts.X_UPLOAD]
+        self.assertEqual(len(uploads), 4)
+        self.assertEqual(json.loads(x_calls[-1][1]), {"text": "Five steps to XIM #XIM", "media": {"media_ids": ["301", "302", "303", "304"]}})
+
+    def test_a_carousel_needs_two_slides_of_instagram_shape(self):
+        one = self.carousel(1)
+        code, body = self.approve(one)
+        self.assertEqual(code, 400)
+        self.assertIn("at least 2 slides", body["error"])
+        tall = self.carousel(3, size=(1080, 1920))
+        with patch.dict(os.environ, {"VOXEL1_PUBLIC_URL": "https://example.test"}):
+            code, body = self.approve(tall)
+        self.assertEqual(code, 400)
+        self.assertIn("Every Instagram carousel slide", body["error"])
+        self.assertEqual(self.request("POST", f"/api/growth/own-posts/{one['id']}/image/slide11", picture(), "image/png")[0], 400)  # at most 10
+
     def test_x_text_over_280_and_missing_keys_block_approval(self):
         post = self.made(x={"on": True, "image": "portrait", "caption": "x" * 281})
         with patch.dict(os.environ, {"X_API_KEY": "", "X_API_SECRET": "", "X_ACCESS_TOKEN": "", "X_ACCESS_TOKEN_SECRET": ""}):

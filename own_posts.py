@@ -27,6 +27,18 @@ import meta_ads
 import social_publish
 
 SLOTS = {"square": "Square", "portrait": "Portrait 4:5", "story": "Story 9:16", "landscape": "Landscape"}
+# A carousel: 2 to 10 images of one shape, kept as slide1..slide10 in the order they were uploaded. A platform whose
+# image is CAROUSEL posts all of them (Instagram carousel, Facebook multi-photo post; X takes the first 4).
+MAX_SLIDES = 10
+X_MAX_IMAGES = 4
+CAROUSEL = "carousel"
+SLIDES = [f"slide{n}" for n in range(1, MAX_SLIDES + 1)]
+SLOTS.update({slot: f"Slide {n}" for n, slot in enumerate(SLIDES, 1)})
+
+
+def slide_slots(images):
+    """The post's carousel slides in order (images: the uploaded slots)."""
+    return [slot for slot in SLIDES if slot in images]
 PLATFORMS = {"facebook": "Facebook Page", "instagram": "Instagram", "instagram_story": "Instagram story",
              "facebook_story": "Facebook story", "x": "X (Twitter)"}
 STORIES = ("instagram_story", "facebook_story")
@@ -138,7 +150,7 @@ def save(db, run, post_id, payload):
     for name, default in plan.items():
         p = given.get(name) if isinstance(given.get(name), dict) else {}
         default["on"] = p.get("on", default["on"]) is True
-        default["image"] = p.get("image") if p.get("image") in SLOTS else default["image"]
+        default["image"] = p.get("image") if p.get("image") in SLOTS or (p.get("image") == CAROUSEL and name in ("facebook", "instagram", "x")) else default["image"]
         if "caption" in default:
             default["caption"] = growth.text(p, "caption", {"instagram": IG_CAPTION, "x": 1000}.get(name, 5000))
         if "comment" in default:
@@ -222,9 +234,15 @@ def problems(db, run, post):
         p, issues = post["plan"][name], []
         if "caption" in p and not p["caption"].strip():
             issues.append("Add the caption.")
-        picture = images.get(p["image"])
-        if not picture:
-            issues.append(f"Upload the {SLOTS[p['image']]} image.")
+        slides = slide_slots(images)
+        picture = images.get(slides[0]) if p["image"] == CAROUSEL and slides else images.get(p["image"])
+        if p["image"] == CAROUSEL:
+            if len(slides) < 2:
+                issues.append("A carousel needs at least 2 slides.")
+            elif name == "instagram" and not all(0.8 <= images[s]["width"] / images[s]["height"] <= 1.91 for s in slides):
+                issues.append("Every Instagram carousel slide must be between 4:5 portrait and 1.91:1 landscape.")
+        elif not picture:
+            issues.append(f"Upload the {SLOTS.get(p['image'], p['image'])} image.")
         elif name == "instagram" and not 0.8 <= picture["width"] / picture["height"] <= 1.91:
             issues.append("Instagram feed images must be between 4:5 portrait and 1.91:1 landscape; use the Portrait or Square image.")
         elif name in STORIES and picture["width"] / picture["height"] > 0.8:
@@ -278,9 +296,12 @@ def preview(db, run, post_id):
     out = {"scheduled_at": post["scheduled_at"], "problems": problems(db, run, post), "platforms": {}}
     for name, p in post["plan"].items():
         if p.get("on"):
-            picture = images.get(p["image"])
+            slides = slide_slots(images)
+            picture = images.get(slides[0] if p["image"] == CAROUSEL and slides else p["image"])
+            used = len(slides) if name != "x" else min(len(slides), X_MAX_IMAGES)
             out["platforms"][name] = {"account": accounts[name], "image": p["image"],
-                                      "size": f"{picture['width']} × {picture['height']}" if picture else "",
+                                      "size": (f"{used} slides of {picture['width']} × {picture['height']}" if p["image"] == CAROUSEL and picture
+                                               else f"{picture['width']} × {picture['height']}" if picture else ""),
                                       "caption": p.get("caption", ""), "comment": comment_text(post) if name == "facebook" else ""}
     ad = meta_ads.settings(post["ad"])
     if ad["on"]:
@@ -343,7 +364,7 @@ def write_captions(api, post_id, payload):
         if post["state"] != "draft":
             raise ValueError("Undo the approval before rewriting the captions.")
         # The image the platforms will get, else any uploaded one.
-        order = [post["plan"][p]["image"] for p in ("facebook", "instagram", "x") if post["plan"][p].get("on")] + ["portrait", "square", "landscape", "story"]
+        order = [post["plan"][p]["image"] for p in ("facebook", "instagram", "x") if post["plan"][p].get("on")] + ["slide1", "portrait", "square", "landscape", "story"]
         picture = None
         for slot in order:
             picture = api.run(db, "SELECT image, mime FROM own_post_images WHERE post_id=? AND slot=?", (post_id, slot)).fetchone()
@@ -473,6 +494,32 @@ def publish_facebook(db_image, post):
     return result
 
 
+def publish_facebook_carousel(pictures, post):
+    """A carousel on Facebook: each slide is uploaded unpublished, then one Page post shows them all, then the first comment."""
+    c = social_publish.config()
+    photos = []
+    for data, mime in pictures:
+        body, kind = multipart({"published": "false", "access_token": c["token"]}, data, mime, "source")
+        photo = str(graph("POST", f"{c['page']}/photos", body=body, content_type=kind).get("id", ""))
+        if not photo.isdigit():
+            raise ValueError("Facebook did not return a photo ID")
+        photos.append(photo)
+    fields = {"message": post["plan"]["facebook"]["caption"], "published": "true",
+              **{f"attached_media[{n}]": json.dumps({"media_fbid": photo}) for n, photo in enumerate(photos)}}
+    post_id = str(graph("POST", f"{c['page']}/feed", fields).get("id", ""))
+    if not re.fullmatch(r"[0-9_]+", post_id):
+        raise ValueError("Facebook did not return an ID")
+    result = {"state": "sent", "id": post_id, "url": "https://www.facebook.com/" + post_id, "slides": len(photos), "at": growth.stamp()}
+    comment = comment_text(post)
+    if comment:
+        try:
+            graph("POST", f"{post_id}/comments", {"message": comment})
+            result["comment"] = "added"
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
+            result["comment"] = "not added: " + safe(exc)
+    return result
+
+
 def multipart(fields, data, mime, file_field):
     """A multipart/form-data body with text fields and one image file."""
     boundary = uuid.uuid4().hex
@@ -514,20 +561,23 @@ def x_call(url, body, content_type, keys):
 
 
 def publish_x(db_image, post):
-    """Upload the image to X, then post the text with it. X charges per request on the pay-per-use plan."""
+    """Upload the image (or a carousel's first 4 slides: X allows 4 per post) to X, then post the text with them.
+    X charges per request on the pay-per-use plan."""
     from PIL import Image
     keys = x_keys()
-    data, mime = db_image
-    if len(data) > X_MAX_IMAGE:  # X takes images up to 5 MB
-        out = io.BytesIO()
-        with Image.open(io.BytesIO(data)) as im:
-            im.convert("RGB").save(out, "JPEG", quality=90)
-        data, mime = out.getvalue(), "image/jpeg"
-    body, kind = multipart({"media_category": "tweet_image"}, data, mime, "media")
-    media = str(((x_call(X_UPLOAD, body, kind, keys).get("data")) or {}).get("id", ""))
-    if not media.isdigit():
-        raise ValueError("X did not return the image ID")
-    tweet = x_call(X_TWEETS, json.dumps({"text": post["plan"]["x"]["caption"], "media": {"media_ids": [media]}}).encode(), "application/json", keys)
+    medias = []
+    for data, mime in (db_image if isinstance(db_image, list) else [db_image])[:X_MAX_IMAGES]:
+        if len(data) > X_MAX_IMAGE:  # X takes images up to 5 MB
+            out = io.BytesIO()
+            with Image.open(io.BytesIO(data)) as im:
+                im.convert("RGB").save(out, "JPEG", quality=90)
+            data, mime = out.getvalue(), "image/jpeg"
+        body, kind = multipart({"media_category": "tweet_image"}, data, mime, "media")
+        media = str(((x_call(X_UPLOAD, body, kind, keys).get("data")) or {}).get("id", ""))
+        if not media.isdigit():
+            raise ValueError("X did not return the image ID")
+        medias.append(media)
+    tweet = x_call(X_TWEETS, json.dumps({"text": post["plan"]["x"]["caption"], "media": {"media_ids": medias}}).encode(), "application/json", keys)
     tweet_id = str((tweet.get("data") or {}).get("id", ""))
     if not tweet_id.isdigit():
         raise ValueError("X did not return the post ID")
@@ -540,16 +590,26 @@ def publish_instagram(post, token, story=False):
     account = os.environ.get("INSTAGRAM_ACCOUNT_ID", "").strip() or str((graph("GET", f"{c['page']}?fields=instagram_business_account").get("instagram_business_account") or {}).get("id", ""))
     if not account.isdigit():
         raise RuntimeError("No Instagram professional account is linked to the Facebook Page.")
-    fields = {"image_url": f"{public_url()}/media/own/{token}.jpg"}
-    fields.update({"media_type": "STORIES"} if story else {"caption": post["plan"]["instagram"]["caption"]})
-    container = str(graph("POST", f"{account}/media", fields).get("id", ""))
-    for _ in range(20):
-        status = graph("GET", f"{container}?fields=status_code").get("status_code")
-        if status == "FINISHED":
-            break
-        if status in ("ERROR", "EXPIRED"):
-            raise RuntimeError("Instagram could not process the image.")
-        time.sleep(3)
+    def ready(container):
+        for _ in range(20):
+            status = graph("GET", f"{container}?fields=status_code").get("status_code")
+            if status == "FINISHED":
+                return container
+            if status in ("ERROR", "EXPIRED"):
+                raise RuntimeError("Instagram could not process the image.")
+            time.sleep(3)
+        return container
+    if isinstance(token, list):
+        # A carousel: one item per slide, then the carousel itself with the caption.
+        items = [ready(str(graph("POST", f"{account}/media", {"image_url": f"{public_url()}/media/own/{t}.jpg", "is_carousel_item": "true"}).get("id", "")))
+                 for t in token[:MAX_SLIDES]]
+        if not all(i.isdigit() for i in items):
+            raise ValueError("Instagram did not return a slide ID")
+        fields = {"media_type": "CAROUSEL", "children": ",".join(items), "caption": post["plan"]["instagram"]["caption"]}
+    else:
+        fields = {"image_url": f"{public_url()}/media/own/{token}.jpg"}
+        fields.update({"media_type": "STORIES"} if story else {"caption": post["plan"]["instagram"]["caption"]})
+    container = ready(str(graph("POST", f"{account}/media", fields).get("id", "")))
     media = str(graph("POST", f"{account}/media_publish", {"creation_id": container}).get("id", ""))
     if not media.isdigit():
         raise ValueError("Instagram did not return an ID")
@@ -607,10 +667,16 @@ def publish_due(api, released):
                                   (json.dumps({**current["results"], platform: {"state": "sending"}}), post["id"], current["revision"]))
                 if claimed.rowcount != 1:
                     continue
-                picture = image(db, api.run, post["id"], p["image"])
-                token = api.run(db, "SELECT token FROM own_post_images WHERE post_id=? AND slot=?", (post["id"], p["image"])).fetchone()["token"]
+                if p["image"] == CAROUSEL:
+                    rows = {r["slot"]: r["token"] for r in api.run(db, "SELECT slot, token FROM own_post_images WHERE post_id=?", (post["id"],))}
+                    slides = slide_slots(rows)
+                    picture = [image(db, api.run, post["id"], s) for s in slides]
+                    token = [rows[s] for s in slides]
+                else:
+                    picture = image(db, api.run, post["id"], p["image"])
+                    token = api.run(db, "SELECT token FROM own_post_images WHERE post_id=? AND slot=?", (post["id"], p["image"])).fetchone()["token"]
             try:
-                result = {"facebook": lambda: publish_facebook(picture, current),
+                result = {"facebook": lambda: publish_facebook_carousel(picture, current) if isinstance(picture, list) else publish_facebook(picture, current),
                           "instagram": lambda: publish_instagram(current, token),
                           "instagram_story": lambda: publish_instagram(current, token, story=True),
                           "facebook_story": lambda: publish_facebook_story(picture),

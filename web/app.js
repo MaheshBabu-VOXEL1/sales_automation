@@ -1123,6 +1123,9 @@ function feedRejectedRow(i) {
 }
 /* ---------- Posts from our own images (sir: images made in another AI tool; Gemini posts are off) ---------- */
 const OWN_SLOTS = [["portrait", "Portrait 4:5"], ["square", "Square"], ["story", "Story 9:16"], ["landscape", "Landscape"]];
+// Carousel: up to 10 slides of one shape (slide1…); X shows the first 4 (its limit).
+const OWN_MAX_SLIDES = 10, OWN_X_SLIDES = 4;
+const ownSlides = (p) => Array.from({ length: OWN_MAX_SLIDES }, (_, n) => `slide${n + 1}`).filter((s) => p.images[s]);
 const OWN_PLATFORMS = [["facebook", "Facebook Page"], ["instagram", "Instagram"], ["instagram_story", "Instagram story"], ["facebook_story", "Facebook story"], ["x", "X (Twitter)"]];
 const OWN_NOTES = { instagram_story: "Posts the image as a story. Meta does not let apps add a link sticker, so the story has no clickable link.", facebook_story: "Posts the image as the Page's story. No link sticker (Meta does not allow it for apps).", x: "X charges per post on the pay-per-use plan. The link in the text is clickable." };
 const ownPost = (id) => (S.growth.own_posts || []).find((p) => p.id === id);
@@ -1179,6 +1182,14 @@ const OWN_LINK = "https://www.voxel1.com/#contact";
 function ownPlanFor(slots, current) {
   const feed = ["portrait", "square"].find((s) => slots.has(s)), x = ["landscape", "square", "portrait"].find((s) => slots.has(s));
   const plan = JSON.parse(JSON.stringify(current));
+  if (slots.has("slide1")) {
+    // A carousel: all slides on Instagram and Facebook, the first 4 on X; stories and LinkedIn take single images.
+    for (const id of ["facebook", "instagram"]) Object.assign(plan[id], { on: true, image: "carousel" });
+    for (const id of ["instagram_story", "facebook_story"]) Object.assign(plan[id], { on: false });
+    Object.assign(plan.x, { on: Boolean(S.growth.social?.x?.configured), image: "carousel" });
+    if (plan.linkedin) Object.assign(plan.linkedin, { on: false });
+    return plan;
+  }
   for (const id of ["facebook", "instagram"]) Object.assign(plan[id], { on: Boolean(feed), image: feed || "portrait" });
   for (const id of ["instagram_story", "facebook_story"]) Object.assign(plan[id], { on: slots.has("story"), image: "story" });
   Object.assign(plan.x, { on: Boolean(x) && Boolean(S.growth.social?.x?.configured), image: x || "landscape" });
@@ -1231,8 +1242,16 @@ async function ownCreate(chosen) {
     const bitmap = await createImageBitmap(file);
     picked.push({ file, slot: ownShape(bitmap.width, bitmap.height) });
   }
-  const twice = picked.map((x) => x.slot).find((slot, i, all) => all.indexOf(slot) !== i);
-  if (twice) { notice(`Two images have the same shape (${OWN_SLOTS.find(([s]) => s === twice)[1]}). Upload one of each shape.`, true); return; }
+  // Several images of one shape make a carousel, in the order of their file names (01, 02, …).
+  const shapes = new Set(picked.map((x) => x.slot));
+  if (picked.length > 1 && shapes.size === 1 && !shapes.has("story")) {
+    if (picked.length > OWN_MAX_SLIDES) { notice(`A carousel takes at most ${OWN_MAX_SLIDES} images; you chose ${picked.length}.`, true); return; }
+    picked.sort((a, b) => a.file.name.localeCompare(b.file.name, undefined, { numeric: true, sensitivity: "base" }));
+    picked.forEach((x, n) => { x.slot = `slide${n + 1}`; });
+  } else {
+    const twice = picked.map((x) => x.slot).find((slot, i, all) => all.indexOf(slot) !== i);
+    if (twice) { notice(`Two images have the same shape (${OWN_SLOTS.find(([s]) => s === twice)[1]}). For a single post upload one of each shape; for a carousel upload 2–${OWN_MAX_SLIDES} images that all have the same shape.`, true); return; }
+  }
   await run(async () => {
     let post = await api("/api/growth/own-posts", { method: "POST", body: JSON.stringify({ service }) });
     S.ownCur = post.id;
@@ -1258,14 +1277,18 @@ function ownCaptions(p) {
 const ownWhere = (p) => [p.plan.facebook?.on && "Facebook", p.plan.instagram?.on && "Instagram", (p.plan.instagram_story?.on || p.plan.facebook_story?.on) && "stories", p.plan.x?.on && "X"].filter(Boolean).join(", ");
 function ownCard(p) {
   const [label, cls] = ownState(p), started = OWN_PLATFORMS.some(([id]) => p.results[id]?.state);
-  const pics = OWN_SLOTS.filter(([s]) => p.images[s]).map(([s, l]) => `<img src="${ownImg(p, s)}" alt="${l}" title="${l}">`).join("");
+  const slides = ownSlides(p);
+  // A carousel shows its slides in a strip you swipe (or scroll) through, numbered like Instagram's dots.
+  const pics = slides.length ? `<div class="own-slides" tabindex="0" aria-label="Carousel, ${slides.length} slides">${slides.map((s, n) => `<figure><img src="${ownImg(p, s)}" alt="Slide ${n + 1} of ${slides.length}" loading="lazy"><figcaption>${n + 1}/${slides.length}</figcaption></figure>`).join("")}</div>`
+    : OWN_SLOTS.filter(([s]) => p.images[s]).map(([s, l]) => `<img src="${ownImg(p, s)}" alt="${l}" title="${l}">`).join("");
   const missing = p.state === "draft" && OWN_PLATFORMS.some(([id]) => p.plan[id]?.on && "caption" in p.plan[id] && !p.plan[id].caption.trim());
   const actions = p.state === "draft"
     ? `${missing ? `<button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write captions</button>` : ""}<button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Removing…">${S.ownDeleting === p.id ? "Tap again to remove" : "Not approve"}</button><button type="button" class="rf-btn dark" data-act="own-approve" data-id="${p.id}" data-busy="Approving…">Approve</button>`
     : p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : "";
-  return `<section class="ag-card own-card"><div class="own-pics">${pics || `<span class="own-noimg">No image</span>`}</div>
+  const carousel = slides.length ? `<small class="st-note own-carousel">Carousel · ${slides.length} slides · swipe to check each one${p.plan.x?.on && slides.length > OWN_X_SLIDES ? ` · X shows slides 1–${OWN_X_SLIDES} (X allows ${OWN_X_SLIDES} images)` : ""}</small>` : "";
+  return `<section class="ag-card own-card"><div class="own-pics${slides.length ? " is-carousel" : ""}">${pics || `<span class="own-noimg">No image</span>`}</div>
     <div class="own-sum"><b>${esc(p.scheduled_at ? contentTime(p.scheduled_at) : "No time set")}</b><span class="rf-pill ${cls}">${esc(label)}</span></div>
-    <small class="st-note">${p.state === "approved" && !started ? "Posts automatically to " : ""}${esc(ownWhere(p) || "No platform")}${p.ad?.on ? " · ad with Learn more button" : ""}</small>
+    ${carousel}<small class="st-note">${p.state === "approved" && !started ? "Posts automatically to " : ""}${esc(ownWhere(p) || "No platform")}${p.ad?.on ? " · ad with Learn more button" : ""}</small>
     ${p.state === "draft" || !started ? ownCaptions(p) : OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("") + ownAd(p)}
     ${actions ? `<div class="own-actions">${actions}</div>` : ""}</section>`;
 }
