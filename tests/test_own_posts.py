@@ -277,7 +277,7 @@ class OwnPostsTest(unittest.TestCase):
                  patch("social_accounts.check_x", return_value={"username": "Voxel1Bim"}):
                 test = self.request("POST", f"/api/growth/own-posts/{post['id']}/test")[1]
             self.assertEqual(test["problems"], {})
-            self.assertEqual((test["platforms"]["instagram"]["size"], test["platforms"]["x"]["size"]), ("5 slides of 1080 × 1350", "4 slides of 1080 × 1350"))
+            self.assertEqual((test["platforms"]["instagram"]["size"], test["platforms"]["x"]["size"]), ("5 slides of 1080 × 1350", "5 slides of 1080 × 1350 (slide 5 goes as a reply)"))
             code, approved = self.approve(post)
             self.assertEqual(code, 200, approved)
             with patch.object(own_posts, "graph", side_effect=graph), patch.object(own_posts, "x_call", side_effect=x_call):
@@ -299,10 +299,35 @@ class OwnPostsTest(unittest.TestCase):
         parent = next(m for m in media if m.get("media_type") == "CAROUSEL")
         self.assertEqual((parent["children"], parent["caption"]), ("105,106,107,108,109", "Five steps to XIM. Link in bio"))
         self.assertEqual(done["results"]["instagram"]["url"], "https://www.instagram.com/p/car/")
-        # X: its limit is 4 images, so slides 1-4 are uploaded and attached to one post.
+        # X: its limit is 4 images, so slides 1-4 are one post and slide 5 follows as a reply to it.
         uploads = [c for c in x_calls if c[0] == own_posts.X_UPLOAD]
-        self.assertEqual(len(uploads), 4)
-        self.assertEqual(json.loads(x_calls[-1][1]), {"text": "Five steps to XIM #XIM", "media": {"media_ids": ["301", "302", "303", "304"]}})
+        self.assertEqual(len(uploads), 5)
+        tweets = [json.loads(c[1]) for c in x_calls if c[0] == own_posts.X_TWEETS]
+        self.assertEqual(len(tweets), 2)
+        self.assertEqual(tweets[0], {"text": "Five steps to XIM #XIM", "media": {"media_ids": ["301", "302", "303", "304"]}})
+        self.assertEqual(tweets[1], {"text": "Slide 5 of 5", "reply": {"in_reply_to_tweet_id": "456"}, "media": {"media_ids": ["306"]}})
+        self.assertEqual(done["results"]["x"]["replies"], ["456"])
+        self.assertNotIn("reply_error", done["results"]["x"])
+
+    def test_x_reply_failure_keeps_the_post_sent(self):
+        pics = [(b"x", "image/jpeg")] * 6
+        post = {"plan": {"x": {"caption": "Six steps"}}}
+        tweets = []
+
+        def x_call(url, body, content_type, keys):
+            if url == own_posts.X_UPLOAD:
+                return {"data": {"id": "77"}}
+            tweets.append(json.loads(body))
+            if len(tweets) == 2:
+                raise ValueError("X said no")
+            return {"data": {"id": "900"}}
+        with patch.object(own_posts, "x_keys", return_value=["a", "b", "c", "d"]), patch.object(own_posts, "x_call", side_effect=x_call), \
+             patch.object(own_posts, "multipart", return_value=(b"", "m")):
+            result = own_posts.publish_x(pics, post)
+        self.assertEqual((result["state"], result["id"]), ("sent", "900"))
+        self.assertEqual(tweets[1]["text"], "Slides 5–6 of 6")
+        self.assertIn("slides 5–6 did not go", result["reply_error"])
+        self.assertNotIn("replies", result)
 
     def test_a_carousel_needs_two_slides_of_instagram_shape(self):
         one = self.carousel(1)

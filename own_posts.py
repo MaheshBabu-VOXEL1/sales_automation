@@ -317,9 +317,9 @@ def preview(db, run, post_id):
         if p.get("on"):
             slides = slide_slots(images)
             picture = images.get(slides[0] if p["image"] == CAROUSEL and slides else p["image"])
-            used = len(slides) if name != "x" else min(len(slides), X_MAX_IMAGES)
+            used = len(slides)
             out["platforms"][name] = {"account": accounts[name], "image": p["image"],
-                                      "size": (f"{used} slides of {picture['width']} × {picture['height']}" if p["image"] == CAROUSEL and picture
+                                      "size": (f"{used} slides of {picture['width']} × {picture['height']}" + ((f" (slide {used} goes as a reply)" if used == X_MAX_IMAGES + 1 else f" (slides {X_MAX_IMAGES + 1}–{used} go as a reply)") if name == "x" and used > X_MAX_IMAGES else "") if p["image"] == CAROUSEL and picture
                                                else f"{picture['width']} × {picture['height']}" if picture else ""),
                                       "caption": p.get("caption", ""), "comment": comment_text(post) if name == "facebook" else ""}
     ad = meta_ads.settings(post["ad"])
@@ -579,28 +579,53 @@ def x_call(url, body, content_type, keys):
         return json.load(response)
 
 
-def publish_x(db_image, post):
-    """Upload the image (or a carousel's first 4 slides: X allows 4 per post) to X, then post the text with them.
-    X charges per request on the pay-per-use plan."""
+def x_upload(data, mime, keys):
     from PIL import Image
-    keys = x_keys()
-    medias = []
-    for data, mime in (db_image if isinstance(db_image, list) else [db_image])[:X_MAX_IMAGES]:
-        if len(data) > X_MAX_IMAGE:  # X takes images up to 5 MB
-            out = io.BytesIO()
-            with Image.open(io.BytesIO(data)) as im:
-                im.convert("RGB").save(out, "JPEG", quality=90)
-            data, mime = out.getvalue(), "image/jpeg"
-        body, kind = multipart({"media_category": "tweet_image"}, data, mime, "media")
-        media = str(((x_call(X_UPLOAD, body, kind, keys).get("data")) or {}).get("id", ""))
-        if not media.isdigit():
-            raise ValueError("X did not return the image ID")
-        medias.append(media)
-    tweet = x_call(X_TWEETS, json.dumps({"text": post["plan"]["x"]["caption"], "media": {"media_ids": medias}}).encode(), "application/json", keys)
+    if len(data) > X_MAX_IMAGE:  # X takes images up to 5 MB
+        out = io.BytesIO()
+        with Image.open(io.BytesIO(data)) as im:
+            im.convert("RGB").save(out, "JPEG", quality=90)
+        data, mime = out.getvalue(), "image/jpeg"
+    body, kind = multipart({"media_category": "tweet_image"}, data, mime, "media")
+    media = str(((x_call(X_UPLOAD, body, kind, keys).get("data")) or {}).get("id", ""))
+    if not media.isdigit():
+        raise ValueError("X did not return the image ID")
+    return media
+
+
+def x_tweet(payload, keys):
+    tweet = x_call(X_TWEETS, json.dumps(payload).encode(), "application/json", keys)
     tweet_id = str((tweet.get("data") or {}).get("id", ""))
     if not tweet_id.isdigit():
         raise ValueError("X did not return the post ID")
-    return {"state": "sent", "id": tweet_id, "url": "https://x.com/i/web/status/" + tweet_id, "at": growth.stamp()}
+    return tweet_id
+
+
+def publish_x(db_image, post):
+    """Upload the image (or a carousel's slides) to X, then post the text with them. X allows 4 images per post, so
+    a carousel's first 4 slides are the post and the rest follow as replies to it (4 per reply), in order.
+    X charges per request on the pay-per-use plan. If the post is out but a reply fails, the post still counts as
+    sent (it must never be posted twice) and the reply's problem is kept in "reply_error"."""
+    keys = x_keys()
+    pictures = db_image if isinstance(db_image, list) else [db_image]
+    groups = [pictures[i:i + X_MAX_IMAGES] for i in range(0, len(pictures), X_MAX_IMAGES)]
+    tweet_id = x_tweet({"text": post["plan"]["x"]["caption"], "media": {"media_ids": [x_upload(d, m, keys) for d, m in groups[0]]}}, keys)
+    result = {"state": "sent", "id": tweet_id, "url": "https://x.com/i/web/status/" + tweet_id, "at": growth.stamp()}
+    parent, shown = tweet_id, len(groups[0])
+    replies = []
+    try:
+        for group in groups[1:]:
+            first, last = shown + 1, shown + len(group)
+            text = f"Slides {first}–{last} of {len(pictures)}" if first != last else f"Slide {first} of {len(pictures)}"
+            parent = x_tweet({"text": text, "reply": {"in_reply_to_tweet_id": parent},
+                              "media": {"media_ids": [x_upload(d, m, keys) for d, m in group]}}, keys)
+            replies.append(parent)
+            shown = last
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, RuntimeError) as exc:
+        result["reply_error"] = f"The post is on X, but the reply with slides {shown + 1}–{len(pictures)} did not go: " + (safe_x(exc) if isinstance(exc, urllib.error.HTTPError) else str(exc)[:200] or "no clear answer") + ". Add the rest by hand as a reply."
+    if replies:
+        result["replies"] = replies
+    return result
 
 
 def publish_instagram(post, token, story=False):
