@@ -885,6 +885,16 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .own-caps label { display: grid; gap: 4px; margin-top: 8px; }
 .own-caps textarea, .own-caps input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--rf-field); border-radius: 8px; font: 13px/1.4 Inter, var(--sans); color: var(--rf-ink); background: #fff; resize: vertical; }
 .own-caps .own-actions { margin-top: 8px; }
+/* Date and time on a post card: "✎ Edit" beside it on a draft turns it into date and time boxes with Save / Cancel */
+.own-when-line { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.own-edit { border: 1px solid var(--rf-line); background: #fff; color: var(--rf-blue); font: 600 12.5px Inter, var(--sans); padding: 4px 10px; border-radius: 999px; cursor: pointer; }
+.own-edit:hover { background: var(--rf-bg); }
+.own-sum.editing { align-items: flex-start; }
+.own-sum.editing .rf-pill { display: none; }
+.own-when-form { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+.own-when-form label { display: grid; gap: 4px; font-size: 12.5px; color: var(--rf-ink2); }
+.own-when-form input { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--rf-field); border-radius: 8px; font: 14px Inter, var(--sans); color: var(--rf-ink); background: #fff; box-sizing: border-box; }
+.own-when-btns { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
 /* Own posts: left / right arrows above the one post on screen */
 .own-step { justify-content: center; margin: 4px 0 -4px; }
 /* Leads: one small card at a time (photo, name, company, one-tap contact icons, "Show more"), arrows to move */

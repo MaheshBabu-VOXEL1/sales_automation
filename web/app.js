@@ -1274,6 +1274,16 @@ function ownCaptions(p) {
     <label><small>Or ask for new captions (optional wish, e.g. "shorter", "mention the free session")</small><input type="text" maxlength="300" data-cap-note="${p.id}" placeholder="What should be different?"></label>
     <div class="own-actions"><button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write new captions</button></div></details>`;
 }
+// The post's date and time; on a draft an Edit button beside it turns it into date and time boxes (IST) with Save / Cancel.
+function ownWhen(p) {
+  const shown = esc(p.scheduled_at ? contentTime(p.scheduled_at) : "No time set");
+  if (p.state !== "draft" || S.ownWhenOpen !== p.id) {
+    return `<span class="own-when-line"><b>${shown}</b>${p.state === "draft" ? `<button type="button" class="own-edit" data-act="own-when-edit" data-id="${p.id}" aria-label="Edit date and time">✎ Edit</button>` : ""}</span>`;
+  }
+  const [d, t] = istParts(p.scheduled_at);
+  return `<div class="own-when-form"><label>Post on<input type="date" data-when-date="${p.id}" value="${esc(d)}"></label><label>Time (IST)<input type="time" data-when-time="${p.id}" value="${esc(t)}"></label>
+    <div class="own-when-btns"><button type="button" class="rf-btn" data-act="own-when-cancel" data-id="${p.id}">Cancel</button><button type="button" class="rf-btn dark" data-act="own-when-save" data-id="${p.id}" data-busy="Saving…">Save</button></div></div>`;
+}
 const ownWhere = (p) => [p.plan.facebook?.on && "Facebook", p.plan.instagram?.on && "Instagram", (p.plan.instagram_story?.on || p.plan.facebook_story?.on) && "stories", p.plan.x?.on && "X"].filter(Boolean).join(", ");
 function ownCard(p) {
   const [label, cls] = ownState(p), started = OWN_PLATFORMS.some(([id]) => p.results[id]?.state);
@@ -1289,7 +1299,7 @@ function ownCard(p) {
     : p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : "";
   const carousel = slides.length ? `<small class="st-note own-carousel">Carousel · ${slides.length} slides · swipe to check each one${p.plan.x?.on && slides.length > OWN_X_SLIDES ? ` · X shows slides 1–${OWN_X_SLIDES} (X allows ${OWN_X_SLIDES} images)` : ""}</small>` : "";
   return `<section class="ag-card own-card"><div class="own-pics${slides.length ? " is-carousel" : ""}">${pics || `<span class="own-noimg">No image</span>`}</div>
-    <div class="own-sum"><b>${esc(p.scheduled_at ? contentTime(p.scheduled_at) : "No time set")}</b><span class="rf-pill ${cls}">${esc(label)}</span></div>
+    <div class="own-sum${S.ownWhenOpen === p.id && p.state === "draft" ? " editing" : ""}">${ownWhen(p)}<span class="rf-pill ${cls}">${esc(label)}</span></div>
     ${carousel}<small class="st-note">${p.state === "approved" && !started ? "Posts automatically to " : ""}${esc(ownWhere(p) || "No platform")}${p.ad?.on ? " · ad with Learn more button" : ""}</small>
     ${p.state === "draft" || !started ? ownCaptions(p) : OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("") + ownAd(p)}
     ${actions ? `<div class="own-actions">${actions}</div>` : ""}</section>`;
@@ -1339,6 +1349,17 @@ async function ownAct(d) {
       const note = document.querySelector(`[data-cap-note="${p.id}"]`)?.value || "";
       S.ownCapsOpen = p.id;
       await run(() => api(`/api/growth/own-posts/${p.id}/captions`, { method: "POST", body: body({ note }) }), "New captions written.").catch(() => {});
+      return;
+    }
+    case "own-when-edit": S.ownWhenOpen = p.id; render(); return;
+    case "own-when-cancel": S.ownWhenOpen = null; render(); return;
+    case "own-when-save": {
+      // Move a draft to another date and time (IST); captions, images and platforms stay as they are.
+      const date = document.querySelector(`[data-when-date="${p.id}"]`)?.value, time = document.querySelector(`[data-when-time="${p.id}"]`)?.value;
+      if (!date || !time) { notice("Choose the date and the time.", true); return; }
+      if (new Date(`${date}T${time}:00+05:30`) <= new Date()) { notice("Choose a time in the future.", true); return; }
+      S.ownWhenOpen = null;
+      await run(() => api(`/api/growth/own-posts/${p.id}`, { method: "PUT", body: body({ title: p.title, link: p.link, date, time, plan: p.plan }) }), `Moved to ${date} at ${time} IST.`).catch(() => {});
       return;
     }
     case "own-cap-save": {
