@@ -195,6 +195,25 @@ def add_image(db, run, post_id, slot, data):
     return get(db, run, post_id)
 
 
+def remove_image(db, run, post_id, slot, payload):
+    """Take one wrongly uploaded image off a draft (the ✕ on the card). Platforms that used only that image are
+    switched off; the rest of the post stays as it was."""
+    post = get(db, run, post_id)
+    check_revision(post, payload)
+    if post["state"] != "draft":
+        raise ValueError("Undo the approval before changing images.")
+    if slot not in SLOTS or not run(db, "SELECT 1 FROM own_post_images WHERE post_id=? AND slot=?", (post_id, slot)).fetchone():
+        raise LookupError("Image not found.")
+    run(db, "DELETE FROM own_post_images WHERE post_id=? AND slot=?", (post_id, slot))
+    left = {r["slot"] for r in run(db, "SELECT slot FROM own_post_images WHERE post_id=?", (post_id,))}
+    plan = post["plan"]
+    for p in plan.values():
+        if p.get("image") == slot or (p.get("image") == CAROUSEL and not slide_slots(left)):
+            p["on"] = False
+    run(db, "UPDATE own_posts SET plan=?, ad_result='{}', revision=revision+1, updated_at=? WHERE id=?", (json.dumps(plan), growth.stamp(), post_id))
+    return get(db, run, post_id)
+
+
 def image(db, run, post_id, slot):
     row = run(db, "SELECT image, mime FROM own_post_images WHERE post_id=? AND slot=?", (post_id, slot)).fetchone()
     if not row:

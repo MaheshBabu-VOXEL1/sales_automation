@@ -316,6 +316,23 @@ class OwnPostsTest(unittest.TestCase):
         self.assertIn("Every Instagram carousel slide", body["error"])
         self.assertEqual(self.request("POST", f"/api/growth/own-posts/{one['id']}/image/slide11", picture(), "image/png")[0], 400)  # at most 10
 
+    def test_a_wrong_image_can_be_taken_off_a_draft(self):
+        post = self.made(x={"on": True, "image": "landscape", "caption": "X text"})
+        post = self.request("POST", f"/api/growth/own-posts/{post['id']}/image/landscape", picture((1600, 900)), "image/png")[1]
+        code, post = self.request("POST", f"/api/growth/own-posts/{post['id']}/image/landscape/remove", {"revision": post["revision"]})
+        self.assertEqual(code, 200, post)
+        listed = self.request("GET", "/api/growth")[1]["own_posts"][0]
+        self.assertEqual(set(listed["images"]), {"portrait"})  # only the wrong image went
+        self.assertFalse(listed["plan"]["x"]["on"])  # X used it, so X is switched off
+        self.assertTrue(listed["plan"]["facebook"]["on"] and listed["plan"]["instagram"]["on"])
+        self.assertEqual(self.request("POST", f"/api/growth/own-posts/{post['id']}/image/landscape/remove", {"revision": listed["revision"]})[0], 404)
+        with patch.dict(os.environ, {"VOXEL1_PUBLIC_URL": "https://example.test"}):
+            code, approved = self.approve(listed)
+        self.assertEqual(code, 200, approved)
+        code, body = self.request("POST", f"/api/growth/own-posts/{post['id']}/image/portrait/remove", {"revision": approved["revision"]})
+        self.assertEqual(code, 400)  # an approved post keeps its images
+        self.assertIn("Undo the approval", body["error"])
+
     def test_x_text_over_280_and_missing_keys_block_approval(self):
         post = self.made(x={"on": True, "image": "portrait", "caption": "x" * 281})
         with patch.dict(os.environ, {"X_API_KEY": "", "X_API_SECRET": "", "X_ACCESS_TOKEN": "", "X_ACCESS_TOKEN_SECRET": ""}):

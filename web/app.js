@@ -1278,9 +1278,11 @@ const ownWhere = (p) => [p.plan.facebook?.on && "Facebook", p.plan.instagram?.on
 function ownCard(p) {
   const [label, cls] = ownState(p), started = OWN_PLATFORMS.some(([id]) => p.results[id]?.state);
   const slides = ownSlides(p);
+  // On a draft each image has a ✕ to take a wrongly uploaded one off.
+  const x = (slot, label) => p.state === "draft" ? `<button type="button" class="own-x" data-act="own-img-x" data-id="${p.id}" data-slot="${slot}" data-busy="…" aria-label="Remove ${esc(label)}" title="Remove ${esc(label)}">✕</button>` : "";
   // A carousel shows its slides in a strip you swipe (or scroll) through, numbered like Instagram's dots.
-  const pics = slides.length ? `<div class="own-slides" tabindex="0" aria-label="Carousel, ${slides.length} slides">${slides.map((s, n) => `<figure><img src="${ownImg(p, s)}" alt="Slide ${n + 1} of ${slides.length}" loading="lazy"><figcaption>${n + 1}/${slides.length}</figcaption></figure>`).join("")}</div>`
-    : OWN_SLOTS.filter(([s]) => p.images[s]).map(([s, l]) => `<img src="${ownImg(p, s)}" alt="${l}" title="${l}">`).join("");
+  const pics = slides.length ? `<div class="own-slides" tabindex="0" aria-label="Carousel, ${slides.length} slides">${slides.map((s, n) => `<figure><img src="${ownImg(p, s)}" alt="Slide ${n + 1} of ${slides.length}" loading="lazy"><figcaption>${n + 1}/${slides.length}</figcaption>${x(s, `slide ${n + 1}`)}</figure>`).join("")}</div>`
+    : OWN_SLOTS.filter(([s]) => p.images[s]).map(([s, l]) => `<span class="own-thumb"><img src="${ownImg(p, s)}" alt="${l}" title="${l}">${x(s, `the ${l} image`)}</span>`).join("");
   const missing = p.state === "draft" && OWN_PLATFORMS.some(([id]) => p.plan[id]?.on && "caption" in p.plan[id] && !p.plan[id].caption.trim());
   const actions = p.state === "draft"
     ? `${missing ? `<button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write captions</button>` : ""}<button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Removing…">${S.ownDeleting === p.id ? "Tap again to remove" : "Not approve"}</button><button type="button" class="rf-btn dark" data-act="own-approve" data-id="${p.id}" data-busy="Approving…">Approve</button>`
@@ -1322,6 +1324,12 @@ function ownFeed() {
 async function ownAct(d) {
   const p = d.id ? ownPost(d.id) : null, body = (extra = {}) => JSON.stringify({ revision: p.revision, ...extra });
   switch (d.act) {
+    case "own-img-x": {
+      // Take one image off the draft; the platforms that used it are switched off by the server.
+      if (!confirm("Remove this image from the post?")) return;
+      await run(() => api(`/api/growth/own-posts/${p.id}/image/${d.slot}/remove`, { method: "POST", body: body() }), "Image removed.").catch(() => {});
+      return;
+    }
     case "own-move": {
       const list = ownList(), next = list[list.findIndex((x) => x.id === S.ownCur) + Number(d.step)];
       if (next) { S.ownCur = next.id; S.ownDeleting = null; render(); }

@@ -1189,6 +1189,10 @@ class Handler(BaseHTTPRequestHandler):
                 return True
             if len(parts) >= 3 and parts[2] == "own-posts":
                 # Posts from our own images: create, edit, upload an image, approve, test (posts nothing), retry, delete.
+                if len(parts) == 7 and parts[4] == "image" and parts[6] == "remove" and method == "POST":
+                    # The ✕ on a draft's image: take that one image off.
+                    with closing(connect()) as db, db:
+                        return self.respond(200, own_posts.public(own_posts.remove_image(db, run, parts[3], parts[5], self.read_optional_json()))) or True
                 if len(parts) == 6 and parts[4] == "image" and method == "POST":
                     size = int(self.headers.get("Content-Length", "0") or 0)
                     if self.headers.get("Content-Type") not in ("image/png", "image/jpeg") or not 0 < size <= own_posts.MAX_IMAGE:
