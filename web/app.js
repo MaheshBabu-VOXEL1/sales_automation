@@ -463,7 +463,7 @@ function leadCard(l) {
   const https = (u) => /^https:\/\//.test(u || "");
   const links = [
     [l.email && `mailto:${encodeURIComponent(l.email)}`, "email", `Email ${l.email || ""}`],
-    [l.phone && `tel:${encodeURIComponent(l.phone)}`, "phone", `Call ${l.phone || ""}`],
+    [(l.contact_phone || l.phone) && `tel:${encodeURIComponent(l.contact_phone || l.phone)}`, "phone", `Call ${l.contact_phone || l.phone || ""}`],
     [https(l.contact_linkedin) && l.contact_linkedin, "linkedin", `${l.contact_name || "Contact"} on LinkedIn`],
     [https(l.company_linkedin) && l.company_linkedin, "linkedin", `${l.company} on LinkedIn`],
     [https(l.company_instagram) && l.company_instagram, "instagram", `${l.company} on Instagram`],
@@ -482,6 +482,7 @@ function leadCard(l) {
     <details class="lc-more"${S.leadMore === l.id ? " open" : ""} data-more="${l.id}"><summary>Show more</summary>
       <div class="lc-body">
         ${row("Email", l.email ? `<a href="mailto:${encodeURIComponent(l.email)}">${esc(l.email)}</a>` : "<em>Not available</em>")}
+        ${row("Mobile", l.contact_phone ? `<a href="tel:${encodeURIComponent(l.contact_phone)}">${esc(l.contact_phone)}</a><small>${esc(l.contact_name || "Contact")}'s own number</small>` : "<em>Not available</em>")}
         ${row("Phone", l.phone ? `<a href="tel:${encodeURIComponent(l.phone)}">${esc(l.phone)}</a><small>Company line</small>` : "<em>Not available</em>")}
         ${row("Website", web ? `<a href="${esc(web)}" target="_blank" rel="noopener noreferrer">${esc(web.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))} ↗</a>` : "<em>Not available</em>")}
         ${row("Why listed", `${esc(l.match_reason || "No reason recorded.")}${l.ai_screened ? "<small>Gemini: plausible buyer</small>" : ""}`)}
@@ -1475,6 +1476,7 @@ function room(s, l) {
         <div><span class="lbl">Source</span><p>${source ? `<a href="${esc(source)}" target="_blank" rel="noopener noreferrer">${sourceLabel} ↗</a>` : esc(sourceLabel)}${web && web !== source ? ` · <a href="${esc(web)}" target="_blank" rel="noopener noreferrer">Website ↗</a>` : ""}</p><p class="muted">${esc(l.category && l.category !== "business" ? l.category : "Industry unconfirmed")}</p></div>
         <div><span class="lbl">Contact</span>${l.contact_name ? `<p><b>${esc(l.contact_name)}</b>${l.contact_title ? `<br><span class="muted">${esc(l.contact_title)}</span>` : ""}${l.contact_name.includes("*") ? '<br><span class="muted">Name partly hidden by provider</span>' : ""}</p>` : '<p class="muted">Decision-maker not found</p>'}
           ${l.email ? `<p><span class="muted">${apollo ? "Apollo email status: verified" : "Email (unverified)"}</span><br><a href="mailto:${encodeURIComponent(l.email)}">${esc(l.email)}</a></p>${domainMismatch(l) ? '<p class="blocked">This email’s domain doesn’t match the company website. The contact may not work here; confirm before using it. AI drafts won’t address this person by name.</p>' : ""}` : '<p class="muted">Work email unavailable</p>'}
+          ${l.contact_phone ? `<p><span class="muted">Mobile (the contact's own number, from Apollo)</span><br><a href="tel:${encodeURIComponent(l.contact_phone)}">${esc(l.contact_phone)}</a></p>` : ""}
           ${l.phone ? `<p><span class="muted">${apollo ? "Company phone, not a direct line" : "Phone (unverified)"}</span><br><a href="tel:${encodeURIComponent(l.phone)}">${esc(l.phone)}</a></p>` : ""}${leadSocial(l)}</div>
         ${active ? `<div><span class="lbl">Interest (after a real response)</span><select id="interest" aria-label="Interest status"><option value="new" ${l.status === "new" ? "selected" : ""}>Needs review</option><option value="interested" ${l.status === "interested" ? "selected" : ""}>Interested</option><option value="not_interested" ${l.status === "not_interested" ? "selected" : ""}>Not interested</option></select>${l.notes ? `<p class="muted">“${esc(l.notes)}”</p>` : ""}</div>
           <div class="actions"><button class="btn" type="button" data-act="review" data-decision="rejected">Reject</button><button class="btn" type="button" data-act="review" data-decision="archived">Archive</button></div>`

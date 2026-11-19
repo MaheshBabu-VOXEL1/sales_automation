@@ -15,6 +15,8 @@ DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"  # Google closed gemini-2.5-flash
 LIMIT = 10  # At most ten company candidates per click.
 MAX_PAGES = 3  # Apollo result pages read per search to find companies not saved before.
 ENRICH_LIMIT = 3  # Paid enrichment never exceeds three companies and three people per click.
+REVEAL_LIMIT = 5  # Mobile + email reveals (the paid account) never exceed five people per click.
+DEFAULT_PUBLIC_URL = "https://voxel1-growthengine.vercel.app"
 DEFAULT_TITLES = {
     "training": ("BIM Manager", "Learning and Development Manager", "Training Manager", "Technical Director"),
     "bim": ("BIM Manager", "Head of Design", "Technical Director", "Managing Director"),
@@ -32,7 +34,35 @@ SOCIAL_HOSTS = {"linkedin": ("linkedin.com",), "facebook": ("facebook.com", "fb.
 SOCIAL_FIELDS = ("contact_linkedin", "company_linkedin", "company_facebook", "company_twitter")
 # Pictures Apollo sends with the same results: the contact's photo and the company's logo (https links only).
 PICTURE_FIELDS = ("contact_photo", "company_logo")
-LEAD_EXTRA_FIELDS = SOCIAL_FIELDS + PICTURE_FIELDS
+# contact_phone: the person's own mobile, which Apollo sends later to our webhook (never the company's main line).
+LEAD_EXTRA_FIELDS = SOCIAL_FIELDS + PICTURE_FIELDS + ("contact_phone",)
+
+
+def reveal_settings(env=None):
+    """(key, secret) when mobile reveals are set up: a second Apollo key on a paid plan plus a webhook secret; else None."""
+    env = os.environ if env is None else env
+    key, secret = env.get("APOLLO_REVEAL_API_KEY", ""), env.get("APOLLO_WEBHOOK_SECRET", "")
+    return (key, secret) if key and secret else None
+
+
+def phone_webhook(service, source_id, secret):
+    """Where Apollo posts the mobile number it finds; the secret proves the post is Apollo's answer to our request."""
+    base = os.environ.get("VOXEL1_PUBLIC_URL", DEFAULT_PUBLIC_URL).rstrip("/")
+    return base + "/api/apollo/phone?" + urllib.parse.urlencode({"token": secret, "service": service, "lead": source_id})
+
+
+def best_mobile(payload):
+    """The person's mobile from Apollo's webhook body (a mobile when marked, else the first number); '' if none."""
+    numbers = []
+    people = payload.get("people") if isinstance(payload, dict) else None
+    for person in people if isinstance(people, list) else []:
+        for item in person.get("phone_numbers") or [] if isinstance(person, dict) else []:
+            if isinstance(item, dict):
+                number = str(item.get("sanitized_number") or item.get("raw_number") or "").strip()
+                if re.fullmatch(r"\+?[0-9][0-9 ()\-.]{5,24}", number):
+                    numbers.append((str(item.get("type_cd") or item.get("type") or "").lower() == "mobile", number))
+    numbers.sort(key=lambda entry: not entry[0])
+    return numbers[0][1] if numbers else ""
 
 
 def picture_url(value):
@@ -102,7 +132,7 @@ def estimate_requests(env=None):
     """Worst-case provider requests for one Search companies click with the current settings."""
     env = os.environ if env is None else env
     enrich = env.get("APOLLO_ENRICH_DETAILS") == "1"
-    return {"apollo": 1 + LIMIT + (2 * ENRICH_LIMIT if enrich else 0),
+    return {"apollo": 1 + LIMIT + (2 * ENRICH_LIMIT if enrich else 0) + (REVEAL_LIMIT if reveal_settings(env) else 0),
             "brave": LIMIT,
             "gemini": LIMIT if env.get("GEMINI_API_KEY") else 0}
 
@@ -300,6 +330,7 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1):
     found = []
     warnings = []
     enrich = os.environ.get("APOLLO_ENRICH_DETAILS") == "1"
+    reveal, revealed = reveal_settings(), 0
     gemini_key = os.environ.get("GEMINI_API_KEY", "")
     gemini_model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
     searched = "Apollo company search in " + ", ".join(countries[:5]) + (f" for {', '.join(keywords[:5])}" if keywords else "")
@@ -341,7 +372,7 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1):
                       "country": str(org.get("country") or (countries[0] if len(countries) == 1 else ""))[:100], "email": None, "phone": None,
                       "website": website, "source_url": website,
                       "contact_name": "", "contact_title": "", "contact_linkedin": "", **company_social(org),
-                      "contact_photo": "", "company_logo": picture_url(org.get("logo_url")),
+                      "contact_photo": "", "company_logo": picture_url(org.get("logo_url")), "contact_phone": "",
                       "evidence_url": "", "ai_screened": bool(gemini_key),
                       "match_reason": f"{searched} returned it. Brave found a page on {domain} mentioning {' or '.join(SERVICE_TERMS[service])}; the page itself is not stored.",
                       "ai_reason": ai_reason, "ai_model": gemini_model if gemini_key else ""})
@@ -360,11 +391,19 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1):
                 lead["contact_title"] = str(person.get("title") or "")[:200]
                 lead["contact_linkedin"] = social_url(person.get("linkedin_url"), "linkedin")
                 lead["contact_photo"] = picture_url(person.get("photo_url"))
-                if enrich and index < ENRICH_LIMIT and person.get("id"):
+                reveal_now = bool(reveal) and revealed < REVEAL_LIMIT
+                if (reveal_now or (enrich and index < ENRICH_LIMIT)) and person.get("id"):
                     try:
                         meter.charge("apollo", "people_match")
-                        detail = request_json(APOLLO + "/people/match", "x-api-key", apollo_key,
-                                              {"id": person["id"], "reveal_personal_emails": "false", "reveal_phone_number": "false"})
+                        match_key = apollo_key
+                        match = {"id": person["id"], "reveal_personal_emails": "false", "reveal_phone_number": "false"}
+                        if reveal_now:
+                            # The paid account reveals this one person's mobile; Apollo posts it to our webhook a few seconds later.
+                            revealed += 1
+                            match_key = reveal[0]
+                            match["reveal_phone_number"] = "true"
+                            match["webhook_url"] = phone_webhook(service, lead["source_id"], reveal[1])
+                        detail = request_json(APOLLO + "/people/match", "x-api-key", match_key, match)
                         enriched = detail.get("person") or {}
                         if enriched.get("name"):
                             lead["contact_name"] = str(enriched["name"])[:200]

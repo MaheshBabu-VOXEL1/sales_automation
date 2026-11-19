@@ -525,8 +525,9 @@ def persist_discovery(service, discovery):
             cur = run(db, """INSERT INTO leads
                 (service, source_id, company, category, city, country, email, phone, website, source_url, contact_name, contact_title, evidence_url, ai_screened,
                  match_reason, ai_reason, ai_model, screened_at, discovered_at, updated_at, contact_linkedin, company_linkedin, company_facebook, company_twitter,
-                 contact_photo, company_logo)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(service, source_id) DO UPDATE SET
+                 contact_photo, company_logo, contact_phone)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(service, source_id) DO UPDATE SET
+                contact_phone=CASE WHEN excluded.contact_phone <> '' THEN excluded.contact_phone ELSE leads.contact_phone END,
                 contact_photo=CASE WHEN excluded.contact_photo <> '' THEN excluded.contact_photo ELSE leads.contact_photo END,
                 company_logo=CASE WHEN excluded.company_logo <> '' THEN excluded.company_logo ELSE leads.company_logo END,
                 contact_linkedin=CASE WHEN excluded.contact_linkedin <> '' THEN excluded.contact_linkedin ELSE leads.contact_linkedin END,
@@ -749,6 +750,30 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def apollo_phone(self) -> None:
+        """Apollo posts a person's revealed mobile here (no sign-in); only a request carrying our secret is accepted."""
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        secret = os.environ.get("APOLLO_WEBHOOK_SECRET", "")
+        token = (query.get("token") or [""])[0]
+        if not secret or not hmac.compare_digest(token.encode(), secret.encode()):
+            return self.respond(403, {"error": "Not allowed."})
+        service, source_id = (query.get("service") or [""])[0], (query.get("lead") or [""])[0]
+        if service not in SERVICES or not source_id.startswith("apollo/"):
+            return self.respond(400, {"error": "Unknown lead."})
+        try:
+            number = provider_search.best_mobile(self.read_json())
+        except (ValueError, json.JSONDecodeError):
+            return self.respond(400, {"error": "Invalid body."})
+        saved = False
+        if number:
+            with connect() as db:
+                row = run(db, "SELECT id FROM leads WHERE service=? AND source_id=?", (service, source_id)).fetchone()
+                if row:
+                    run(db, "UPDATE leads SET contact_phone=?, updated_at=? WHERE id=?", (number[:40], now(), row["id"]))
+                    log_event(db, row["id"], service, "mobile_revealed", {"source": "Apollo"})
+                    saved = True
+        self.respond(200, {"ok": True, "saved": saved})
 
     def read_optional_json(self) -> dict:
         return self.read_json() if int(self.headers.get("Content-Length", "0") or 0) else {}
@@ -1031,6 +1056,8 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if urllib.parse.urlparse(self.path).path == "/api/apollo/phone":
+            return self.apollo_phone()
         if not self.authorized() or not self.same_origin_write():
             return
         parts = urllib.parse.urlparse(self.path).path.strip("/").split("/")
