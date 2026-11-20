@@ -823,8 +823,10 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/media/own/") and path.endswith(".jpg"):
             # Unauthenticated so Instagram can fetch the image of an approved post; the token is random and per upload.
             try:
+                tail = path[len("/media/own/"):-4]
                 with closing(connect()) as db:
-                    body = own_posts.public_jpeg(db, run, path[len("/media/own/"):-4])
+                    # /media/own/story/<token>.jpg: that carousel slide made into a 9:16 story picture.
+                    body = own_posts.public_jpeg(db, run, tail.removeprefix("story/"), story=tail.startswith("story/"))
             except LookupError:
                 return self.respond(404, {"error": "Not found."})
             self.send_response(200)

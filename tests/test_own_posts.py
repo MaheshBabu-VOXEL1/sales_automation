@@ -229,8 +229,8 @@ class OwnPostsTest(unittest.TestCase):
         self.assertEqual(len(x_calls), 2)
         self.assertEqual(json.loads(x_calls[1][1]), {"text": "XIM launches 16 Nov. https://voxel1.com/live/ #XIM", "media": {"media_ids": ["321"]}})
 
-    def carousel(self, count=5, size=(1080, 1350)):
-        """A draft whose Instagram, Facebook and X all take the carousel of `count` slides."""
+    def carousel(self, count=5, size=(1080, 1350), **extra_plan):
+        """A draft whose Instagram, Facebook and X all take the carousel of `count` slides (extra_plan: more platforms)."""
         post = self.request("POST", "/api/growth/own-posts", {"service": "xim"})[1]
         for n in range(1, count + 1):
             post = self.request("POST", f"/api/growth/own-posts/{post['id']}/image/slide{n}", picture(size), "image/png")[1]
@@ -239,10 +239,92 @@ class OwnPostsTest(unittest.TestCase):
                 "date": at.strftime("%Y-%m-%d"), "time": at.strftime("%H:%M"),
                 "plan": {"facebook": {"on": True, "image": "carousel", "caption": "Five steps to XIM.", "comment": "Contact us: {link}"},
                          "instagram": {"on": True, "image": "carousel", "caption": "Five steps to XIM. Link in bio"},
-                         "x": {"on": True, "image": "carousel", "caption": "Five steps to XIM #XIM"}}}
+                         "x": {"on": True, "image": "carousel", "caption": "Five steps to XIM #XIM"}, **extra_plan}}
         code, post = self.request("PUT", f"/api/growth/own-posts/{post['id']}", body)
         self.assertEqual(code, 200, post)
         return post
+
+    def test_each_slide_becomes_a_tall_story_picture(self):
+        for size in ((1080, 1350), (1080, 1080), (900, 1800)):
+            with Image.open(io.BytesIO(own_posts.story_jpeg(picture(size)))) as story:
+                self.assertEqual((story.format, story.size), ("JPEG", (1080, 1920)))
+                top, middle = story.getpixel((540, 5)), story.getpixel((540, 960))
+            self.assertTrue(all(abs(a - b) < 6 for a, b in zip(top, (20, 60, 140))), top)  # the slide's own colour fills the bars
+            self.assertTrue(all(abs(a - b) < 6 for a, b in zip(middle, (20, 60, 140))), middle)
+
+    def test_a_carousel_also_goes_as_one_story_per_slide_on_instagram_and_facebook(self):
+        calls, counter = [], iter(range(100, 300))
+
+        def graph(method, path, fields=None, body=None, content_type=None, timeout=60):
+            calls.append((method, path, fields, body))
+            if path.endswith("/photos"):
+                return {"id": str(next(counter))}
+            if path.endswith("/photo_stories"):
+                return {"success": True, "post_id": f"1234567890_{next(counter)}"}
+            if path.endswith("/feed"):
+                return {"id": "1234567890_55"}
+            if path.endswith("/comments"):
+                return {"id": "c1"}
+            if "instagram_business_account" in path:
+                return {"instagram_business_account": {"id": "17841"}}
+            if path.endswith("/media"):
+                return {"id": str(next(counter))}
+            if "status_code" in path:
+                return {"status_code": "FINISHED"}
+            if path.endswith("/media_publish"):
+                return {"id": str(next(counter))}
+            return {"permalink": "https://www.instagram.com/p/car/"}
+        post = self.carousel(3, x={"on": False, "image": "carousel", "caption": ""},
+                             instagram_story={"on": True, "image": "slides"}, facebook_story={"on": True, "image": "slides"})
+        self.assertEqual((post["plan"]["instagram_story"]["image"], post["plan"]["facebook_story"]["on"]), ("slides", True))
+        with patch.dict(os.environ, {**FB, "VOXEL1_PUBLIC_URL": "https://example.test"}):
+            with patch.object(own_posts.social_publish, "check_connection", return_value={"page_name": "Voxel1 BIM"}), \
+                 patch("social_accounts.check_instagram", return_value={"username": "voxel1bim"}), \
+                 patch("social_accounts.check_x", return_value={"username": "Voxel1Bim"}):
+                test = self.request("POST", f"/api/growth/own-posts/{post['id']}/test")[1]
+            self.assertEqual(test["problems"].get("instagram_story"), None)
+            self.assertEqual(test["platforms"]["instagram_story"]["size"], "3 stories, one per slide, each made 1080 × 1920")
+            code, approved = self.approve(post)
+            self.assertEqual(code, 200, approved)
+            with patch.object(own_posts, "graph", side_effect=graph):
+                done = self.publish(approved)
+                own_posts.publish_due(server, {"xim"})  # nothing posts twice
+        stories = [c[2] for c in calls if c[1].endswith("/media") and c[2].get("media_type") == "STORIES"]
+        self.assertEqual(len(stories), 3)
+        self.assertTrue(all("/media/own/story/" in s["image_url"] and "caption" not in s for s in stories))
+        self.assertEqual(len({s["image_url"] for s in stories}), 3)  # one picture per slide
+        self.assertEqual(sum(1 for c in calls if c[1].endswith("/photo_stories")), 3)
+        story_photos = [c for c in calls if c[1].endswith("/photos") and b"post.jpg" in c[3]]
+        self.assertEqual(len(story_photos), 3)  # Facebook gets each slide as a made story picture (JPEG)
+        for result in (done["results"]["instagram_story"], done["results"]["facebook_story"]):
+            self.assertEqual((result["state"], result["stories"], result["of"], len(result["ids"])), ("sent", 3, 3, 3), result)
+        with closing_db() as db:
+            jpeg = own_posts.public_jpeg(db, server.run, stories[0]["image_url"].rsplit("/", 1)[1][:-4], story=True)
+        with Image.open(io.BytesIO(jpeg)) as story:
+            self.assertEqual(story.size, (1080, 1920))
+
+    def test_a_story_failing_after_the_first_keeps_the_rest_sent_and_says_which(self):
+        sent = []
+
+        def one(item):
+            if item == "c":
+                raise RuntimeError("Instagram could not process the image.")
+            sent.append(item)
+            return {"state": "sent", "id": str(len(sent)), "url": "u", "at": "now"}
+        result = own_posts.publish_stories(["a", "b", "c", "d"], one)
+        self.assertEqual((result["state"], result["stories"], result["of"], result["ids"]), ("sent", 2, 4, ["1", "2"]))
+        self.assertIn("Stories 1–2 of 4 are out, but story 3 did not go", result["story_error"])
+        self.assertEqual(sent, ["a", "b"])  # it stopped at the failure; nothing was posted twice
+        with self.assertRaises(RuntimeError):
+            own_posts.publish_stories(["c", "a"], one)  # the first failing is an ordinary failure
+
+    def test_removing_every_slide_switches_the_slide_stories_off(self):
+        post = self.carousel(2, instagram_story={"on": True, "image": "slides"}, facebook_story={"on": True, "image": "slides"})
+        post = self.request("POST", f"/api/growth/own-posts/{post['id']}/image/slide3", picture(), "image/png")[1]
+        for slot in ("slide1", "slide2", "slide3"):
+            code, post = self.request("POST", f"/api/growth/own-posts/{post['id']}/image/{slot}/remove", {"revision": post["revision"]})
+            self.assertEqual(code, 200, post)
+        self.assertEqual([post["plan"][n]["on"] for n in ("instagram", "instagram_story", "facebook_story")], [False, False, False])
 
     def test_carousel_posts_all_slides_to_instagram_and_facebook_and_four_to_x(self):
         calls, x_calls, counter = [], [], iter(range(100, 200))
@@ -384,13 +466,8 @@ class OwnPostsTest(unittest.TestCase):
 
         def graph(method, path, fields=None, body=None, content_type=None, timeout=60):
             calls.append(path)
-            if path == "556/insights?metric=views,reach,replies,shares":
-                raise urllib.error.HTTPError(path, 400, "Bad", {}, io.BytesIO(b'{"error":{"message":"(#100) The value must be a valid insights metric","code":100}}'))
-            if path.startswith("556/insights?metric=replies"):
-                raise urllib.error.HTTPError(path, 400, "Bad", {}, io.BytesIO(b'{"error":{"message":"(#100) The value must be a valid insights metric","code":100}}'))
-            if path.startswith("556/insights?metric="):
-                metric = path.split("=")[1]
-                return {"data": [{"name": metric, "period": "lifetime", "values": [{"value": 40}]}]}
+            if path.startswith(("556", "107_9")):
+                raise AssertionError("Stories are not monitored: " + path)
             if path.startswith("107_1/insights"):
                 return {"data": [{"name": "post_media_view", "period": "lifetime", "values": [{"value": 470}]},
                                  {"name": "post_total_media_view_unique", "period": "lifetime", "values": [{"value": 130}]},
@@ -398,8 +475,6 @@ class OwnPostsTest(unittest.TestCase):
                                  {"name": "post_clicks", "period": "lifetime", "values": [{"value": 12}]}]}
             if path.startswith("107_1?fields="):
                 return {"shares": {"count": 3}, "reactions": {"summary": {"total_count": 21}}, "comments": {"summary": {"total_count": 4}}}
-            if path.startswith("107_9/insights"):
-                return {"data": [{"name": "post_media_view", "period": "lifetime", "values": [{"value": 90}]}]}
             if path.startswith("555/insights"):
                 return {"data": [{"name": n, "period": "lifetime", "values": [{"value": v}]} for n, v in
                                  (("views", 900), ("reach", 600), ("likes", 50), ("comments", 5), ("shares", 7), ("saved", 9))]}
@@ -421,9 +496,8 @@ class OwnPostsTest(unittest.TestCase):
                          {"views": 470, "reached": 130, "clicks": 12, "likes": 21, "comments": 4, "shares": 3})
         self.assertEqual({k: v for k, v in stats["instagram"].items() if k != "at"},
                          {"views": 900, "reached": 600, "likes": 50, "comments": 5, "shares": 7, "saves": 9})
-        # Instagram refused one story metric: the others are still read one by one.
-        self.assertEqual({k: v for k, v in stats["instagram_story"].items() if k != "at"}, {"views": 40, "reached": 40, "shares": 40})
-        self.assertEqual(stats["facebook_story"]["views"], 90)
+        self.assertNotIn("instagram_story", stats)  # stories are not monitored
+        self.assertNotIn("facebook_story", stats)
         self.assertEqual({k: v for k, v in stats["x"].items() if k != "at"}, {"views": 300, "likes": 8, "comments": 1, "shares": 3, "saves": 4})
         self.assertEqual(x_urls[0][0], "https://api.x.com/2/tweets/456?tweet.fields=public_metrics")
         self.assertTrue(x_urls[0][1].startswith("OAuth "))
@@ -484,8 +558,8 @@ class OwnPostsTest(unittest.TestCase):
         self.assertFalse(due("instagram", sent(48), checked(3), now))    # then every 6 hours
         self.assertTrue(due("instagram", sent(48), checked(6), now))
         self.assertFalse(due("instagram", sent(40 * 24), checked(7), now))  # stops after 30 days
-        self.assertTrue(due("instagram_story", sent(25), checked(1), now))   # a story: through its day
-        self.assertFalse(due("instagram_story", sent(30), checked(2), now))
+        self.assertFalse(due("instagram_story", sent(2), None, now))        # stories are never read
+        self.assertFalse(due("facebook_story", sent(2), None, now))
         self.assertFalse(due("x", sent(20), checked(6), now))            # X costs per read: every 12 hours
         self.assertFalse(due("x", sent(10 * 24), checked(13), now))      # for a week
 

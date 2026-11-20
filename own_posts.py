@@ -39,9 +39,37 @@ SLOTS.update({slot: f"Slide {n}" for n, slot in enumerate(SLIDES, 1)})
 def slide_slots(images):
     """The post's carousel slides in order (images: the uploaded slots)."""
     return [slot for slot in SLIDES if slot in images]
+
+
+def uses_slides(plan_entry):
+    """True when a platform takes all the carousel's slides (a carousel post, or one story per slide)."""
+    return plan_entry.get("image") in (CAROUSEL, SLIDES_AS_STORIES)
+
+
+def story_jpeg(data):
+    """A slide as a 9:16 story: the slide centred, clear of Instagram's top and bottom bars, on a tall background in
+    the slide's own edge colour. Returns JPEG bytes."""
+    from PIL import Image
+    with Image.open(io.BytesIO(data)) as im:
+        slide = im.convert("RGB")
+    width, height = STORY_SIZE
+    scale = min(width / slide.width, (height - 2 * STORY_SAFE) / slide.height)
+    fitted = slide.resize((max(1, round(slide.width * scale)), max(1, round(slide.height * scale))), Image.LANCZOS)
+    band = max(1, slide.height // 20)
+    top = slide.crop((0, 0, slide.width, band)).resize((1, 1), Image.BOX).getpixel((0, 0))
+    bottom = slide.crop((0, slide.height - band, slide.width, slide.height)).resize((1, 1), Image.BOX).getpixel((0, 0))
+    canvas = Image.new("RGB", STORY_SIZE, tuple((a + b) // 2 for a, b in zip(top, bottom)))
+    canvas.paste(fitted, ((width - fitted.width) // 2, (height - fitted.height) // 2))
+    out = io.BytesIO()
+    canvas.save(out, "JPEG", quality=92)
+    return out.getvalue()
 PLATFORMS = {"facebook": "Facebook Page", "instagram": "Instagram", "instagram_story": "Instagram story",
              "facebook_story": "Facebook story", "x": "X (Twitter)"}
 STORIES = ("instagram_story", "facebook_story")
+# A story's image can also be "slides": each carousel slide goes as its own story, in order (sir, 18 Nov).
+SLIDES_AS_STORIES = "slides"
+STORY_SIZE = (1080, 1920)
+STORY_SAFE = 250  # Instagram covers about this much at the top and bottom of a story
 X_LIMIT = 280
 X_UPLOAD = "https://api.x.com/2/media/upload"
 X_TWEETS = "https://api.x.com/2/tweets"
@@ -150,7 +178,7 @@ def save(db, run, post_id, payload):
     for name, default in plan.items():
         p = given.get(name) if isinstance(given.get(name), dict) else {}
         default["on"] = p.get("on", default["on"]) is True
-        default["image"] = p.get("image") if p.get("image") in SLOTS or (p.get("image") == CAROUSEL and name in ("facebook", "instagram", "x")) else default["image"]
+        default["image"] = p.get("image") if p.get("image") in SLOTS or (p.get("image") == CAROUSEL and name in ("facebook", "instagram", "x")) or (p.get("image") == SLIDES_AS_STORIES and name in STORIES) else default["image"]
         if "caption" in default:
             default["caption"] = growth.text(p, "caption", {"instagram": IG_CAPTION, "x": 1000}.get(name, 5000))
         if "comment" in default:
@@ -208,7 +236,7 @@ def remove_image(db, run, post_id, slot, payload):
     left = {r["slot"] for r in run(db, "SELECT slot FROM own_post_images WHERE post_id=?", (post_id,))}
     plan = post["plan"]
     for p in plan.values():
-        if p.get("image") == slot or (p.get("image") == CAROUSEL and not slide_slots(left)):
+        if p.get("image") == slot or (uses_slides(p) and not slide_slots(left)):
             p["on"] = False
     run(db, "UPDATE own_posts SET plan=?, ad_result='{}', revision=revision+1, updated_at=? WHERE id=?", (json.dumps(plan), growth.stamp(), post_id))
     return get(db, run, post_id)
@@ -221,12 +249,14 @@ def image(db, run, post_id, slot):
     return base64.b64decode(row["image"]), row["mime"]
 
 
-def public_jpeg(db, run, token):
-    """The JPEG Instagram fetches; only for an approved or published post."""
+def public_jpeg(db, run, token, story=False):
+    """The JPEG Instagram fetches; only for an approved or published post. story=True gives that slide as a 9:16 story."""
     from PIL import Image
     row = run(db, "SELECT i.image FROM own_post_images i JOIN own_posts p ON p.id=i.post_id WHERE i.token=? AND p.state IN ('approved','done')", (token,)).fetchone()
     if not row or not re.fullmatch(r"[0-9a-f]{48}", token):
         raise LookupError("Not found.")
+    if story:
+        return story_jpeg(base64.b64decode(row["image"]))
     out = io.BytesIO()
     with Image.open(io.BytesIO(base64.b64decode(row["image"]))) as im:
         im.convert("RGB").save(out, "JPEG", quality=92)
@@ -254,8 +284,8 @@ def problems(db, run, post):
         if "caption" in p and not p["caption"].strip():
             issues.append("Add the caption.")
         slides = slide_slots(images)
-        picture = images.get(slides[0]) if p["image"] == CAROUSEL and slides else images.get(p["image"])
-        if p["image"] == CAROUSEL:
+        picture = images.get(slides[0]) if uses_slides(p) and slides else images.get(p["image"])
+        if uses_slides(p):
             if len(slides) < 2:
                 issues.append("A carousel needs at least 2 slides.")
             elif name == "instagram" and not all(0.8 <= images[s]["width"] / images[s]["height"] <= 1.91 for s in slides):
@@ -316,10 +346,11 @@ def preview(db, run, post_id):
     for name, p in post["plan"].items():
         if p.get("on"):
             slides = slide_slots(images)
-            picture = images.get(slides[0] if p["image"] == CAROUSEL and slides else p["image"])
+            picture = images.get(slides[0] if uses_slides(p) and slides else p["image"])
             used = len(slides)
             out["platforms"][name] = {"account": accounts[name], "image": p["image"],
-                                      "size": (f"{used} slides of {picture['width']} × {picture['height']}" + ((f" (slide {used} goes as a reply)" if used == X_MAX_IMAGES + 1 else f" (slides {X_MAX_IMAGES + 1}–{used} go as a reply)") if name == "x" and used > X_MAX_IMAGES else "") if p["image"] == CAROUSEL and picture
+                                      "size": (f"{used} stories, one per slide, each made 1080 × 1920" if p["image"] == SLIDES_AS_STORIES and picture
+                                               else f"{used} slides of {picture['width']} × {picture['height']}" + ((f" (slide {used} goes as a reply)" if used == X_MAX_IMAGES + 1 else f" (slides {X_MAX_IMAGES + 1}–{used} go as a reply)") if name == "x" and used > X_MAX_IMAGES else "") if p["image"] == CAROUSEL and picture
                                                else f"{picture['width']} × {picture['height']}" if picture else ""),
                                       "caption": p.get("caption", ""), "comment": comment_text(post) if name == "facebook" else ""}
     ad = meta_ads.settings(post["ad"])
@@ -628,8 +659,24 @@ def publish_x(db_image, post):
     return result
 
 
-def publish_instagram(post, token, story=False):
-    """Instagram fetches the image from our public address, then the container is published (a feed post or a story)."""
+def publish_stories(items, publish_one):
+    """One story per carousel slide, in order. The first one failing is an ordinary failure (nothing is out). If a later
+    one fails the earlier stories stay out, the platform still counts as sent (nothing may be posted twice) and the
+    problem is kept in "story_error" so the rest can be added by hand."""
+    result = publish_one(items[0])
+    ids = [result.get("id", "")]
+    try:
+        for item in items[1:]:
+            ids.append(publish_one(item).get("id", ""))
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, RuntimeError) as exc:
+        reason = safe(exc) if isinstance(exc, (urllib.error.HTTPError, ValueError, RuntimeError)) else "no clear answer"
+        result["story_error"] = f"Stories 1–{len(ids)} of {len(items)} are out, but story {len(ids) + 1} did not go: {reason}. Add the rest by hand."
+    return {**result, "ids": ids, "stories": len(ids), "of": len(items)}
+
+
+def publish_instagram(post, token, story=False, slide=False):
+    """Instagram fetches the image from our public address, then the container is published (a feed post or a story).
+    slide=True: the token is a carousel slide that our address turns into a 9:16 story picture."""
     c = social_publish.config()
     account = os.environ.get("INSTAGRAM_ACCOUNT_ID", "").strip() or str((graph("GET", f"{c['page']}?fields=instagram_business_account").get("instagram_business_account") or {}).get("id", ""))
     if not account.isdigit():
@@ -651,7 +698,7 @@ def publish_instagram(post, token, story=False):
             raise ValueError("Instagram did not return a slide ID")
         fields = {"media_type": "CAROUSEL", "children": ",".join(items), "caption": post["plan"]["instagram"]["caption"]}
     else:
-        fields = {"image_url": f"{public_url()}/media/own/{token}.jpg"}
+        fields = {"image_url": f"{public_url()}/media/own/{'story/' if slide else ''}{token}.jpg"}
         fields.update({"media_type": "STORIES"} if story else {"caption": post["plan"]["instagram"]["caption"]})
     container = ready(str(graph("POST", f"{account}/media", fields).get("id", "")))
     media = str(graph("POST", f"{account}/media_publish", {"creation_id": container}).get("id", ""))
@@ -711,7 +758,7 @@ def publish_due(api, released):
                                   (json.dumps({**current["results"], platform: {"state": "sending"}}), post["id"], current["revision"]))
                 if claimed.rowcount != 1:
                     continue
-                if p["image"] == CAROUSEL:
+                if uses_slides(p):
                     rows = {r["slot"]: r["token"] for r in api.run(db, "SELECT slot, token FROM own_post_images WHERE post_id=?", (post["id"],))}
                     slides = slide_slots(rows)
                     picture = [image(db, api.run, post["id"], s) for s in slides]
@@ -722,8 +769,10 @@ def publish_due(api, released):
             try:
                 result = {"facebook": lambda: publish_facebook_carousel(picture, current) if isinstance(picture, list) else publish_facebook(picture, current),
                           "instagram": lambda: publish_instagram(current, token),
-                          "instagram_story": lambda: publish_instagram(current, token, story=True),
-                          "facebook_story": lambda: publish_facebook_story(picture),
+                          "instagram_story": lambda: (publish_stories(token, lambda t: publish_instagram(current, t, story=True, slide=True)) if isinstance(token, list)
+                                                      else publish_instagram(current, token, story=True)),
+                          "facebook_story": lambda: (publish_stories(picture, lambda d: publish_facebook_story((story_jpeg(d[0]), "image/jpeg"))) if isinstance(picture, list)
+                                                     else publish_facebook_story(picture)),
                           "x": lambda: publish_x(picture, current)}[platform]()
             except urllib.error.HTTPError as exc:
                 result = {"state": "failed", "error": safe_x(exc) if platform == "x" else safe(exc), "at": growth.stamp()}
@@ -736,7 +785,7 @@ def publish_due(api, released):
 
 # ---------- Results: the numbers each platform reports for a published post ----------
 # Facebook (checked Nov 2026): post_media_view = views, post_total_media_view_unique = people reached, post_clicks.
-# Instagram: views, reach, likes, comments, shares, saved; a story's numbers are kept by Instagram for 24 hours only.
+# Instagram: views, reach, likes, comments, shares, saved; Stories are not read at all.
 # X: public_metrics; each read costs on the pay-per-use plan, so X is read less often and for one week only.
 HOUR = 3600
 X_TWEET = "https://api.x.com/2/tweets/"
@@ -803,20 +852,10 @@ def stats_facebook(post_id):
             "shares": (f.get("shares") or {}).get("count", 0)}
 
 
-def stats_facebook_story(post_id):
-    n = insights(post_id, ["post_media_view", "post_total_media_view_unique"])
-    return {"views": n.get("post_media_view"), "reached": n.get("post_total_media_view_unique")}
-
-
 def stats_instagram(media):
     n = insights(media, ["views", "reach", "likes", "comments", "shares", "saved"])
     return {"views": n.get("views"), "reached": n.get("reach"), "likes": n.get("likes"), "comments": n.get("comments"),
             "shares": n.get("shares"), "saves": n.get("saved")}
-
-
-def stats_instagram_story(media):
-    n = insights(media, ["views", "reach", "replies", "shares"])
-    return {"views": n.get("views"), "reached": n.get("reach"), "replies": n.get("replies"), "shares": n.get("shares")}
 
 
 def stats_x(tweet_id):
@@ -832,13 +871,13 @@ def stats_x(tweet_id):
             "shares": (m.get("retweet_count") or 0) + (m.get("quote_count") or 0), "saves": m.get("bookmark_count")}
 
 
-STATS = {"facebook": stats_facebook, "facebook_story": stats_facebook_story, "instagram": stats_instagram,
-         "instagram_story": stats_instagram_story, "x": stats_x}
+# Stories are not monitored (sir, 20 Nov): only feed posts and X posts have numbers read.
+STATS = {"facebook": stats_facebook, "instagram": stats_instagram, "x": stats_x}
 
 
 def stats_due(platform, result, checked, now):
-    """How often the numbers are read: hourly on the first day, then every 6 hours for 30 days. Stories are read hourly
-    for their day (they disappear after 24 hours); X every 12 hours for a week, since each read costs."""
+    """How often the numbers are read: hourly on the first day, then every 6 hours for 30 days; X every 12 hours for a
+    week, since each read costs. Stories are never read."""
     try:
         published = datetime.fromisoformat(result["at"])
         last = datetime.fromisoformat(checked) if checked else None
@@ -848,7 +887,7 @@ def stats_due(platform, result, checked, now):
     if platform == "x":
         limit, every = 7 * 24 * HOUR, 12 * HOUR
     elif platform in STORIES:
-        limit, every = 26 * HOUR, HOUR
+        return False
     else:
         limit, every = 30 * 24 * HOUR, (HOUR if age < 24 * HOUR else 6 * HOUR)
     if last is None:

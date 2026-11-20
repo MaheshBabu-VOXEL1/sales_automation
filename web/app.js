@@ -1142,10 +1142,10 @@ function ownState(p) {
 function ownResult(p, id, label) {
   const r = p.results[id] || {};
   if (!p.plan[id]?.on) return "";
-  const text = r.state === "sent" ? (r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Posted ↗</a>` : "Posted") + (r.comment ? ` · link comment ${esc(r.comment)}` : "")
+  const text = r.state === "sent" ? (r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Posted ↗</a>` : "Posted") + (r.comment ? ` · link comment ${esc(r.comment)}` : "") + (r.of > 1 ? ` · ${r.stories} of ${r.of} stories out${r.story_error ? ` · ${esc(r.story_error)}` : ""}` : "")
     : r.state === "failed" ? `Failed: ${esc(r.error)}` : r.state === "uncertain" ? esc(r.error) : r.state === "sending" ? "Sending…" : p.state === "draft" ? "Will post" : "Waiting for its time";
   const retry = ["failed", "uncertain"].includes(r.state) ? `<button type="button" class="rf-btn" data-act="own-retry" data-id="${p.id}" data-platform="${id}" data-busy="…">Try again</button>` : "";
-  return `<div class="ag-row"><span><b>${label}</b><small>${text}</small>${r.state === "sent" ? ownStats(p.stats?.[id]) : ""}</span>${retry}</div>`;
+  return `<div class="ag-row"><span><b>${label}</b><small>${text}</small>${r.state === "sent" && !id.endsWith("_story") ? ownStats(p.stats?.[id]) : ""}</span>${retry}</div>`;
 }
 // The numbers each platform reports for the published post, read by the worker (hourly on day one, then every 6 hours).
 const OWN_STATS = [["views", "Views"], ["reached", "Reached"], ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"], ["saves", "Saves"], ["replies", "Replies"], ["clicks", "Link clicks"]];
@@ -1186,7 +1186,8 @@ function ownPlanFor(slots, current) {
   if (slots.has("slide1")) {
     // A carousel: all slides on Instagram and Facebook, the first 4 on X; stories and LinkedIn take single images.
     for (const id of ["facebook", "instagram"]) Object.assign(plan[id], { on: true, image: "carousel" });
-    for (const id of ["instagram_story", "facebook_story"]) Object.assign(plan[id], { on: false });
+    // Each slide also goes as its own story (sir, 18 Nov): the server makes every slide a 9:16 story picture.
+    for (const id of ["instagram_story", "facebook_story"]) Object.assign(plan[id], { on: true, image: "slides" });
     Object.assign(plan.x, { on: Boolean(S.growth.social?.x?.configured), image: "carousel" });
     if (plan.linkedin) Object.assign(plan.linkedin, { on: false });
     return plan;
@@ -1298,7 +1299,7 @@ function ownCard(p) {
   const actions = p.state === "draft"
     ? `${missing ? `<button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write captions</button>` : ""}<button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Removing…">${S.ownDeleting === p.id ? "Tap again to remove" : "Not approve"}</button><button type="button" class="rf-btn dark" data-act="own-approve" data-id="${p.id}" data-busy="Approving…">Approve</button>`
     : p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : "";
-  const carousel = slides.length ? `<small class="st-note own-carousel">Carousel · ${slides.length} slides · swipe to check each one${p.plan.x?.on && slides.length > OWN_X_SLIDES ? ` · on X slides 1–${OWN_X_SLIDES} are the post and the rest follow as a reply (X allows ${OWN_X_SLIDES} images per post)` : ""}</small>` : "";
+  const carousel = slides.length ? `<small class="st-note own-carousel">Carousel · ${slides.length} slides · swipe to check each one${p.plan.x?.on && slides.length > OWN_X_SLIDES ? ` · on X slides 1–${OWN_X_SLIDES} are the post and the rest follow as a reply (X allows ${OWN_X_SLIDES} images per post)` : ""}${p.plan.instagram_story?.image === "slides" && (p.plan.instagram_story.on || p.plan.facebook_story?.on) ? ` · stories: each of the ${slides.length} slides also goes as its own story` : ""}</small>` : "";
   return `<section class="ag-card own-card"><div class="own-pics${slides.length ? " is-carousel" : ""}">${pics || `<span class="own-noimg">No image</span>`}</div>
     <div class="own-sum${S.ownWhenOpen === p.id && p.state === "draft" ? " editing" : ""}">${ownWhen(p)}<span class="rf-pill ${cls}">${esc(label)}</span></div>
     ${carousel}<small class="st-note">${p.state === "approved" && !started ? "Posts automatically to " : ""}${esc(ownWhere(p) || "No platform")}${p.ad?.on ? " · ad with Learn more button" : ""}</small>
