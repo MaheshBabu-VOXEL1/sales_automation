@@ -1275,12 +1275,11 @@ function ownPlanFor(slots, current) {
   Object.assign(plan.x, { on: Boolean(x) && Boolean(S.growth.social?.x?.configured), image: x || "landscape" });
   return plan;
 }
-function ownNewBox(target) {
-  const id = target !== "all" ? target : SERVICES[0].id, at = S.growth.content_rhythm?.agents?.[id]?.post_time || "10:00";
-  const day = S.ownDay || new Date(Date.now() + 86400000 + 330 * 60000).toISOString().slice(0, 10);
+// Gemini chooses each new post's day and time (sir, 21 Nov), so the upload box has no date fields; ✎ Edit still changes it.
+function ownNewBox() {
   return `<section class="ag-card own-new"><label class="own-drop"><input type="file" id="own-files" accept="image/png,image/jpeg,.zip,application/zip" multiple hidden>
-      <span>+</span><b>Upload images</b><small>The images or their ZIP file: square, portrait, story and wide, all at once. The captions are written automatically.</small></label>
-    <div class="ag-two"><label>Post on<input type="date" id="own-date" value="${esc(day)}"></label><label>Time (IST)<input type="time" id="own-time" value="${esc(S.ownTime || at)}"></label></div></section>`;
+      <span>+</span><b>Upload images</b><small>The images or their ZIP file: square, portrait, story and wide, all at once. The captions are written and the day and time chosen automatically.</small></label>
+    <small class="st-note">Gemini picks the best day and time for each post, at most one post a day, and may leave days empty. Change it with ✎ Edit if you like.</small></section>`;
 }
 // A ZIP of images (as sir's designer sends them) is opened in the browser: the PNG and JPEG files inside are used,
 // anything else (folders, __MACOSX, notes) is skipped. Reads the ZIP's central directory, so sizes are always known.
@@ -1308,9 +1307,7 @@ async function ownUnzip(zip) {
 }
 async function ownCreate(chosen) {
   const service = S.feedTarget && S.feedTarget !== "all" ? S.feedTarget : SERVICES[0].id;
-  const date = $("own-date")?.value, time = $("own-time")?.value;
-  if (!date || !time) { notice("Choose the date and time first.", true); return; }
-  S.ownDay = date; S.ownTime = time;
+  const date = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);  // today (IST), for the title only
   const files = [];
   for (const file of chosen) {
     if (!/zip/.test(file.type) && !/\.zip$/i.test(file.name)) { files.push(file); continue; }
@@ -1336,11 +1333,13 @@ async function ownCreate(chosen) {
     let post = await api("/api/growth/own-posts", { method: "POST", body: JSON.stringify({ service }) });
     S.ownCur = post.id;
     for (const { file, slot } of picked) post = await api(`/api/growth/own-posts/${post.id}/image/${slot}`, { method: "POST", headers: { "Content-Type": file.type }, body: file });
-    post = await api(`/api/growth/own-posts/${post.id}`, { method: "PUT", body: JSON.stringify({ revision: post.revision, title: `Post for ${date}`, link: OWN_LINK, date, time,
+    post = await api(`/api/growth/own-posts/${post.id}`, { method: "PUT", body: JSON.stringify({ revision: post.revision, title: `Post uploaded ${date}`, link: OWN_LINK,
       plan: ownPlanFor(new Set(picked.map((x) => x.slot)), post.plan), ad: { on: false, budget: 1500, days: 5, countries: "worldwide" } }) });  // paid ads start later: switch on: true when told
     // If Gemini fails, the post stays with a "Write captions" button.
     await api(`/api/growth/own-posts/${post.id}/captions`, { method: "POST", body: JSON.stringify({ revision: post.revision, note: "" }) });
-  }, "Post ready. Check it, then approve.").catch(() => {});
+    // Gemini picks the day and time; if it fails now, the worker tries again within 30 minutes.
+    await api("/api/growth/own-posts/schedule", { method: "POST", body: "{}" }).catch(() => {});
+  }, "Post ready with its day and time. Check it, then approve.").catch(() => {});
 }
 // Captions fold away; on a draft they can be edited and saved, or written again by Gemini (with an optional wish).
 function ownCaptions(p) {
@@ -1356,7 +1355,7 @@ function ownCaptions(p) {
 }
 // The post's date and time; on a draft an Edit button beside it turns it into date and time boxes (IST) with Save / Cancel.
 function ownWhen(p) {
-  const shown = esc(p.scheduled_at ? contentTime(p.scheduled_at) : "No time set");
+  const shown = esc(p.scheduled_at ? contentTime(p.scheduled_at) : p.state === "draft" ? "Gemini is choosing the day…" : "No time set");
   if (p.state !== "draft" || S.ownWhenOpen !== p.id) {
     return `<span class="own-when-line"><b>${shown}</b>${p.state === "draft" ? `<button type="button" class="own-edit" data-act="own-when-edit" data-id="${p.id}" aria-label="Edit date and time">✎ Edit</button>` : ""}</span>`;
   }
@@ -1380,6 +1379,7 @@ function ownCard(p) {
   const carousel = slides.length ? `<small class="st-note own-carousel">Carousel · ${slides.length} slides · swipe to check each one${p.plan.x?.on && slides.length > OWN_X_SLIDES ? ` · on X slides 1–${OWN_X_SLIDES} are the post and the rest follow as a reply (X allows ${OWN_X_SLIDES} images per post)` : ""}${p.plan.instagram_story?.image === "slides" && (p.plan.instagram_story.on || p.plan.facebook_story?.on) ? ` · stories: each of the ${slides.length} slides also goes as its own story` : ""}</small>` : "";
   return `<section class="ag-card own-card"><div class="own-pics${slides.length ? " is-carousel" : ""}">${pics || `<span class="own-noimg">No image</span>`}</div>
     <div class="own-sum${S.ownWhenOpen === p.id && p.state === "draft" ? " editing" : ""}">${ownWhen(p)}<span class="rf-pill ${cls}">${esc(label)}</span></div>
+    ${S.growth.post_schedule?.[p.id] ? `<small class="own-why">Gemini: ${esc(S.growth.post_schedule[p.id])}</small>` : ""}
     ${carousel}<small class="st-note">${p.state === "approved" && !started ? "Posts automatically to " : ""}${esc(ownWhere(p) || "No platform")}${p.ad?.on ? " · ad with Learn more button" : ""}</small>
     ${p.state === "draft" || !started ? ownCaptions(p) : OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("") + ownAd(p)}
     ${actions ? `<div class="own-actions">${actions}</div>` : ""}</section>`;
@@ -1407,7 +1407,7 @@ function ownFeed() {
     <header class="rf-top"><div class="rf-brandrow"><div class="rf-brand"><button type="button" class="rf-logo" data-act="feed-nav" aria-label="${S.feedNav ? "Hide" : "Show"} the menu (Leads, Emails, Content)" aria-expanded="${Boolean(S.feedNav)}">V1</button><b>Growth Engine</b></div>
       <span class="rf-tools"><button type="button" class="rf-gear" data-act="ag-open" aria-label="Agent settings"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button><span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></span></div>
       <nav class="rf-tabs" aria-label="Post status">${OWN_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${pool.filter((p) => ownTab(p) === id).length}</span></button>`).join("")}</nav></header>
-    <div class="rf-main own-main">${tab === "review" ? ownNewBox(target) : ""}
+    <div class="rf-main own-main">${tab === "review" ? ownNewBox() : ""}
       ${list.length ? (() => { const at = ownAt(list); return ownStep(list, at) + ownCard(list[at]); })() : `<div class="rf-empty"><b>Nothing here</b><span>${tab === "review" ? "Upload the images above to make a post." : tab === "approved" ? "Approved posts wait here for their time." : "Published posts appear here with their links."}</span></div>`}</div>
     <footer class="rf-foot"><span><b>${approved.length}</b> approved · ${on.length ? `auto-publish on for ${esc(on.map((s) => s.name).join(", "))}` : "auto-publish off"}</span><span>${next ? `Next post ${esc(contentTime(next))}` : "Nothing scheduled"}</span></footer></div>`;
 }

@@ -1253,6 +1253,10 @@ class Handler(BaseHTTPRequestHandler):
                     with closing(connect()) as db, db:
                         return self.respond(200, own_posts.public(own_posts.add_image(db, run, parts[3], parts[5], data))) or True
                 payload = self.read_optional_json()
+                if parts[3:] == ["schedule"] and method == "POST":
+                    # Gemini picks the day and time of the drafts that have none (called after an upload); nothing is approved or posted.
+                    import post_schedule
+                    return self.respond(200, post_schedule.schedule(sys.modules[__name__], payload)) or True
                 if len(parts) == 5 and parts[4] == "captions" and method == "POST":
                     # Gemini writes the captions from the image; outside a DB transaction because it waits on the network.
                     return self.respond(200, own_posts.public(own_posts.write_captions(sys.modules[__name__], parts[3], payload))) or True
@@ -1432,6 +1436,8 @@ def worker_tick() -> None:
         steps.append(("outlook.tick", lambda: outlook.tick(sys.modules[__name__])))
     # Every lead gets Gemini's Yes / No for each offering, a few leads a minute (sir, 21 Nov); nothing to do once all are checked.
     steps.append(("lead_fit.tick", lambda: lead_fit.tick(sys.modules[__name__])))
+    import post_schedule
+    steps.append(("post_schedule.tick", lambda: post_schedule.tick(sys.modules[__name__])))
     failed = []
     for name, step in steps:
         try:

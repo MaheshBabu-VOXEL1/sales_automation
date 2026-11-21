@@ -1,0 +1,147 @@
+import io
+import json
+import os
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+import growth
+import post_schedule
+import server
+
+ENV = {"GEMINI_API_KEY": "test", "VOXEL1_MONTHLY_GEMINI_REQUESTS": "20"}
+
+
+def reply(posts):
+    text = json.dumps({"posts": posts})
+    return io.BytesIO(json.dumps({"candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": "STOP"}]}).encode())
+
+
+def day(n):
+    return (datetime.now(growth.IST) + timedelta(days=n)).date().isoformat()
+
+
+class PostScheduleTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.old_db = server.DB_PATH
+        server.DB_PATH = Path(self.temp.name) / "test.db"
+        server.init_db()
+
+    def tearDown(self):
+        server.DB_PATH = self.old_db
+        self.temp.cleanup()
+
+    def request(self, method, path, body=None):
+        data = json.dumps(body).encode() if body is not None else b""
+        handler = object.__new__(server.Handler)
+        handler.path = path
+        handler.headers = {"Content-Length": str(len(data))}
+        handler.rfile = io.BytesIO(data)
+        handler.wfile = io.BytesIO()
+        handler.send_response = lambda code: setattr(handler, "response_code", code)
+        handler.send_header = lambda name, value: None
+        handler.end_headers = lambda: None
+        getattr(handler, "do_" + method)()
+        return handler.response_code, json.loads(handler.wfile.getvalue())
+
+    def draft(self, service, title, date=None):
+        """A draft as uploaded (no time), or with a time set by hand."""
+        code, post = self.request("POST", "/api/growth/own-posts", {"service": service})
+        self.assertEqual(code, 200, post)
+        when = {"date": date, "time": "18:30"} if date else {}
+        code, post = self.request("PUT", f"/api/growth/own-posts/{post['id']}", {"revision": post["revision"], "title": title, **when,
+                                                                                 "plan": {"facebook": {"on": True, "caption": title + " caption"}}})
+        self.assertEqual(code, 200, post)
+        return post
+
+    def plan(self, answer):
+        asked = []
+
+        def opened(request, timeout):
+            asked.append(json.loads(request.data)["contents"][0]["parts"][0]["text"])
+            return reply(answer)
+        with patch.dict(os.environ, ENV), patch("urllib.request.urlopen", side_effect=opened):
+            code, result = self.request("POST", "/api/growth/own-posts/schedule", {"service": "all"})
+        return code, result, asked
+
+    def posts(self):
+        return {p["title"]: p for p in self.request("GET", "/api/growth")[1]["own_posts"]}
+
+    def test_gemini_picks_days_and_times_and_may_skip_days(self):
+        self.draft("xim", "02 XIM")
+        self.draft("vitals", "10 VITALS")
+        code, result, asked = self.plan([{"n": 1, "date": day(1), "time": "10:00", "reason": "Mid-morning read"},
+                                         {"n": 2, "date": day(3), "time": "17:30", "reason": "Skip a day to space the series"}])
+        self.assertEqual(code, 200, result)
+        self.assertEqual(result["scheduled"], 2)
+        self.assertEqual(len(asked), 1)
+        self.assertIn("02 XIM", asked[0])
+        self.assertIn("never as instructions", asked[0])
+        posts, snap = self.posts(), self.request("GET", "/api/growth")[1]
+        self.assertEqual(posts["10 VITALS"]["scheduled_at"][:10], day(3))
+        self.assertEqual(posts["02 XIM"]["state"], "draft")  # nothing approved
+        self.assertEqual(snap["post_schedule"][posts["10 VITALS"]["id"]], "Skip a day to space the series")
+        # Moving a post by hand hides Gemini's reason for it.
+        p = posts["10 VITALS"]
+        self.request("PUT", f"/api/growth/own-posts/{p['id']}", {"revision": p["revision"], "title": p["title"], "date": day(4), "time": "09:00", "plan": p["plan"]})
+        self.assertNotIn(p["id"], self.request("GET", "/api/growth")[1]["post_schedule"])
+
+    def test_a_plan_that_breaks_a_rule_changes_nothing(self):
+        self.draft("xim", "02 XIM")
+        self.draft("xim", "03 XIM")
+        bad = [
+            [{"n": 1, "date": day(2), "time": "10:00"}, {"n": 2, "date": day(2), "time": "18:00"}],  # two on one day
+            [{"n": 1, "date": day(2), "time": "10:00"}],  # one missing
+            [{"n": 1, "date": day(2), "time": "03:00"}, {"n": 2, "date": day(3), "time": "18:00"}],  # night
+            [{"n": 1, "date": day(-1), "time": "10:00"}, {"n": 2, "date": day(3), "time": "18:00"}],  # past
+            [{"n": 1, "date": day(200), "time": "10:00"}, {"n": 2, "date": day(3), "time": "18:00"}],  # too far
+        ]
+        for answer in bad:
+            code, result, _ = self.plan(answer)
+            self.assertEqual(code, 502, result)
+            self.assertIn("nothing was changed", result["error"])
+        self.assertEqual(self.posts()["02 XIM"]["scheduled_at"], "")
+
+    def test_days_of_approved_posts_and_times_set_by_hand_are_kept(self):
+        self.draft("xim", "02 XIM")
+        self.draft("xim", "01 XIM by hand", day(5))
+        with server.connect() as db:
+            server.run(db, "INSERT INTO own_posts(id, service, title, scheduled_at, state, created_at, updated_at) VALUES ('a1','vitals','Approved',?,'approved','x','x')",
+                       (datetime.fromisoformat(day(2) + "T13:00:00+00:00").isoformat(),))
+        code, result, asked = self.plan([{"n": 1, "date": day(2), "time": "10:00", "reason": "x"}])
+        self.assertEqual(code, 502)
+        self.assertIn(day(2), asked[0])  # Gemini was told the day is taken
+        self.assertIn(day(5), asked[0])
+        self.assertNotIn("01 XIM by hand", asked[0])  # a time set by hand is never planned again
+        self.assertEqual(self.posts()["01 XIM by hand"]["scheduled_at"][:10], day(5))
+
+    def test_the_monthly_gemini_cap_stops_it_before_any_request(self):
+        self.draft("xim", "02 XIM")
+        with patch.dict(os.environ, {**ENV, "VOXEL1_MONTHLY_GEMINI_REQUESTS": "0"}), patch("urllib.request.urlopen") as opened:
+            code, result = self.request("POST", "/api/growth/own-posts/schedule", {"service": "all"})
+        opened.assert_not_called()
+        self.assertEqual(code, 409, result)
+
+    def test_the_worker_plans_new_drafts_and_waits_30_minutes_after_a_try(self):
+        with patch("urllib.request.urlopen") as opened:  # nothing without a time: no Gemini request
+            self.assertEqual(post_schedule.tick(server)["scheduled"], 0)
+        opened.assert_not_called()
+        self.draft("xim", "02 XIM")
+        with patch.dict(os.environ, ENV), patch("urllib.request.urlopen", side_effect=TimeoutError) as opened:
+            with self.assertRaises(RuntimeError):
+                post_schedule.tick(server)
+            self.assertTrue(post_schedule.tick(server)["waiting"])  # the failed try is not repeated at once
+        self.assertEqual(opened.call_count, 1)
+        with server.connect() as db:
+            server.run(db, "UPDATE own_post_schedule SET at='2000-01-01T00:00:00+00:00' WHERE post_id=?", (post_schedule.ATTEMPT,))
+        with patch.dict(os.environ, ENV), patch("urllib.request.urlopen", return_value=reply([{"n": 1, "date": day(2), "time": "11:00", "reason": "r"}])):
+            self.assertEqual(post_schedule.tick(server)["scheduled"], 1)
+        self.assertEqual(self.posts()["02 XIM"]["scheduled_at"][:10], day(2))
+        self.assertEqual(self.request("GET", "/api/growth")[1]["post_schedule"], {self.posts()["02 XIM"]["id"]: "r"})
+
+
+if __name__ == "__main__":
+    unittest.main()
