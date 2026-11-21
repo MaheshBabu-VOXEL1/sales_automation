@@ -1278,8 +1278,8 @@ function ownPlanFor(slots, current) {
 // Gemini chooses each new post's day and time (sir, 21 Nov), so the upload box has no date fields; ✎ Edit still changes it.
 function ownNewBox() {
   return `<section class="ag-card own-new"><label class="own-drop"><input type="file" id="own-files" accept="image/png,image/jpeg,.zip,application/zip" multiple hidden>
-      <span>+</span><b>Upload images</b><small>The images or their ZIP file: square, portrait, story and wide, all at once. The captions are written and the day and time chosen automatically.</small></label>
-    <small class="st-note">Gemini picks the best day and time for each post, at most one post a day, and may leave days empty. Change it with ✎ Edit if you like.</small></section>`;
+      <span>+</span><b>Upload images</b><small>or ZIP</small></label>
+    </section>`;
 }
 // A ZIP of images (as sir's designer sends them) is opened in the browser: the PNG and JPEG files inside are used,
 // anything else (folders, __MACOSX, notes) is skipped. Reads the ZIP's central directory, so sizes are always known.
@@ -1364,6 +1364,27 @@ function ownWhen(p) {
     <div class="own-when-btns"><button type="button" class="rf-btn" data-act="own-when-cancel" data-id="${p.id}">Cancel</button><button type="button" class="rf-btn dark" data-act="own-when-save" data-id="${p.id}" data-busy="Saving…">Save</button></div></div>`;
 }
 const ownWhere = (p) => [p.plan.facebook?.on && "Facebook", p.plan.instagram?.on && "Instagram", (p.plan.instagram_story?.on || p.plan.facebook_story?.on) && "stories", p.plan.x?.on && "X"].filter(Boolean).join(", ");
+// One image shown large, as the post will look (tap it for full size); buttons below switch to the post's other sizes.
+const OWN_VIEW = { portrait: "Feed 4:5 · Facebook, Instagram", square: "Square", story: "Story 9:16", landscape: "X · wide" };
+const ownShown = (p) => { const have = ["portrait", "square", "landscape", "story"].filter((s) => p.images[s]);
+  return have.includes((S.ownView || {})[p.id]) ? S.ownView[p.id] : have[0]; };
+// The caption under the image, as the platform shows it: Instagram's for the feed images, X's for the wide one, none for a story.
+function ownIgCaption(p) {
+  const shown = ownShown(p), x = shown === "landscape" && p.plan.x?.on;
+  if (shown === "story") return `<p class="ig-cap ig-story">Story: the image only, no caption.</p>`;
+  const text = (x ? p.plan.x.caption : p.plan.instagram?.on ? p.plan.instagram.caption : p.plan.facebook?.caption) || "";
+  if (!text.trim()) return `<p class="ig-cap ig-story">No caption yet.</p>`;
+  const full = (S.ownFull || {})[p.id], long = text.length > 140 || text.split("\n").length > 3;
+  return `<p class="ig-cap${full || !long ? "" : " clamp"}"><b>voxel1</b> ${esc(text)}</p>${long ? `<button type="button" class="ig-more" data-act="own-more" data-id="${p.id}">${full ? "less" : "more"}</button>` : ""}`;
+}
+function ownBig(p, x) {
+  const have = ["portrait", "square", "landscape", "story"].filter((s) => p.images[s]);
+  if (!have.length) return "";
+  const shown = ownShown(p);
+  const big = `<figure class="own-big"><a href="${ownImg(p, shown)}" target="_blank" rel="noopener" title="Open full size"><img src="${ownImg(p, shown)}" alt="${esc(OWN_VIEW[shown])} image"></a>${x(shown, `the ${OWN_VIEW[shown]} image`)}</figure>`;
+  const sizes = have.length < 2 ? "" : `<div class="own-sizes" role="group" aria-label="Image sizes">${have.map((s) => `<button type="button" data-act="own-view" data-id="${p.id}" data-slot="${s}" aria-pressed="${s === shown}"><img src="${ownImg(p, s)}" alt="">${esc(OWN_VIEW[s].split(" · ")[0])}</button>`).join("")}</div>`;
+  return big + sizes;
+}
 function ownCard(p) {
   const [label, cls] = ownState(p), started = OWN_PLATFORMS.some(([id]) => p.results[id]?.state);
   const slides = ownSlides(p);
@@ -1371,13 +1392,16 @@ function ownCard(p) {
   const x = (slot, label) => p.state === "draft" ? `<button type="button" class="own-x" data-act="own-img-x" data-id="${p.id}" data-slot="${slot}" data-busy="…" aria-label="Remove ${esc(label)}" title="Remove ${esc(label)}">✕</button>` : "";
   // A carousel shows its slides in a strip you swipe (or scroll) through, numbered like Instagram's dots.
   const pics = slides.length ? `<div class="own-slides" tabindex="0" aria-label="Carousel, ${slides.length} slides">${slides.map((s, n) => `<figure><img src="${ownImg(p, s)}" alt="Slide ${n + 1} of ${slides.length}" loading="lazy"><figcaption>${n + 1}/${slides.length}</figcaption>${x(s, `slide ${n + 1}`)}</figure>`).join("")}</div>`
-    : OWN_SLOTS.filter(([s]) => p.images[s]).map(([s, l]) => `<span class="own-thumb"><img src="${ownImg(p, s)}" alt="${l}" title="${l}">${x(s, `the ${l} image`)}</span>`).join("");
+    : ownBig(p, x);
   const missing = p.state === "draft" && OWN_PLATFORMS.some(([id]) => p.plan[id]?.on && "caption" in p.plan[id] && !p.plan[id].caption.trim());
   const actions = p.state === "draft"
     ? `${missing ? `<button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write captions</button>` : ""}<button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Removing…">${S.ownDeleting === p.id ? "Tap again to remove" : "Not approve"}</button><button type="button" class="rf-btn dark" data-act="own-approve" data-id="${p.id}" data-busy="Approving…">Approve</button>`
     : p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : "";
   const carousel = slides.length ? `<small class="st-note own-carousel">Carousel · ${slides.length} slides · swipe to check each one${p.plan.x?.on && slides.length > OWN_X_SLIDES ? ` · on X slides 1–${OWN_X_SLIDES} are the post and the rest follow as a reply (X allows ${OWN_X_SLIDES} images per post)` : ""}${p.plan.instagram_story?.image === "slides" && (p.plan.instagram_story.on || p.plan.facebook_story?.on) ? ` · stories: each of the ${slides.length} slides also goes as its own story` : ""}</small>` : "";
-  return `<section class="ag-card own-card"><div class="own-pics${slides.length ? " is-carousel" : ""}">${pics || `<span class="own-noimg">No image</span>`}</div>
+  const who = (AGENTS[p.service]?.[2] || "Voxel1").replace(/^Voxel1 /, "");
+  return `<section class="ag-card own-card"><header class="ig-head"><span class="ig-av" aria-hidden="true">V1</span><span><b>voxel1</b><small>${esc(who)}</small></span></header>
+    <div class="own-pics${slides.length ? " is-carousel" : ""}">${pics || `<span class="own-noimg">No image</span>`}</div>
+    <div class="ig-text">${ownIgCaption(p)}</div>
     <div class="own-sum${S.ownWhenOpen === p.id && p.state === "draft" ? " editing" : ""}">${ownWhen(p)}<span class="rf-pill ${cls}">${esc(label)}</span></div>
     ${S.growth.post_schedule?.[p.id] ? `<small class="own-why">Gemini: ${esc(S.growth.post_schedule[p.id])}</small>` : ""}
     ${carousel}<small class="st-note">${p.state === "approved" && !started ? "Posts automatically to " : ""}${esc(ownWhere(p) || "No platform")}${p.ad?.on ? " · ad with Learn more button" : ""}</small>
@@ -1417,6 +1441,8 @@ function ownFeed() {
 async function ownAct(d) {
   const p = d.id ? ownPost(d.id) : null, body = (extra = {}) => JSON.stringify({ revision: p.revision, ...extra });
   switch (d.act) {
+    case "own-more": S.ownFull = { ...(S.ownFull || {}), [p.id]: !(S.ownFull || {})[p.id] }; render(); return;
+    case "own-view": S.ownView = { ...(S.ownView || {}), [p.id]: d.slot }; render(); return;
     case "own-img-x": {
       // Take one image off the draft; the platforms that used it are switched off by the server.
       if (!confirm("Remove this image from the post?")) return;
