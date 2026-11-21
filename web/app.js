@@ -456,8 +456,10 @@ function leadList() {
   const list = shown.filter((l) => leadFilter(l) && `${l.company} ${l.contact_name || ""}`.toLowerCase().includes(q))
     .sort((a, b) => STAGES.indexOf(detail(b.id).stage) - STAGES.indexOf(detail(a.id).stage) || b.id - a.id);
   const count = (rows, f) => { const prev = S.lf; S.lf = f; const n = rows.filter(leadFilter).length; S.lf = prev; return n; };
-  const offer = [["all", "All offerings", count(all, "active")], ...SERVICES.map((s) => [s.id, s.name, count(all.filter((l) => fitsOf(l).includes(s.id)), "active")])]
-    .map(([v, label, n]) => `<button class="fchip" type="button" data-lsvc="${v}" aria-pressed="${S.lsvc === v}">${esc(label)} <span class="num">${n}</span></button>`).join("");
+  // Offering filter as a dropdown; each choice shows how many leads it has under the status picked below.
+  const offer = `<select id="lead-svc" class="lead-svc" aria-label="Filter by offering">${[["all", "All offerings", count(all, S.lf)],
+    ...SERVICES.map((s) => [s.id, s.name, count(all.filter((l) => fitsOf(l).includes(s.id)), S.lf)])]
+    .map(([v, label, n]) => `<option value="${v}" ${S.lsvc === v ? "selected" : ""}>${esc(label)} (${n})</option>`).join("")}</select>`;
   const status = [["active", "To decide"], ["approved", "Email list"], ["rejected", "Rejected"], ["waiting", "Not checked yet"], ["nofit", "No offering fits"]]
     .map(([v, label]) => `<button class="fchip" type="button" data-lf="${v}" aria-pressed="${S.lf === v}">${label} <span class="num">${count(shown, v)}</span></button>`).join("");
   // The team's search tools live on their own page, out of sir's way (sir, 21 Nov: no dashboard, no Find companies).
@@ -2355,6 +2357,10 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("change", async (e) => {
   if (e.target.id === "show-approved") { S.af.show = e.target.checked; render(); }
   if (e.target.id === "show-done-tasks") { S.showDoneTasks = e.target.checked; render(); }
+  if (e.target.id === "lead-svc") {
+    // Offering dropdown on the Leads list; the chosen offering is also the one Team tools searches for.
+    S.lsvc = e.target.value; if (S.lsvc !== "all") S.sel = S.lsvc; S.leadPage = 1; render(); return;
+  }
   if (e.target.dataset?.fit) {
     // Yes / No for one offering on a lead: your choice is saved and Gemini never changes it.
     const { fit: offering, person } = e.target.dataset, yes = e.target.value === "yes";
