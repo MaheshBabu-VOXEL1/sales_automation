@@ -1387,7 +1387,10 @@ function ownCard(p) {
 const OWN_TABS = [["review", "To review"], ["approved", "Approved"], ["published", "Published"]];
 // The open tab's own posts. One is shown at a time, with left / right arrows, like the agent's posts.
 const ownList = () => { const target = S.feedTarget || "all", tab = OWN_TABS.some(([id]) => id === S.feedTab) ? S.feedTab : "review";
-  return (S.growth.own_posts || []).filter((p) => (target === "all" || p.service === target) && ownTab(p) === tab); };
+  const list = (S.growth.own_posts || []).filter((p) => (target === "all" || p.service === target) && ownTab(p) === tab);
+  // To review and Approved: the soonest post first (a post still waiting for its day comes last). Published: the latest first.
+  const at = (p) => p.scheduled_at || "9999";
+  return tab === "published" ? list : list.sort((a, b) => at(a).localeCompare(at(b))); };
 function ownAt(list) {
   let at = list.findIndex((p) => p.id === S.ownCur);
   if (at < 0) at = Math.min(S.ownIdx || 0, list.length - 1);
