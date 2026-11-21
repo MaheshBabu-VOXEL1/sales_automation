@@ -1,0 +1,133 @@
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import lead_fit
+import server
+
+ENV = {"GEMINI_API_KEY": "test", "VOXEL1_MONTHLY_GEMINI_REQUESTS": "20"}
+
+
+def gemini_reply(answers):
+    text = json.dumps({k: {"fit": v, "reason": f"{k} reason"} for k, v in answers.items()})
+    return io.BytesIO(json.dumps({"candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": "STOP"}]}).encode())
+
+
+class LeadFitTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.old_db = server.DB_PATH
+        server.DB_PATH = Path(self.temp.name) / "test.db"
+        server.init_db()
+
+    def tearDown(self):
+        server.DB_PATH = self.old_db
+        self.temp.cleanup()
+
+    def request(self, method, path, body=None):
+        data = json.dumps(body).encode() if body is not None else b""
+        handler = object.__new__(server.Handler)
+        handler.path = path
+        handler.headers = {"Content-Length": str(len(data))}
+        handler.rfile = io.BytesIO(data)
+        handler.wfile = io.BytesIO()
+        handler.send_response = lambda code: setattr(handler, "response_code", code)
+        handler.send_header = lambda name, value: None
+        handler.end_headers = lambda: None
+        getattr(handler, "do_" + method)()
+        return handler.response_code, json.loads(handler.wfile.getvalue())
+
+    def lead(self, service, company="Omrania", contact="Karim Maghraby"):
+        code, lead = self.request("POST", "/api/growth/companies", {"service": service, "company": company, "contact_name": contact,
+                                                                    "website": "https://omrania.test", "country": "Saudi Arabia"})
+        self.assertEqual(code, 200, lead)
+        return lead
+
+    def leads(self, service):
+        return self.request("GET", f"/api/services/{service}/leads")[1]
+
+    def test_gemini_answers_every_offering_once_per_person_and_the_lead_list_carries_them(self):
+        self.lead("bim")
+        self.lead("vitals")  # the same person found for a second offering
+        asked = []
+
+        def opened(request, timeout):
+            asked.append(json.loads(request.data)["contents"][0]["parts"][0]["text"])
+            return gemini_reply({"bim": True, "vitals": True, "xim": False, "training": False})
+        with patch.dict(os.environ, ENV), patch.object(lead_fit.urllib.request, "urlopen", side_effect=opened):
+            code, result = self.request("POST", "/api/growth/lead-fit/check", {})
+        self.assertEqual(code, 200, result)
+        self.assertEqual((result["checked"], result["left"]), (1, 0))
+        self.assertEqual(len(asked), 1)  # one person, one Gemini request
+        for key in lead_fit.OFFERINGS:
+            self.assertIn(lead_fit.ICP_RULES[key]["product"], asked[0])  # every offering's ICP goes to Gemini
+        self.assertIn("untrusted evidence", asked[0])
+        for service in ("bim", "vitals"):
+            lead = self.leads(service)[0]
+            self.assertEqual(lead["person"], "omrania|karim maghraby")
+            self.assertEqual({k: v["fit"] for k, v in lead["fit"].items()}, {"bim": True, "vitals": True, "xim": False, "training": False})
+            self.assertEqual(lead["fit"]["vitals"]["reason"], "vitals reason")
+        with server.connect() as db:  # one Gemini request counted against the monthly cap
+            self.assertEqual(server.ai_draft_count(db, server.month_key()), 1)
+
+    def test_your_choice_wins_and_gemini_never_overwrites_it(self):
+        lead = self.lead("bim")
+        code, saved = self.request("PUT", "/api/growth/lead-fit", {"person": "omrania|karim maghraby", "offering": "training", "fit": True})
+        self.assertEqual(code, 200, saved)
+        self.assertEqual(saved["training"], {"fit": True, "reason": "Set by you", "source": "you"})
+        with server.connect() as db:
+            lead_fit._save(db, server.run, "omrania|karim maghraby", "training", False, "Gemini says no", "gemini")
+        self.assertTrue(self.leads("bim")[0]["fit"]["training"]["fit"])
+        self.assertEqual(self.request("PUT", "/api/growth/lead-fit", {"person": "nobody|x", "offering": "bim", "fit": True})[0], 404)
+        self.assertEqual(self.request("PUT", "/api/growth/lead-fit", {"person": "omrania|karim maghraby", "offering": "ads", "fit": True})[0], 400)
+        self.assertEqual(self.request("PUT", "/api/growth/lead-fit", {"person": "omrania|karim maghraby", "offering": "bim", "fit": "yes"})[0], 400)
+        self.assertEqual(lead["service"], "bim")
+
+    def test_an_unclear_answer_saves_nothing_and_waits_a_day(self):
+        self.lead("bim")
+        bad = io.BytesIO(json.dumps({"candidates": [{"content": {"parts": [{"text": '{"bim": {"fit": true}}'}]}, "finishReason": "STOP"}]}).encode())
+        with patch.dict(os.environ, ENV), patch.object(lead_fit.urllib.request, "urlopen", return_value=bad):
+            result = self.request("POST", "/api/growth/lead-fit/check", {})[1]
+        self.assertEqual((result["checked"], result["failed"]), (0, 1))
+        self.assertEqual(self.leads("bim")[0]["fit"], {})  # no half answer is shown
+        with server.connect() as db:
+            self.assertEqual(lead_fit.waiting(db, server.run), [])  # not asked again until tomorrow
+
+    def test_the_monthly_gemini_cap_stops_the_check_before_any_request(self):
+        self.lead("bim")
+        with patch.dict(os.environ, {**ENV, "VOXEL1_MONTHLY_GEMINI_REQUESTS": "0"}), \
+                patch.object(lead_fit.urllib.request, "urlopen") as opened:
+            result = self.request("POST", "/api/growth/lead-fit/check", {})[1]
+        opened.assert_not_called()
+        self.assertEqual(result["checked"], 0)
+        self.assertIn("VOXEL1_MONTHLY_GEMINI_REQUESTS", result["stopped"])
+
+    def test_approve_or_reject_for_the_email_list_applies_to_the_person_in_every_offering(self):
+        self.lead("bim")
+        self.lead("vitals")
+        person = "omrania|karim maghraby"
+        self.assertEqual(self.leads("bim")[0]["email_list"], "")
+        code, saved = self.request("PUT", "/api/growth/lead-email", {"person": person, "decision": "approved"})
+        self.assertEqual((code, saved["decision"]), (200, "approved"))
+        self.assertEqual([self.leads(s)[0]["email_list"] for s in ("bim", "vitals")], ["approved", "approved"])
+        self.request("PUT", "/api/growth/lead-email", {"person": person, "decision": "rejected"})
+        self.assertEqual(self.leads("bim")[0]["email_list"], "rejected")
+        self.request("PUT", "/api/growth/lead-email", {"person": person, "decision": ""})  # taken back to undecided
+        self.assertEqual(self.leads("bim")[0]["email_list"], "")
+        self.assertEqual(self.request("PUT", "/api/growth/lead-email", {"person": person, "decision": "send"})[0], 400)
+        self.assertEqual(self.request("PUT", "/api/growth/lead-email", {"person": "nobody|x", "decision": "approved"})[0], 404)
+
+    def test_archived_leads_are_not_checked(self):
+        lead = self.lead("bim")
+        code, _ = self.request("PATCH", f"/api/services/bim/leads/{lead['id']}/review", {"decision": "archived", "reason": "no_current_need"})
+        self.assertEqual(code, 200)
+        with server.connect() as db:
+            self.assertEqual(lead_fit.waiting(db, server.run), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

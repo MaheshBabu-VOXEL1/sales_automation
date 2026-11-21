@@ -20,6 +20,7 @@ const S = {
   page: "service", sel: "bim", view: "content", lead: null,
   feedNav: true,  // the top menu (Waiting for you; Leads, Emails, Content) shows by default; the V1 button hides it
   lf: "active", q: "", showDoneTasks: false,
+  lsvc: "all",  // Leads: one list for every offering, filtered by offering (sir, 21 Nov)
   af: { p: "all", s: "all", t: "all", show: false },
   open: {}, history: {}, busy: false, editor: null, contentStep: "all",
 };
@@ -210,7 +211,8 @@ function topbar() {
 const section = () => SECTIONS.some(([id]) => id === S.view) ? S.view : "content";
 function side() {
   // The Content feed picks offerings with its own selector.
-  $("side").hidden = S.page !== "service" || (section() === "content" && !S.lead);
+  // Leads are one list for all offerings, so the offering tabs show only inside a lead.
+  $("side").hidden = S.page !== "service" || (["content", "leads"].includes(section()) && !S.lead);
   $("side").innerHTML = SERVICES.map((s) => {
     const n = pendingDrafts(s.id).length;
     return `<button class="otab" type="button" data-sel="${s.id}" aria-current="${S.sel === s.id ? "page" : "false"}">
@@ -403,41 +405,109 @@ function findPanel(s) {
   </section>`;
 }
 
+// "Add to email list" decision on a lead: "approved", "rejected" or "" (not decided yet).
+const emailDecision = (l) => l.email_list || "";
 function leadFilter(l) {
   const active = (l.review_decision || "active") === "active";
-  if (S.lf === "excluded") return !active;
-  if (!active) return false;
-  if (S.lf === "ai") return Boolean(l.ai_screened);
-  if (S.lf === "new" || S.lf === "interested" || S.lf === "not_interested") return l.status === S.lf;
-  return true;
+  // Rejected: rejected for the email list, or rejected / archived earlier.
+  const rejected = !active || emailDecision(l) === "rejected";
+  if (S.lf === "rejected") return rejected;
+  if (rejected) return false;
+  if (S.lf === "approved") return emailDecision(l) === "approved";
+  if (emailDecision(l) === "approved") return false;
+  // To decide: leads Gemini has checked that fit at least one offering (sir, 21 Nov); the rest wait in their own filters.
+  if (S.lf === "waiting") return unchecked(l);
+  if (unchecked(l)) return false;
+  if (S.lf === "nofit") return !fitsOf(l).length;
+  return fitsOf(l).length > 0;
 }
 
 function nextStep(l) {
   return S.growth.items.filter((i) => i.lead_id === l.id && i.state === "pending").sort(byDue)[0];
 }
 
-function leads(s) {
-  const all = allLeads(s.id);
+// Every lead from every offering in one list (sir, 21 Nov: "one company can buy several services").
+// The same person at the same company, found for two offerings, is one lead with both offerings as tags.
+function mergedLeads() {
+  const byKey = new Map();
+  for (const s of SERVICES) for (const l of allLeads(s.id)) {
+    const key = l.person || `${(l.company || "").trim()}|${(l.contact_name || "").trim()}`.toLowerCase();
+    const seen = byKey.get(key), active = (x) => (x.review_decision || "active") === "active";
+    if (!seen) { byKey.set(key, { ...l, service: l.service || s.id, services: [s.id] }); continue; }
+    const services = seen.services.includes(s.id) ? seen.services : [...seen.services, s.id];
+    // Keep an active record as the one the card opens, so an archived copy does not hide a live lead.
+    byKey.set(key, !active(seen) && active(l) ? { ...l, service: l.service || s.id, services } : { ...seen, services });
+  }
+  return [...byKey.values()];
+}
+
+// The offerings a lead fits: its Yes answers (Gemini's or yours); before any answer, the offerings it was found for.
+const fitsOf = (l) => {
+  const fit = l.fit || {};
+  return Object.keys(fit).length ? SERVICES.map((s) => s.id).filter((id) => fit[id]?.fit) : (l.services || [l.service]);
+};
+const unchecked = (l) => !Object.keys(l.fit || {}).length;
+
+function leadList() {
+  const all = mergedLeads();
+  const inSvc = (l) => S.lsvc === "all" || fitsOf(l).includes(S.lsvc);
+  const shown = all.filter(inSvc);
   const q = S.q.trim().toLowerCase();
-  const list = all.filter((l) => leadFilter(l) && l.company.toLowerCase().includes(q))
+  const list = shown.filter((l) => leadFilter(l) && `${l.company} ${l.contact_name || ""}`.toLowerCase().includes(q))
     .sort((a, b) => STAGES.indexOf(detail(b.id).stage) - STAGES.indexOf(detail(a.id).stage) || b.id - a.id);
-  const count = (f) => { const prev = S.lf; S.lf = f; const n = all.filter(leadFilter).length; S.lf = prev; return n; };
-  const chips = [["active", "Active"], ["ai", "Gemini-screened"], ["new", "Needs review"], ["interested", "Interested"], ["not_interested", "Not interested"], ["excluded", "Rejected / archived"]]
-    .map(([v, label]) => `<button class="fchip" type="button" data-lf="${v}" aria-pressed="${S.lf === v}">${label} <span class="num">${count(v)}</span></button>`).join("");
-  return findPanel(s) + `<section class="panel">
-    <div class="panel-h"><div><h2>Leads</h2><span class="note">Open a lead to see why it is listed, set its stage and owner, plan next steps and review it.</span></div><input class="search" type="search" id="lead-q" placeholder="Find a company" aria-label="Find a company" value="${esc(S.q)}"></div>
-    <div class="filters"><div class="fgroup">${chips}</div></div>
-    <div class="lead-cards">${list.length ? (() => { const at = leadAt(list); return leadNav(list, at) + leadCard(list[at]); })() : `<p class="empty-cell">${all.length ? "No leads match this filter." : "No leads yet. Use Search companies or Add company."}</p>`}</div>
-  </section>`;
+  const count = (rows, f) => { const prev = S.lf; S.lf = f; const n = rows.filter(leadFilter).length; S.lf = prev; return n; };
+  const offer = [["all", "All offerings", count(all, "active")], ...SERVICES.map((s) => [s.id, s.name, count(all.filter((l) => fitsOf(l).includes(s.id)), "active")])]
+    .map(([v, label, n]) => `<button class="fchip" type="button" data-lsvc="${v}" aria-pressed="${S.lsvc === v}">${esc(label)} <span class="num">${n}</span></button>`).join("");
+  const status = [["active", "To decide"], ["approved", "Email list"], ["rejected", "Rejected"], ["waiting", "Not checked yet"], ["nofit", "No offering fits"]]
+    .map(([v, label]) => `<button class="fchip" type="button" data-lf="${v}" aria-pressed="${S.lf === v}">${label} <span class="num">${count(shown, v)}</span></button>`).join("");
+  // The team's search tools live on their own page, out of sir's way (sir, 21 Nov: no dashboard, no Find companies).
+  if (S.leadTools) return leadTools(all);
+  // A tapped line opens that lead's details, like a drawing in the Drawing Register app (sir, 21 Nov).
+  const open = S.leadOpen && all.find((l) => l.id === S.leadOpen);
+  if (open) return `<button type="button" class="btn lead-back" data-act="lead-close">‹ Back to the list</button>
+  <div class="lead-cards">${leadCard(open)}</div>`;
+  S.leadOpen = null;
+  // A plain list like a CRM: one line per person, 20 per page, page numbers below (sir, 21 Nov).
+  const pages = Math.max(1, Math.ceil(list.length / LEAD_PAGE));
+  S.leadPage = Math.min(Math.max(S.leadPage || 1, 1), pages);
+  const first = (S.leadPage - 1) * LEAD_PAGE, page = list.slice(first, first + LEAD_PAGE);
+  // Just the list: search box, filters, the lines and page numbers (sir, 21 Nov: no heading, dashboard or counters).
+  return `<section class="panel lead-list">
+    <div class="panel-h"><input class="search" type="search" id="lead-q" placeholder="Find a company or person" aria-label="Find a company or person" value="${esc(S.q)}"></div>
+    <div class="filters"><div class="fgroup"><span class="lbl">Offering</span>${offer}</div><div class="fgroup"><span class="lbl">Status</span>${status}</div></div>
+    ${list.length ? `<p class="lr-count">Showing ${first + 1}–${first + page.length} of ${list.length}</p>
+    <div class="lead-rows">${page.map(leadRow).join("")}</div>${leadPager(pages)}`
+      : `<p class="empty-cell">${!shown.length ? "No leads yet." : S.lf === "active" && count(shown, "waiting") ? "No leads ready yet. Gemini checks new leads a few a minute." : "No leads match this filter."}</p>`}
+  </section>
+  <p class="lead-tools-link"><button class="linkish" type="button" data-act="lead-tools">Team tools</button></p>`;
 }
-// One lead at a time, with left / right arrows, like the posts (sir, 17 Nov).
-function leadAt(list) {
-  let at = list.findIndex((l) => l.id === S.leadCur);
-  if (at < 0) at = Math.min(S.leadIdx || 0, list.length - 1);
-  S.leadCur = list[at].id; S.leadIdx = at;
-  return at;
+// Team tools, on their own page: Gemini's check of new leads, and searching for new companies per offering.
+function leadTools(all) {
+  const s = svc(S.sel);
+  const n = all.filter((l) => (l.review_decision || "active") === "active" && unchecked(l)).length;
+  const pick = SERVICES.map((x) => `<button class="fchip" type="button" data-tsvc="${x.id}" aria-pressed="${S.sel === x.id}">${esc(x.name)}</button>`).join("");
+  return `<button type="button" class="btn lead-back" data-act="lead-tools-close">‹ Back to the list</button>
+  <section class="panel"><div class="panel-b"><h3>Gemini check</h3><p class="note">${n ? `${n} lead${n === 1 ? "" : "s"} not checked by Gemini yet; checked automatically, a few a minute.` : "Every lead has been checked by Gemini."}</p>
+    ${n ? '<button class="btn" type="button" data-act="fit-check">Check up to 10 now</button>' : ""}</div></section>
+  <div class="filters"><div class="fgroup"><span class="lbl">Search for</span>${pick}</div></div>
+  ${findPanel(s)}`;
 }
-const leadNav = (list, at) => list.length < 2 ? "" : feedNav(list, at).replaceAll('data-act="feed-move"', 'data-act="lead-move"').replaceAll("post", "lead").replace('class="rf-step"', 'class="rf-step lead-step"');
+const LEAD_PAGE = 20;
+// One line per person: photo or initials, name, title and company, the offerings it fits; tapping opens the details.
+function leadRow(l) {
+  const tags = fitsOf(l).map((id) => svc(id)).filter(Boolean).map((s) => `<span class="lc-svc lr-tag lc-svc-${s.id}" title="${esc(s.name)}">${s.code}</span>`).join("");
+  const sub = [l.contact_title, l.contact_name ? l.company : ""].filter(Boolean).join(" · ") || [l.city, l.country].filter(Boolean).join(", ");
+  return `<button type="button" class="lead-row" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}">${leadAvatar(l)}
+    <span class="lr-main"><b>${esc(l.contact_name || l.company)}</b><small>${esc(sub)}</small></span><span class="lr-tags">${emailDecision(l) === "approved" ? '<span class="lr-ok">✓ Email list</span>' : emailDecision(l) === "rejected" ? '<span class="lr-no">Rejected</span>' : tags}</span><span class="lr-go" aria-hidden="true">›</span></button>`;
+}
+// Page numbers: first, last, and the pages around the current one.
+function leadPager(pages) {
+  if (pages < 2) return "";
+  const at = S.leadPage, nums = [...new Set([1, at - 1, at, at + 1, pages])].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
+  const btn = (n, label = n, extra = "") => `<button type="button" data-lpage="${n}" ${extra}>${label}</button>`;
+  const parts = nums.map((n, i) => (i && n - nums[i - 1] > 1 ? '<span class="lp-gap">…</span>' : "") + btn(n, n, n === at ? 'aria-current="page"' : ""));
+  return `<nav class="lead-pager" aria-label="Pages">${btn(at - 1, "‹", at === 1 ? "disabled" : 'aria-label="Previous page"')}${parts.join("")}${btn(at + 1, "›", at === pages ? "disabled" : 'aria-label="Next page"')}</nav>`;
+}
 const ICONS = {
   email: '<path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/>',
   phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1"/>',
@@ -455,42 +525,47 @@ function leadAvatar(l) {
   const pic = [l.contact_photo, l.company_logo].find((u) => /^https:\/\//.test(u || ""));
   return `<span class="lc-avatar">${pic ? `<img src="${esc(pic)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}<b>${initials}</b></span>`;
 }
-// One lead as a small card: photo, name, company, one-tap contact icons, and "Show more" for the rest; the card opens the lead.
+// A lead's details, kept to the basics (sir, 21 Nov): name, website, LinkedIn / Facebook / X, email and phone, the
+// Yes / No per offering, and one action: "Add to email list" with Approve or Reject.
 function leadCard(l) {
-  const d = detail(l.id), nx = nextStep(l);
-  const stage = d.stage === "lost" ? '<span class="badge cold">Lost</span>' : `<span class="lc-stage">${esc(STAGE_NAMES[d.stage])}</span>`;
   const web = /^https?:\/\//.test(l.website || "") ? l.website : "";
-  const https = (u) => /^https:\/\//.test(u || "");
-  const links = [
-    [l.email && `mailto:${encodeURIComponent(l.email)}`, "email", `Email ${l.email || ""}`],
-    [(l.contact_phone || l.phone) && `tel:${encodeURIComponent(l.contact_phone || l.phone)}`, "phone", `Call ${l.contact_phone || l.phone || ""}`],
-    [https(l.contact_linkedin) && l.contact_linkedin, "linkedin", `${l.contact_name || "Contact"} on LinkedIn`],
-    [https(l.company_linkedin) && l.company_linkedin, "linkedin", `${l.company} on LinkedIn`],
-    [https(l.company_instagram) && l.company_instagram, "instagram", `${l.company} on Instagram`],
-    [https(l.company_facebook) && l.company_facebook, "facebook", `${l.company} on Facebook`],
-    [https(l.company_twitter) && l.company_twitter, "x", `${l.company} on X`],
-    [web, "web", `Website ${web}`],
-  ].filter(([href]) => href);
-  const row = (label, value) => `<div class="lc-row"><span>${label}</span><div class="lc-val">${value}</div></div>`;
-  return `<article class="lead-card click" data-lead="${l.id}" tabindex="0" aria-label="Open ${esc(l.company)}">
-    <div class="lc-tags">${stage}${interestBadge(l)}</div>
+  const https = (u) => /^https:\/\//.test(u || "") ? u : "";
+  const short = (u) => u.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+  const link = (href, text) => `<a href="${esc(href)}" ${href.startsWith("http") ? 'target="_blank" rel="noopener noreferrer"' : ""}>${esc(text)}${href.startsWith("http") ? " ↗" : ""}</a>`;
+  const none = "<em>Not available</em>";
+  const row = (name, label, value) => `<div class="lc-row"><span><i class="lc-ri ${name}">${icon(name)}</i>${label}</span><div class="lc-val">${value || none}</div></div>`;
+  const phone = l.contact_phone || l.phone;
+  // Offering tags: the offerings this lead fits (one list for all offerings, sir 21 Nov).
+  const offers = fitsOf(l).map((id) => svc(id)).filter(Boolean)
+    .map((s) => `<span class="lc-svc lc-svc-${s.id}">${esc(s.name)}</span>`).join("") || '<span class="lc-svc lc-svc-none">No offering fits</span>';
+  // Yes / No per offering: Gemini's answer with its reason; a choice you make is kept and marked "you".
+  const fit = l.fit || {};
+  const fitRows = l.person ? `<div class="lc-fit"><p class="lc-fit-h">Which offerings fit</p>${unchecked(l) ? '<p class="lc-fit-wait">Gemini has not checked this lead yet.</p>' : ""}${SERVICES.map((s) => {
+    const a = fit[s.id], name = `fit-${l.id}-${s.id}`;
+    const radio = (value, label) => `<label><input type="radio" name="${name}" data-fit="${s.id}" data-person="${esc(l.person)}" value="${value}" ${a && a.fit === (value === "yes") ? "checked" : ""}> ${label}</label>`;
+    return `<div class="lc-fit-row"><b>${esc(s.name)}</b><span class="lc-fit-yn">${radio("yes", "Yes")}${radio("no", "No")}</span>${a ? `<small>${a.source === "you" ? "Set by you" : esc(a.reason)}</small>` : ""}</div>`;
+  }).join("")}</div>` : "";
+  const decision = emailDecision(l);
+  const decide = l.person ? `<div class="lc-decide"><p class="lc-fit-h">Add to email list</p>
+    <div class="lc-decide-btns"><button type="button" class="btn ${decision === "approved" ? "pri" : ""}" data-email="approved" data-person="${esc(l.person)}" aria-pressed="${decision === "approved"}">✓ Approve</button>
+    <button type="button" class="btn ${decision === "rejected" ? "danger" : ""}" data-email="rejected" data-person="${esc(l.person)}" aria-pressed="${decision === "rejected"}">✕ Reject</button></div>
+    <small>${decision === "approved" ? "On the email list. It goes to the email step next." : decision === "rejected" ? "Rejected: kept under Rejected. Tap Approve to change it." : "Approve to put this lead on the email list."}</small></div>` : "";
+  return `<article class="lead-card">
+    <div class="lc-top"><div class="lc-offers">${offers}</div></div>
     <header class="lc-person">${leadAvatar(l)}<div>
       <b>${esc(l.contact_name || "Contact not found")}</b>${l.contact_title ? `<small>${esc(l.contact_title)}</small>` : ""}
       <span class="lc-company">${esc(l.company)}</span>
-      <small>${esc([l.category && l.category !== "business" ? l.category : "", [l.city, l.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ") || "Location unknown")}</small></div></header>
-    <div class="lc-icons">${links.length ? links.map(([href, name, label]) => `<a class="lc-icon ${name}" href="${esc(href)}" ${href.startsWith("http") ? 'target="_blank" rel="noopener noreferrer"' : ""} title="${esc(label)}" aria-label="${esc(label)}">${icon(name)}</a>`).join("") : '<em class="muted">No contact links found</em>'}</div>
-    <details class="lc-more"${S.leadMore === l.id ? " open" : ""} data-more="${l.id}"><summary>Show more</summary>
-      <div class="lc-body">
-        ${row("Email", l.email ? `<a href="mailto:${encodeURIComponent(l.email)}">${esc(l.email)}</a>` : "<em>Not available</em>")}
-        ${row("Mobile", l.contact_phone ? `<a href="tel:${encodeURIComponent(l.contact_phone)}">${esc(l.contact_phone)}</a><small>${esc(l.contact_name || "Contact")}'s own number</small>` : "<em>Not available</em>")}
-        ${row("Phone", l.phone ? `<a href="tel:${encodeURIComponent(l.phone)}">${esc(l.phone)}</a><small>Company line</small>` : "<em>Not available</em>")}
-        ${row("Website", web ? `<a href="${esc(web)}" target="_blank" rel="noopener noreferrer">${esc(web.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))} ↗</a>` : "<em>Not available</em>")}
-        ${row("Why listed", `${esc(l.match_reason || "No reason recorded.")}${l.ai_screened ? "<small>Gemini: plausible buyer</small>" : ""}`)}
-        ${row("Next step", nx ? esc(nx.title) : "<em>None yet</em>")}
-        ${row("Owner", who(nx?.owner || d.owner))}
-      </div>
-      <button type="button" class="btn pri lc-open" data-lead="${l.id}">Open lead</button>
-    </details>
+      <small>${esc([l.city, l.country].filter(Boolean).join(", ") || "Location unknown")}</small></div></header>
+    <div class="lc-body">
+      ${row("email", "Email", l.email && link(`mailto:${encodeURIComponent(l.email)}`, l.email))}
+      ${row("phone", "Phone", phone && `${link(`tel:${encodeURIComponent(phone)}`, phone)}${l.contact_phone ? "" : "<small>Company line</small>"}`)}
+      ${row("web", "Website", web && link(web, short(web)))}
+      ${row("linkedin", "LinkedIn", [https(l.contact_linkedin) && link(l.contact_linkedin, l.contact_name ? `${l.contact_name.split(" ")[0]}'s profile` : "Profile"), https(l.company_linkedin) && link(l.company_linkedin, "Company page")].filter(Boolean).join(" · "))}
+      ${row("facebook", "Facebook", https(l.company_facebook) && link(l.company_facebook, short(l.company_facebook)))}
+      ${row("x", "X", https(l.company_twitter) && link(l.company_twitter, short(l.company_twitter)))}
+    </div>
+    ${fitRows}
+    ${decide}
   </article>`;
 }
 
@@ -1555,7 +1630,8 @@ function main() {
   const l = S.lead ? lead(S.lead) : null;
   if (l) { $("main").innerHTML = h + room(s, l); return; }
   if (section() === "content") { $("main").innerHTML = feed(); return; }
-  h += section() === "leads" ? leads(s) : section() === "emails" ? emails(s) : content(s);
+  if (section() === "leads") { $("main").innerHTML = leadList(); return; }
+  h += section() === "emails" ? emails(s) : content(s);
   $("main").innerHTML = h;
 }
 
@@ -1956,11 +2032,25 @@ async function act(el) {
   if (d.close) { $(d.close).close(); return; }
   if (d.sel) { S.page = "service"; S.sel = d.sel; S.lead = null; S.q = ""; S.lf = "active"; S.openPost = null; render(); return; }
   if (d.contentStep) { S.contentStep = d.contentStep; render(); return; }
-  if (d.view) { S.page = "service"; S.view = d.view; S.lead = null; window.scrollTo({ top: 0 }); render(); return; }
+  if (d.view) { S.page = "service"; S.view = d.view; S.lead = null; S.leadOpen = null; S.leadTools = false; window.scrollTo({ top: 0 }); render(); return; }
   if (d.goto) { const [sid, lid] = d.goto.split(":"); openLead(sid, Number(lid)); return; }
   if (d.lead) { openLead(S.sel, Number(d.lead)); return; }
-  if (d.lf) { S.lf = d.lf; render(); return; }
-  if (d.act === "lead-move") { S.leadCur = null; S.leadIdx = (S.leadIdx || 0) + Number(d.step); S.leadMore = null; render(); return; }
+  if (d.lf) { S.lf = d.lf; S.leadPage = 1; render(); return; }
+  // Offering filter on the one Leads list; picking one also makes it the offering "Find new companies" searches for.
+  if (d.lsvc) { S.lsvc = d.lsvc; if (d.lsvc !== "all") S.sel = d.lsvc; S.leadPage = 1; render(); return; }
+  if (d.lpage) { S.leadPage = Number(d.lpage); render(); window.scrollTo({ top: 0 }); return; }
+  if (d.lopen) { S.leadOpen = Number(d.lopen); S.leadMore = null; S.listY = window.scrollY; render(); window.scrollTo({ top: 0 }); return; }
+  if (d.act === "lead-close") { S.leadOpen = null; render(); window.scrollTo({ top: S.listY || 0 }); return; }
+  if (d.email) {
+    // "Add to email list": Approve or Reject; tapping the chosen one again takes it back to undecided.
+    const l = mergedLeads().find((x) => x.person === d.person), next = l && emailDecision(l) === d.email ? "" : d.email;
+    await run(() => api("/api/growth/lead-email", { method: "PUT", body: JSON.stringify({ person: d.person, decision: next }) }),
+      next === "approved" ? "Added to the email list." : next === "rejected" ? "Rejected." : "Decision taken back.").catch(() => {});
+    return;
+  }
+  if (d.act === "lead-tools") { S.leadTools = true; S.leadOpen = null; render(); window.scrollTo({ top: 0 }); return; }
+  if (d.act === "lead-tools-close") { S.leadTools = false; render(); window.scrollTo({ top: 0 }); return; }
+  if (d.tsvc) { S.sel = d.tsvc; render(); return; }
   if (d.af) { const [k, v] = d.af.split(":"); S.af[k] = v; render(); return; }
   if (d.item) {
     // In the one-post view, a decision that went through moves on to the next post.
@@ -2002,6 +2092,12 @@ async function act(el) {
       await run(() => api("/api/outlook/cancel", { method: "POST", body: JSON.stringify({ id: d.queue }) }), (r) => r.message).catch(() => {});
       return;
     case "back": S.lead = null; S.view = "leads"; render(); return;
+    case "fit-check": {
+      notice("Asking Gemini which offerings fit, up to 10 leads. This can take a minute.");
+      await run(() => api("/api/growth/lead-fit/check", { method: "POST", body: "{}" }), (r) =>
+        `Gemini checked ${r.checked} lead${r.checked === 1 ? "" : "s"}${r.failed ? `, ${r.failed} could not be checked (tried again tomorrow)` : ""}. ${r.left} left.${r.stopped ? " " + r.stopped : ""}`).catch(() => {});
+      return;
+    }
     case "pause": {
       const on = !settings(s.id).paused;
       await run(() => api(`/api/growth/settings/${s.id}`, { method: "PUT", body: JSON.stringify({ paused: on }) }), on ? `${s.name} paused.` : `${s.name} resumed.`).catch(() => {});
@@ -2248,7 +2344,7 @@ function busyButton(el) {
 document.addEventListener("click", (e) => {
   const el = e.target.closest("button, tr.click, .lead-card");
   if (!el || el.disabled || el.closest("form") && el.type === "submit") return;
-  if (el.matches("tr.click, .lead-card") && e.target.closest("a, button, select, input, details")) return;
+  if (el.matches("tr.click, .lead-card") && e.target.closest("a, button, select, input, label, details")) return;
   if (el.dataset.busy && S.busy) return;
   const done = el.dataset.busy ? busyButton(el) : () => {};
   act(el).catch((error) => notice(error.message, true)).finally(done);
@@ -2259,6 +2355,12 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("change", async (e) => {
   if (e.target.id === "show-approved") { S.af.show = e.target.checked; render(); }
   if (e.target.id === "show-done-tasks") { S.showDoneTasks = e.target.checked; render(); }
+  if (e.target.dataset?.fit) {
+    // Yes / No for one offering on a lead: your choice is saved and Gemini never changes it.
+    const { fit: offering, person } = e.target.dataset, yes = e.target.value === "yes";
+    await run(() => api("/api/growth/lead-fit", { method: "PUT", body: JSON.stringify({ person, offering, fit: yes }) }),
+      `${svc(offering).name}: ${yes ? "Yes" : "No"} saved.`).catch(() => {});
+  }
   if (e.target.id === "feed-target") { S.feedTarget = e.target.value; S.feedOpen = null; S.feedCur = null; S.feedIdx = 0; render(); }
   if (e.target.id === "interest") {
     const l = lead(S.lead), status = e.target.value;
@@ -2267,7 +2369,7 @@ document.addEventListener("change", async (e) => {
     await run(() => api(`/api/services/${l.service}/leads/${l.id}/status`, { method: "PATCH", body: JSON.stringify({ status, notes: note }) }), "Interest saved.").catch(() => {});
   }
 });
-document.addEventListener("input", (e) => { if (e.target.id === "lead-q") { S.q = e.target.value; render(); } });
+document.addEventListener("input", (e) => { if (e.target.id === "lead-q") { S.q = e.target.value; S.leadPage = 1; render(); } });
 // A lead card's "Show more" stays open when the screen redraws.
 document.addEventListener("toggle", (e) => { if (e.target.dataset?.more) S.leadMore = e.target.open ? Number(e.target.dataset.more) : (S.leadMore === Number(e.target.dataset.more) ? null : S.leadMore); }, true);
 // The upload box: picking the images makes the post.
