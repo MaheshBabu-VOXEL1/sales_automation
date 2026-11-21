@@ -963,6 +963,15 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .lead-svc { min-width: 0; max-width: 100%; height: 36px; padding: 0 32px 0 12px; border: 1px solid var(--line2); border-radius: 999px;
   background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23667085' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center;
   font: inherit; font-size: 14px; font-weight: 600; color: var(--fg); -webkit-appearance: none; appearance: none; cursor: pointer; }
+/* Leads list: search box with an "Edit ICP" button on its right */
+.panel-h.lead-q-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
+.panel-h.lead-q-row > .search { flex: 1 1 auto; min-width: 0; width: auto; height: 40px; }
+.icp-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px; border: 0; border-radius: 999px;
+  background: linear-gradient(135deg, #2F6FEB 0%, #6A4CF5 100%); color: #fff; font: inherit; font-size: 14px; font-weight: 600; letter-spacing: -.1px;
+  white-space: nowrap; cursor: pointer; box-shadow: 0 4px 12px rgba(63, 90, 240, .28); transition: transform .12s, box-shadow .12s, filter .12s; }
+.icp-btn:hover { filter: brightness(1.06); box-shadow: 0 6px 16px rgba(63, 90, 240, .34); }
+.icp-btn:active { transform: scale(.97); }
+.icp-btn:focus-visible { outline: 2px solid #6A4CF5; outline-offset: 2px; }
 .lead-tools-link { margin: 18px 0 8px; text-align: center; font-size: 12.5px; }
 .lc-person { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .lc-person > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

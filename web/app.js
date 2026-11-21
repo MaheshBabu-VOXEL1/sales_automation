@@ -475,7 +475,8 @@ function leadList() {
   const first = (S.leadPage - 1) * LEAD_PAGE, page = list.slice(first, first + LEAD_PAGE);
   // Just the list: search box, filters, the lines and page numbers (sir, 21 Nov: no heading, dashboard or counters).
   return `<section class="panel lead-list">
-    <div class="panel-h"><input class="search" type="search" id="lead-q" placeholder="Find a company or person" aria-label="Find a company or person" value="${esc(S.q)}"></div>
+    <div class="panel-h lead-q-row"><input class="search" type="search" id="lead-q" placeholder="Find a company or person" aria-label="Find a company or person" value="${esc(S.q)}">
+      <button type="button" class="icp-btn" data-act="icp" title="Edit ICP: ${esc(svc(S.lsvc === "all" ? S.sel : S.lsvc).name)}"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Edit ICP</button></div>
     <div class="filters"><div class="fgroup"><span class="lbl">Offering</span>${offer}</div><div class="fgroup"><span class="lbl">Status</span>${status}</div></div>
     ${list.length ? `<p class="lr-count">Showing ${first + 1}–${first + page.length} of ${list.length}</p>
     <div class="lead-rows">${page.map(leadRow).join("")}</div>${leadPager(pages)}`
