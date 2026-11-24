@@ -106,6 +106,18 @@ def fits(db, run):
     return out
 
 
+def checked_days(db, run):
+    """{person: "YYYY-MM-DD"}: the day (India time) Gemini first checked the lead, which is when it reached the list."""
+    ist = timezone(timedelta(hours=5, minutes=30))
+    out = {}
+    for row in run(db, "SELECT person, MIN(updated_at) AS first FROM lead_fit WHERE source='gemini' AND offering<>? GROUP BY person", (FAILED,)):
+        try:
+            out[row["person"]] = datetime.fromisoformat(str(row["first"])).astimezone(ist).date().isoformat()
+        except ValueError:
+            continue
+    return out
+
+
 def _save(db, run, person, offering, fit, reason, source, model=""):
     sql = """INSERT INTO lead_fit (person, offering, fit, reason, source, model, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(person, offering) DO UPDATE SET fit=excluded.fit, reason=excluded.reason, source=excluded.source,

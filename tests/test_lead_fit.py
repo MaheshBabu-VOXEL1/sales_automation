@@ -71,6 +71,7 @@ class LeadFitTest(unittest.TestCase):
             self.assertEqual(lead["person"], "omrania|karim maghraby")
             self.assertEqual({k: v["fit"] for k, v in lead["fit"].items()}, {"bim": True, "vitals": True, "xim": False, "training": False})
             self.assertEqual(lead["fit"]["vitals"]["reason"], "vitals reason")
+            self.assertEqual(lead["checked_on"], server.datetime.now(lead_fit.timezone(lead_fit.timedelta(hours=5, minutes=30))).date().isoformat())  # the day it reached the list
         with server.connect() as db:  # one Gemini request counted against the monthly cap
             self.assertEqual(server.ai_draft_count(db, server.month_key()), 1)
 
