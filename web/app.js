@@ -1489,7 +1489,7 @@ async function ownAct(d) {
       // Two taps instead of confirm(): some browsers (the in-app pane) block confirm popups.
       if (S.ownDeleting !== p.id) { S.ownDeleting = p.id; render(); return; }
       S.ownDeleting = null;
-      await run(() => api(`/api/growth/own-posts/${p.id}/delete`, { method: "POST", body: body() }), "Removed. Nothing will post.").catch(() => {});
+      await run(() => api(`/api/growth/own-posts/${p.id}/delete`, { method: "POST", body: body() }), "Removed. Nothing will post; the later posts moved up to fill its day.").catch(() => {});
       return;
     case "own-retry": {
       const unsure = p.results[d.platform]?.state === "uncertain";

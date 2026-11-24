@@ -125,6 +125,48 @@ class PostScheduleTest(unittest.TestCase):
         opened.assert_not_called()
         self.assertEqual(code, 409, result)
 
+    def three_planned(self):
+        for title in ("A", "B", "C"):
+            self.draft("xim", title)
+        code, result, _ = self.plan([{"n": 1, "date": day(2), "time": "18:30", "reason": "Mon"},
+                                     {"n": 2, "date": day(4), "time": "18:00", "reason": "Wed"},
+                                     {"n": 3, "date": day(6), "time": "16:00", "reason": "Fri"}])
+        self.assertEqual(code, 200, result)
+        return self.posts()
+
+    def test_removing_a_post_moves_the_later_posts_up_and_keeps_approval(self):
+        posts = self.three_planned()
+        slots = {t: posts[t]["scheduled_at"] for t in "ABC"}
+        c = posts["C"]
+        with server.connect() as db:  # C approved (approve needs a full post, so set it directly)
+            server.run(db, "UPDATE own_posts SET state='approved' WHERE id=?", (c["id"],))
+        a = posts["A"]
+        code, result = self.request("POST", f"/api/growth/own-posts/{a['id']}/delete", {"revision": a["revision"]})
+        self.assertEqual((code, result["moved_up"]), (200, 2), result)
+        posts, reasons = self.posts(), self.request("GET", "/api/growth")[1]["post_schedule"]
+        self.assertEqual((posts["B"]["scheduled_at"], posts["C"]["scheduled_at"]), (slots["A"], slots["B"]))
+        self.assertEqual((reasons[posts["B"]["id"]], reasons[posts["C"]["id"]]), ("Mon", "Wed"))  # the reason goes with the day
+        self.assertEqual(posts["C"]["state"], "approved")
+
+    def test_a_time_set_by_hand_and_a_post_already_posting_do_not_move(self):
+        posts = self.three_planned()
+        b, c = posts["B"], posts["C"]
+        self.request("PUT", f"/api/growth/own-posts/{b['id']}", {"revision": b["revision"], "title": "B", "date": day(5), "time": "09:00", "plan": b["plan"]})
+        with server.connect() as db:
+            server.run(db, "UPDATE own_posts SET state='approved', results='{\"facebook\": {\"state\": \"sending\"}}' WHERE id=?", (c["id"],))
+        a = posts["A"]
+        self.assertEqual(self.request("POST", f"/api/growth/own-posts/{a['id']}/delete", {"revision": a["revision"]})[1]["moved_up"], 0)
+        after = self.posts()
+        self.assertEqual((after["B"]["scheduled_at"][:10], after["C"]["scheduled_at"]), (day(5), c["scheduled_at"]))
+
+    def test_free_days_left_earlier_are_closed_up_in_order(self):
+        posts = self.three_planned()
+        free = (datetime.fromisoformat(posts["A"]["scheduled_at"]) - timedelta(days=1)).isoformat()
+        code, result = self.request("POST", "/api/growth/own-posts/fill-days", {"slots": [free]})
+        self.assertEqual((code, result["moved"]), (200, 3), result)
+        self.assertEqual(self.posts()["A"]["scheduled_at"], free)
+        self.assertEqual(self.request("POST", "/api/growth/own-posts/fill-days", {"slots": [self.posts()["B"]["scheduled_at"]]})[0], 400)  # a taken day
+
     def test_the_worker_plans_new_drafts_and_waits_30_minutes_after_a_try(self):
         with patch("urllib.request.urlopen") as opened:  # nothing without a time: no Gemini request
             self.assertEqual(post_schedule.tick(server)["scheduled"], 0)

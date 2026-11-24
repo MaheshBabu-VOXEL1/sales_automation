@@ -1280,6 +1280,15 @@ class Handler(BaseHTTPRequestHandler):
                         result = own_posts.create(db, run, payload)
                     elif len(parts) == 4 and method == "PUT":
                         result = own_posts.save(db, run, parts[3], payload)
+                    elif len(parts) == 5 and parts[4] == "delete" and method == "POST":
+                        # Removing a post ("Not approve"): the later posts move up one place each, so no day is left empty.
+                        import post_schedule
+                        removed = own_posts.get(db, run, parts[3])
+                        result = own_posts.delete(db, run, parts[3], payload)
+                        result["moved_up"] = post_schedule.fill_gap(db, run, removed)
+                    elif len(parts) == 4 and parts[3] == "fill-days" and method == "POST":
+                        import post_schedule
+                        result = post_schedule.fill_free_days(db, run, payload)
                     elif len(parts) == 5 and parts[4] in actions and method == "POST":
                         result = actions[parts[4]](db, run, parts[3], payload)
                     elif len(parts) == 5 and parts[4] == "test" and method == "POST":

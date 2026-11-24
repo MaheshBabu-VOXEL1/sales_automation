@@ -187,3 +187,66 @@ def schedule(api, payload):
                     (r["id"], when, reason, model, growth.stamp()))
         growth.event(db, api.run, "global", None, None, "own_posts_scheduled", {"count": len(mine), "model": model})
     return {"scheduled": len(mine), "posts": [{"id": r["id"], "title": r["title"], "scheduled_at": plan[n][0], "reason": plan[n][1]} for n, r in enumerate(mine, 1)]}
+
+
+MOVED_UP = "Moved up to fill the day of a removed post."
+
+
+def _movable(db, run, after):
+    """Posts that can move up: not yet posting, with the time Gemini chose (a time set by hand stays), after `after`."""
+    rows = run(db, """SELECT p.id, p.scheduled_at, p.revision, s.reason FROM own_posts p JOIN own_post_schedule s
+        ON s.post_id=p.id AND s.scheduled_at=p.scheduled_at
+        WHERE p.state IN ('draft','approved') AND p.results='{}' AND p.scheduled_at>? ORDER BY p.scheduled_at""", (after,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def fill_slot(db, run, free_at, free_reason=""):
+    """A post's day became free (it was removed): every later post moves up one place into the day before it, so the
+    order and the days of the week stay and the schedule just ends one post sooner. Approval is kept; nothing posts here.
+    Returns how many posts moved."""
+    import growth
+    if not free_at or datetime.fromisoformat(free_at) <= datetime.now(timezone.utc) + EARLIEST_GAP:
+        return 0
+    movable = _movable(db, run, free_at)
+    slots = [(free_at, free_reason or MOVED_UP)] + [(p["scheduled_at"], p["reason"]) for p in movable]
+    moved = 0
+    for post, (when, reason) in zip(movable, slots):
+        changed = run(db, "UPDATE own_posts SET scheduled_at=?, revision=revision+1, updated_at=? WHERE id=? AND revision=? AND results='{}'",
+                      (when, growth.stamp(), post["id"], post["revision"]))
+        if changed.rowcount != 1:
+            raise growth.Conflict("A post changed while the schedule was being closed up. Reload and try again.")
+        run(db, "UPDATE own_post_schedule SET scheduled_at=?, reason=? WHERE post_id=?", (when, reason, post["id"]))
+        moved += 1
+    return moved
+
+
+def fill_gap(db, run, removed):
+    """After a post is removed: its day goes to the next post, and so on down the line."""
+    import growth
+    row = run(db, "SELECT reason, scheduled_at FROM own_post_schedule WHERE post_id=?", (removed["id"],)).fetchone()
+    reason = row["reason"] if row and row["scheduled_at"] == removed["scheduled_at"] else ""
+    run(db, "DELETE FROM own_post_schedule WHERE post_id=?", (removed["id"],))
+    moved = fill_slot(db, run, removed["scheduled_at"], reason)
+    if moved:
+        growth.event(db, run, removed["service"], None, None, "own_posts_moved_up", {"removed": removed["id"], "moved": moved})
+    return moved
+
+
+def fill_free_days(db, run, payload):
+    """Close up days that became free earlier (given as times); the earliest first. Used once for posts removed before
+    the gaps were filled automatically."""
+    slots = payload.get("slots")
+    if not isinstance(slots, list) or not 0 < len(slots) <= 30 or not all(isinstance(s, str) for s in slots):
+        raise ValueError("Give the free times.")
+    taken = {r["scheduled_at"] for r in run(db, "SELECT scheduled_at FROM own_posts WHERE scheduled_at<>''")}
+    moved = 0
+    for slot in sorted(slots):
+        try:
+            at = datetime.fromisoformat(slot).astimezone(timezone.utc).isoformat(timespec="seconds")
+        except ValueError:
+            raise ValueError(f"{slot} is not a date and time.") from None
+        if at in taken:
+            raise ValueError(f"{slot} already has a post.")
+        moved += fill_slot(db, run, at)
+        taken = {r["scheduled_at"] for r in run(db, "SELECT scheduled_at FROM own_posts WHERE scheduled_at<>''")}
+    return {"moved": moved}
