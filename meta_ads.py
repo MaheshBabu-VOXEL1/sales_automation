@@ -333,10 +333,17 @@ def due(api, released):
     now = datetime.now(timezone.utc)
     with closing(api.connect()) as db:
         posts = [own_posts.get(db, api.run, r["id"]) for r in api.run(db, "SELECT id FROM own_posts WHERE state IN ('approved','done') AND scheduled_at<>''")]
+        try:  # "Ad posts" switched off in Agent settings: no ad is made or started (a running one can still be stopped)
+            import ad_plan
+            allowed = ad_plan.enabled(db, api.run)
+        except Exception:
+            allowed = True
     for post in posts:
         if not settings(post["ad"])["on"] or post["service"] not in released or datetime.fromisoformat(post["scheduled_at"]) > now:
             continue
         state = json.loads(post["ad_result"]).get("state", "")
+        if not allowed and state in ("", "paused"):
+            continue
         try:
             if state == "":
                 post = create_paused(api, post["id"])

@@ -984,11 +984,12 @@ class Handler(BaseHTTPRequestHandler):
                     rows = run(db, "SELECT * FROM leads WHERE service = ? ORDER BY updated_at DESC, id DESC", (service,)).fetchall()
                     # Each lead carries its person key (one person shows once in the Leads list) and the Yes / No per offering.
                     fit, decided, opened = lead_fit.fits(db, run), lead_fit.email_list(db, run), lead_fit.seen(db, run)
+                    checked = lead_fit.checked_days(db, run)
                     leads = []
                     for row in rows:
                         person = lead_fit.person_key(row["company"], row["contact_name"])
                         leads.append({**dict(row), "person": person, "fit": fit.get(person, {}), "email_list": decided.get(person, ""),
-                                      "new": lead_fit.is_new(row, person, opened)})
+                                      "new": lead_fit.is_new(row, person, opened), "checked_on": checked.get(person, "")})
                     return self.respond(200, leads)
                 if len(parts) == 6 and parts[3] == "leads" and parts[5] == "history":
                     rows = run(db, "SELECT event, detail_json, created_at FROM lead_events WHERE lead_id=? AND service=? ORDER BY id DESC", (int(parts[4]), service)).fetchall()
@@ -1226,6 +1227,12 @@ class Handler(BaseHTTPRequestHandler):
                 with connect() as db:
                     self.respond(200, lead_fit.set_by_you(db, run, self.read_json()))
                 return True
+            if parts[2:] == ["ad-posts"] and method == "PUT":
+                # The "Ad posts" switch in Agent settings: on, Gemini picks one post of every 5 for an ad; off, no ads.
+                import ad_plan
+                with connect() as db:
+                    self.respond(200, ad_plan.set_enabled(db, run, self.read_json()))
+                return True
             if parts[2:] == ["lead-seen"] and method == "PUT":
                 # Someone opened a new lead: its green dot goes away for everyone.
                 with connect() as db:
@@ -1289,6 +1296,10 @@ class Handler(BaseHTTPRequestHandler):
                     elif len(parts) == 4 and parts[3] == "fill-days" and method == "POST":
                         import post_schedule
                         result = post_schedule.fill_free_days(db, run, payload)
+                    elif len(parts) == 6 and parts[4] == "ad" and parts[5] in ("approve", "cancel") and method == "POST":
+                        # A person approves the recommended ad (or takes it back before Meta has made it).
+                        import ad_plan
+                        result = (ad_plan.approve_ad if parts[5] == "approve" else ad_plan.cancel_ad)(db, run, parts[3], payload)
                     elif len(parts) == 5 and parts[4] in actions and method == "POST":
                         result = actions[parts[4]](db, run, parts[3], payload)
                     elif len(parts) == 5 and parts[4] == "test" and method == "POST":
@@ -1454,6 +1465,9 @@ def worker_tick() -> None:
     steps.append(("lead_fit.tick", lambda: lead_fit.tick(sys.modules[__name__])))
     import post_schedule
     steps.append(("post_schedule.tick", lambda: post_schedule.tick(sys.modules[__name__])))
+    # Gemini chooses which published post should get the next ad, when the choice changes (nothing is spent).
+    import ad_plan
+    steps.append(("ad_plan.gemini_tick", lambda: ad_plan.gemini_tick(sys.modules[__name__])))
     failed = []
     for name, step in steps:
         try:

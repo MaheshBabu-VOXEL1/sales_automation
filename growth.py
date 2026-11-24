@@ -40,6 +40,8 @@ def init(db, run, identity):
     own_posts.init(db, run)
     import post_schedule
     post_schedule.init(db, run)
+    import ad_plan
+    ad_plan.init(db, run)
     run(db, """CREATE TABLE IF NOT EXISTS content_workflow (
         item_id BIGINT PRIMARY KEY, brief TEXT NOT NULL DEFAULT '',
         reviewed INTEGER NOT NULL DEFAULT 0, scheduled_at TEXT NOT NULL DEFAULT '',
@@ -95,11 +97,13 @@ def snapshot(db, run):
     import automation
     import content_rhythm
     import own_posts
+    import ad_plan
+    own = own_posts.snapshot(db, run)
     workflow, campaigns, jobs, rhythm_settings, settings, items, lead_details = fetch_many(db, run, [
         ("SELECT * FROM content_workflow",), ("SELECT * FROM agent_campaigns",),
         ("SELECT * FROM agent_jobs ORDER BY day DESC, updated_at DESC LIMIT 250",), ("SELECT * FROM growth_rhythm_settings",),
         ("SELECT * FROM growth_settings",), ("SELECT * FROM growth_items ORDER BY id DESC",), ("SELECT * FROM growth_leads",)])
-    return {"content_rhythm": content_rhythm.snapshot(db, run), "own_posts": own_posts.snapshot(db, run), "post_schedule": __import__("post_schedule").reasons(db, run), "content_workflow": [dict(r) for r in workflow],
+    return {"content_rhythm": content_rhythm.snapshot(db, run), "own_posts": own, "post_schedule": __import__("post_schedule").reasons(db, run), "ad_plan": ad_plan.advice(own, pick=ad_plan.saved_pick(db, run), enabled=ad_plan.enabled(db, run)), "content_workflow": [dict(r) for r in workflow],
             "sales_progress": automation.progress(db, run),
             "campaigns": [{"service": r["service"], **json.loads(r["config"])} for r in campaigns],
             "jobs": [dict(r) for r in jobs],

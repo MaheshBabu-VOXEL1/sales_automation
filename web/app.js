@@ -449,12 +449,35 @@ const fitsOf = (l) => {
 };
 const unchecked = (l) => !Object.keys(l.fit || {}).length;
 
+// The day a lead reached the list: when Gemini checked it (India time); before that, the day it was found.
+const leadDayOf = (l) => l.checked_on || (l.discovered_at ? new Date(l.discovered_at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : "");
+const dayName = (d) => {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const yesterday = new Date(Date.now() - 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const at = new Date(`${d}T12:00:00+05:30`), opts = { day: "numeric", month: "short", timeZone: "Asia/Kolkata" };
+  if (d.slice(0, 4) !== today.slice(0, 4)) opts.year = "numeric";
+  const short = at.toLocaleDateString("en-IN", opts);
+  return d === today ? `Today · ${short}` : d === yesterday ? `Yesterday · ${short}` : `${at.toLocaleDateString("en-IN", { weekday: "short", timeZone: "Asia/Kolkata" })}, ${short}`;
+};
+// ‹ day › like the posts' arrows: ‹ goes to the day before that has leads, › to the day after; the date box jumps to any day.
+function leadDayBar(days, n) {
+  const at = S.leadDay, i = days.indexOf(at);
+  const older = at ? days.find((d) => d < at) : days[0], newer = at ? [...days].reverse().find((d) => d > at) : "";
+  const arrow = (to, label, sign) => `<button type="button" class="ld-step" data-lday="${to || ""}" ${to ? "" : "disabled"} aria-label="${label}">${sign}</button>`;
+  // One small line like the posts' ‹ 13/18 ›; the calendar icon opens a date picker to jump to any day.
+  return `<div class="lead-day">${arrow(older, "Day before", "‹")}<span class="ld-now"><b>${at ? esc(dayName(at)) : "All days"}</b> <small>· ${n} lead${n === 1 ? "" : "s"}</small></span>${arrow(newer, "Day after", "›")}
+    <label class="ld-cal" title="Go to a day"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M16 3v3M8 3v3M3 10h18"/></svg><input type="date" id="lead-day" value="${esc(at || "")}" aria-label="Go to a day"></label></div>`;
+}
 function leadList() {
   const all = mergedLeads();
   const inSvc = (l) => S.lsvc === "all" || fitsOf(l).includes(S.lsvc);
   const shown = all.filter(inSvc);
   const q = S.q.trim().toLowerCase();
-  const list = shown.filter((l) => leadFilter(l) && `${l.company} ${l.contact_name || ""}`.toLowerCase().includes(q))
+  const matching = shown.filter((l) => leadFilter(l) && `${l.company} ${l.contact_name || ""}`.toLowerCase().includes(q));
+  // Leads by day (newest day first); the list opens on the latest day, "All days" shows everything.
+  const days = [...new Set(matching.map(leadDayOf).filter(Boolean))].sort().reverse();
+  if (S.leadDay === undefined) S.leadDay = days[0] || "";
+  const list = matching.filter((l) => !S.leadDay || leadDayOf(l) === S.leadDay)
     .sort((a, b) => STAGES.indexOf(detail(b.id).stage) - STAGES.indexOf(detail(a.id).stage) || b.id - a.id);
   const count = (rows, f) => { const prev = S.lf; S.lf = f; const n = rows.filter(leadFilter).length; S.lf = prev; return n; };
   // Offering filter as a dropdown; each choice shows how many leads it has under the status picked below.
@@ -479,9 +502,10 @@ function leadList() {
     <div class="panel-h lead-q-row"><input class="search" type="search" id="lead-q" placeholder="Find a company or person" aria-label="Find a company or person" value="${esc(S.q)}">
       <button type="button" class="icp-btn" data-act="icp" title="Edit ICP: ${esc(svc(S.lsvc === "all" ? S.sel : S.lsvc).name)}"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Edit ICP</button></div>
     <div class="filters"><div class="fgroup"><span class="lbl">Offering</span>${offer}</div><div class="fgroup"><span class="lbl">Status</span>${status}</div></div>
+    ${leadDayBar(days, list.length)}
     ${list.length ? `<p class="lr-count">Showing ${first + 1}–${first + page.length} of ${list.length}</p>
     <div class="lead-rows">${page.map(leadRow).join("")}</div>${leadPager(pages)}`
-      : `<p class="empty-cell">${!shown.length ? "No leads yet." : S.lf === "active" && count(shown, "waiting") ? "No leads ready yet. Gemini checks new leads a few a minute." : "No leads match this filter."}</p>`}
+      : `<p class="empty-cell">${!shown.length ? "No leads yet." : S.leadDay && matching.length ? "No leads on this day. Use ‹ › to go to a day with leads." : S.lf === "active" && count(shown, "waiting") ? "No leads ready yet. Gemini checks new leads a few a minute." : "No leads match this filter."}</p>`}
   </section>
   <p class="lead-tools-link"><button class="linkish" type="button" data-act="lead-tools">Team tools</button></p>`;
 }
@@ -985,6 +1009,7 @@ function agentPage() {
       <span class="rf-select"><select id="ag-service" aria-label="Offering">${SERVICES.map((s) => `<option value="${s.id}" ${service === s.id ? "selected" : ""}>${esc(svc(s.id).name)}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></header>
     <div class="ag-body">
     <section class="ag-card">${agToggle("active", "Agent active", "Drafts new posts on schedule")}${agToggle("auto_publish", "Auto-publish approved posts", a.auto_publish ? "On: approved posts publish at their time" : "Off: approved posts wait for you to release")}</section>
+    <section class="ag-card"><div class="ag-row"><span><b>Ad posts</b><small>${S.growth.ad_plan?.enabled ? `On: after every ${S.growth.ad_plan.round || 5} posts Gemini recommends one for an ad (all offerings)` : "Off: no ads are recommended or run"}</small></span><button type="button" class="ag-switch" role="switch" aria-checked="${Boolean(S.growth.ad_plan?.enabled)}" aria-label="Ad posts" data-act="own-ad-switch" data-busy="…"></button></div></section>
     <section class="ag-card"><h3>Goal</h3>
       <div class="ag-seg" role="radiogroup" aria-label="Goal">${["Leads", "Awareness", "Enquiries"].map((g) => `<button type="button" role="radio" aria-checked="${a.goal === g}" data-act="ag-goal" data-goal="${g}">${g}</button>`).join("")}</div>
       <div class="ag-two"><label>Monthly target<input type="number" min="0" max="100000" inputmode="numeric" data-ag="monthly_target" value="${esc(a.monthly_target)}"></label>
@@ -1283,6 +1308,36 @@ function ownNewBox() {
       <span>+</span><b>Upload images</b><small>or ZIP</small></label>
     </section>`;
 }
+// The product's plan for paid ads: the ad running now, or the post it recommends for the next one; it starts only when a person approves.
+function ownAdPlan() {
+  const a = S.growth.ad_plan;
+  if (!a || a.kind === "off") return "";  // Ad posts switched off in Agent settings: no card
+  const p = a.post_id ? ownPost(a.post_id) : null, money = `Rs. ${Number(a.budget).toLocaleString("en-IN")} for ${a.days} days`;
+  const see = p ? `<button type="button" class="rf-btn" data-act="own-ad-see" data-id="${p.id}">See the post</button>` : "";
+  const start = a.published ? "Starts within the hour" : "Starts at the post's time";
+  const states = { waiting: start, creating: "Being made", paused: a.live ? start : "Made, paused", active: "Running" };
+  let body = "";
+  if (a.kind === "running") {
+    body = `<b>Ad now: ${esc(a.title)}</b><small>${esc(states[a.state] || a.state)}${a.until ? ` · until ${esc(contentTime(a.until))}` : ""}. The next ad is recommended when it ends; one ad runs at a time.</small>
+      ${a.live ? "" : `<small class="st-note">Spending is switched off, so nothing is charged until it is switched on.</small>`}
+      <div class="own-actions">${see}${p && ["waiting", "failed"].includes(a.state) ? `<button type="button" class="rf-btn" data-act="own-ad-cancel" data-id="${p.id}" data-busy="Cancelling…">Cancel ad</button>` : ""}</div>`;
+  } else if (a.kind === "recommend" && p) {
+    // The post Gemini picked from the last 5, shown as it looks, with one button to make it the ad.
+    const slot = ["portrait", "square", "slide1", "landscape"].find((s) => p.images[s]);
+    const caption = (p.plan.instagram?.caption || p.plan.facebook?.caption || "").trim();
+    body = `<b>${a.by === "gemini" ? "Gemini recommends this post for the next ad" : "Best post for the next ad"}</b>
+      <div class="ad-pick">${slot ? `<img src="${ownImg(p, slot)}" alt="${esc(p.title)}">` : ""}<div><b>${esc(p.title)}</b>${caption ? `<p class="ig-cap clamp">${esc(caption)}</p>` : ""}</div></div>
+      <small>${a.by === "gemini" ? "Why: " : ""}${esc(a.reason)}</small><small>${esc(money)}, Learn more button.</small>
+      <div class="own-actions">${see}<button type="button" class="rf-btn dark" data-act="own-ad-approve" data-id="${p.id}" data-busy="Starting…">Ad post</button></div>`;
+  } else if (a.kind === "collecting") {
+    // Progress to the next pick: one dot per post since the last ad.
+    body = `<b>Next ad</b><span class="ad-dots" aria-label="${a.count} of ${a.round} posts">${Array.from({ length: a.round }, (_, i) => `<i class="${i < a.count ? "on" : ""}"></i>`).join("")}</span><small>${esc(a.reason)}</small>`;
+  } else {
+    body = `<b>Next ad</b><small>${esc(a.reason)}</small>`;
+  }
+  const tips = (a.tips || []).map((t) => `<li>${esc(t)}</li>`).join("");
+  return `<section class="ag-card own-plan">${body}${tips ? `<ul class="own-tips">${tips}</ul>` : ""}</section>`;
+}
 // A ZIP of images (as sir's designer sends them) is opened in the browser: the PNG and JPEG files inside are used,
 // anything else (folders, __MACOSX, notes) is skipped. Reads the ZIP's central directory, so sizes are always known.
 async function ownUnzip(zip) {
@@ -1436,7 +1491,7 @@ function ownFeed() {
     <header class="rf-top"><div class="rf-brandrow"><div class="rf-brand"><button type="button" class="rf-logo" data-act="feed-nav" aria-label="${S.feedNav ? "Hide" : "Show"} the menu (Leads, Emails, Content)" aria-expanded="${Boolean(S.feedNav)}">V1</button><b>Growth Engine</b></div>
       <span class="rf-tools"><button type="button" class="rf-gear" data-act="ag-open" aria-label="Agent settings"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button><span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></span></div>
       <nav class="rf-tabs" aria-label="Post status">${OWN_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${pool.filter((p) => ownTab(p) === id).length}</span></button>`).join("")}</nav></header>
-    <div class="rf-main own-main">${tab === "review" ? ownNewBox() : ""}
+    <div class="rf-main own-main">${ownAdPlan()}${tab === "review" ? ownNewBox() : ""}
       ${list.length ? (() => { const at = ownAt(list); return ownStep(list, at) + ownCard(list[at]); })() : `<div class="rf-empty"><b>Nothing here</b><span>${tab === "review" ? "Upload the images above to make a post." : tab === "approved" ? "Approved posts wait here for their time." : "Published posts appear here with their links."}</span></div>`}</div>
     <footer class="rf-foot"><span><b>${approved.length}</b> approved · ${on.length ? `auto-publish on for ${esc(on.map((s) => s.name).join(", "))}` : "auto-publish off"}</span><span>${next ? `Next post ${esc(contentTime(next))}` : "Nothing scheduled"}</span></footer></div>`;
 }
@@ -1445,6 +1500,26 @@ async function ownAct(d) {
   switch (d.act) {
     case "own-more": S.ownFull = { ...(S.ownFull || {}), [p.id]: !(S.ownFull || {})[p.id] }; render(); return;
     case "own-view": S.ownView = { ...(S.ownView || {}), [p.id]: d.slot }; render(); return;
+    case "own-ad-see": {
+      // Open the tab that holds the post and show it.
+      S.feedTab = ownTab(p); S.feedTarget = "all"; S.ownCur = p.id; render();
+      return;
+    }
+    case "own-ad-approve":
+      if (!confirm(`Post "${p.title}" as an ad: Rs. ${Number(S.growth.ad_plan?.budget || 1500).toLocaleString("en-IN")} for ${S.growth.ad_plan?.days || 5} days?`)) return;
+      await run(() => api(`/api/growth/own-posts/${p.id}/ad/approve`, { method: "POST", body: body() }),
+        S.growth.ad_plan?.live ? "Ad posted. It starts within the hour." : "Ad set up. Spending is switched off on the server, so it is made paused and charges nothing.").catch(() => {});
+      return;
+    case "own-ad-switch": {
+      // "Ad posts" in Agent settings: on, Gemini recommends one of every 5 posts for an ad; off, no ad card and no ads.
+      const on = !S.growth.ad_plan?.enabled;
+      if (on && !confirm("Switch ad posts on? After every 5 posts Gemini recommends one for an ad; it runs only when you press Ad post.")) return;
+      await run(() => api("/api/growth/ad-posts", { method: "PUT", body: JSON.stringify({ on }) }), on ? "Ad posts are on." : "Ad posts are off.").catch(() => {});
+      return;
+    }
+    case "own-ad-cancel":
+      await run(() => api(`/api/growth/own-posts/${p.id}/ad/cancel`, { method: "POST", body: body() }), "Ad cancelled.").catch(() => {});
+      return;
     case "own-img-x": {
       // Take one image off the draft; the platforms that used it are switched off by the server.
       if (!confirm("Remove this image from the post?")) return;
@@ -2073,6 +2148,7 @@ async function act(el) {
   // Offering filter on the one Leads list; picking one also makes it the offering "Find new companies" searches for.
   if (d.lsvc) { S.lsvc = d.lsvc; if (d.lsvc !== "all") S.sel = d.lsvc; S.leadPage = 1; render(); return; }
   if (d.lpage) { S.leadPage = Number(d.lpage); render(); window.scrollTo({ top: 0 }); return; }
+  if (d.lday !== undefined) { S.leadDay = d.lday === "all" ? "" : d.lday; S.leadPage = 1; render(); return; }
   if (d.lopen) {
     S.leadOpen = Number(d.lopen); S.leadMore = null; S.listY = window.scrollY;
     // Opening a new lead clears its green dot for everyone (on the screen at once, then saved).
@@ -2398,6 +2474,7 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("change", async (e) => {
   if (e.target.id === "show-approved") { S.af.show = e.target.checked; render(); }
   if (e.target.id === "show-done-tasks") { S.showDoneTasks = e.target.checked; render(); }
+  if (e.target.id === "lead-day") { S.leadDay = e.target.value || ""; S.leadPage = 1; render(); return; }
   if (e.target.id === "lead-svc") {
     // Offering dropdown on the Leads list; the chosen offering is also the one Team tools searches for.
     S.lsvc = e.target.value; if (S.lsvc !== "all") S.sel = S.lsvc; S.leadPage = 1; render(); return;

@@ -954,6 +954,18 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .lr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .lr-main b, .lr-main small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lr-main b { font-size: 14.5px; font-weight: 600; }
+/* Leads by day: ‹ day › arrows, a date box and All days */
+.lead-day { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 2px 0 0; }
+.ld-step { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 22px; line-height: 1; color: var(--fg, #101828); cursor: pointer; }
+.ld-step:hover:not(:disabled) { background: var(--bg2, #F2F4F7); }
+.ld-step:disabled { color: var(--line2, #D0D5DD); cursor: default; }
+.ld-now { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.ld-now b { font-weight: 600; }
+.ld-now small { font-size: 12.5px; color: var(--muted, #667085); }
+.ld-cal { position: relative; display: grid; place-items: center; width: 30px; height: 30px; margin-left: 2px; border-radius: 50%; color: var(--muted, #667085); cursor: pointer; }
+.ld-cal:hover { background: var(--bg2, #F2F4F7); color: var(--fg, #101828); }
+.ld-cal input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.ld-cal input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 /* A new lead nobody has opened yet: bold name and a green dot, like an unread chat */
 .lead-row.is-new .lr-main b { font-weight: 800; color: var(--fg, #101828); }
 .lead-row.is-new .lr-main small { color: var(--fg, #344054); }
@@ -1030,3 +1042,18 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .lc-row em { font-style: normal; color: var(--muted); }
 .lc-open { width: 100%; margin-top: 4px; }
 @media (max-width: 520px) { .lead-cards { padding: 12px; } .lead-card { padding: 16px; } }
+
+/* Own posts: the product's plan for the next ad, above the posts */
+.own-plan { display: grid; gap: 6px; border-left: 3px solid var(--rf-blue); }
+.own-plan b { font-size: 14.5px; color: var(--rf-navy); }
+.own-plan small { font-size: 12.5px; color: var(--rf-ink2); }
+.own-plan .own-actions { justify-content: flex-end; }
+/* The post Gemini recommends for the next ad, and the dots counting posts since the last ad */
+.ad-pick { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; align-items: start; }
+.ad-pick img { width: 96px; height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--rf-line); background: var(--rf-bg); }
+.ad-pick > div { display: grid; gap: 4px; min-width: 0; }
+.ad-pick .ig-cap { font-size: 13px; }
+.ad-dots { display: flex; gap: 6px; }
+.ad-dots i { width: 10px; height: 10px; border-radius: 50%; background: #D0D5DD; }
+.ad-dots i.on { background: var(--rf-blue, #2F6FEB); }
+.own-tips { margin: 2px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--rf-muted); }

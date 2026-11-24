@@ -48,7 +48,13 @@ class FakeMeta:
 
 
 class MetaAdsTest(unittest.TestCase):
-    setUp, tearDown, request = test_social_publish.FacebookPublishTest.setUp, test_social_publish.FacebookPublishTest.tearDown, test_social_publish.FacebookPublishTest.request
+    tearDown, request = test_social_publish.FacebookPublishTest.tearDown, test_social_publish.FacebookPublishTest.request
+
+    def setUp(self):
+        test_social_publish.FacebookPublishTest.setUp(self)
+        # These tests are about making ads, so "Ad posts" (off by default) is switched on.
+        code, body = self.request("PUT", "/api/growth/ad-posts", {"on": True})
+        self.assertEqual(code, 200, body)
 
     def made(self, ad=AD, story=False, link="https://voxel1.com/live/"):
         post = self.request("POST", "/api/growth/own-posts", {"service": "xim"})[1]
