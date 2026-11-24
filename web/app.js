@@ -1000,7 +1000,17 @@ const ACCOUNTS = [["facebook", "Facebook Page", "Publishes approved posts"], ["i
 const connectedAccounts = () => `<section class="ag-card"><div class="ag-head"><h3>Connected accounts</h3><small>All offerings</small></div>
   ${ACCOUNTS.map(([id, label, use]) => { const ready = (id === "facebook" ? S.growth.facebook : S.growth.social?.[id])?.configured;
     return `<div class="ag-row"><span><b>${label}</b><small>${ready ? use : "Not set up: add its keys to the server"}</small></span><button type="button" class="rf-btn" data-act="ag-account-check" data-account="${id}" data-busy="Checking…" ${ready ? "" : "disabled"}>Check</button></div>`; }).join("")}
-  <p class="ag-note">Check confirms which account is connected. Nothing is posted to Instagram or X.</p></section>`;
+  ${linkedinRow()}
+  <p class="ag-note">Check confirms which account is connected. Nothing is posted.</p></section>`;
+// LinkedIn is connected by a page admin clicking Allow once; LinkedIn's access runs out after about 60 days unless it renews itself.
+function linkedinRow() {
+  const l = S.growth.linkedin || {};
+  if (!l.configured) return `<div class="ag-row"><span><b>LinkedIn page</b><small>Not set up: add the LinkedIn app keys to the server</small></span><button type="button" class="rf-btn" disabled>Connect</button></div>`;
+  if (!l.connected) return `<div class="ag-row"><span><b>LinkedIn page</b><small>Not connected. A Voxel1 BIM page admin clicks Connect and allows access.</small></span><button type="button" class="rf-btn dark" data-act="ag-linkedin-connect" data-busy="Opening…">Connect</button></div>`;
+  const soon = !l.renews && l.until && new Date(l.until) - Date.now() < 7 * 86400000;
+  return `<div class="ag-row"><span><b>LinkedIn page</b><small>${esc(l.page)} · publishes approved posts${l.renews ? "" : ` · connected until ${esc(contentTime(l.until))}`}</small></span>
+    <span class="ag-row-btns"><button type="button" class="rf-btn${soon ? " dark" : ""}" data-act="ag-linkedin-connect" data-busy="Opening…">Reconnect</button><button type="button" class="rf-btn" data-act="ag-account-check" data-account="linkedin" data-busy="Checking…">Check</button></span></div>`;
+}
 function agentPage() {
   const a = S.agentDraft, service = S.agentPage, ids = S.growth.content_rhythm?.style_sample_ids?.[service] || [];
   const total = MIX.reduce((sum, [k]) => sum + (Number(a.mix[k]) || 0), 0);
@@ -1104,9 +1114,15 @@ async function agentAct(d) {
       await run(() => api(`/api/growth/content/style-samples/${S.agentPage}/remove/${d.id}`, { method: "POST" }), "Sample removed.").catch(() => {});
       return;
     case "ag-account-check": {
-      const name = Object.fromEntries(ACCOUNTS.map(([id, label]) => [id, label]))[d.account];
-      await run(() => api(`/api/growth/${d.account}/check`, { method: "POST" }),
-        (r) => `${name} connected: ${r.page_name || "@" + r.username}. Nothing was posted.`).catch(() => {});
+      const name = Object.fromEntries([...ACCOUNTS, ["linkedin", "LinkedIn page"]].map(([id, label]) => [id, label]))[d.account];
+      await run(() => api(d.account === "linkedin" ? "/api/linkedin/check" : `/api/growth/${d.account}/check`, { method: "POST" }),
+        (r) => `${name} connected: ${r.page_name || r.page || "@" + r.username}. Nothing was posted.`).catch(() => {});
+      return;
+    }
+    case "ag-linkedin-connect": {
+      // LinkedIn's own page opens; after Allow it comes back here connected.
+      const r = await api("/api/linkedin/connect", { method: "POST", body: "{}" }).catch((err) => { notice(err.message, true); return null; });
+      if (r?.url) location.href = r.url;
       return;
     }
     case "ag-back": case "ag-discard":
@@ -1232,7 +1248,7 @@ const OWN_SLOTS = [["portrait", "Portrait 4:5"], ["square", "Square"], ["story",
 // Carousel: up to 10 slides of one shape (slide1…); X shows the first 4 (its limit).
 const OWN_MAX_SLIDES = 10, OWN_X_SLIDES = 4;
 const ownSlides = (p) => Array.from({ length: OWN_MAX_SLIDES }, (_, n) => `slide${n + 1}`).filter((s) => p.images[s]);
-const OWN_PLATFORMS = [["facebook", "Facebook Page"], ["instagram", "Instagram"], ["instagram_story", "Instagram story"], ["facebook_story", "Facebook story"], ["x", "X (Twitter)"]];
+const OWN_PLATFORMS = [["facebook", "Facebook Page"], ["instagram", "Instagram"], ["instagram_story", "Instagram story"], ["facebook_story", "Facebook story"], ["x", "X (Twitter)"], ["linkedin", "LinkedIn page"]];
 const OWN_NOTES = { instagram_story: "Posts the image as a story. Meta does not let apps add a link sticker, so the story has no clickable link.", facebook_story: "Posts the image as the Page's story. No link sticker (Meta does not allow it for apps).", x: "X charges per post on the pay-per-use plan. The link in the text is clickable." };
 const ownPost = (id) => (S.growth.own_posts || []).find((p) => p.id === id);
 const ownImg = (p, slot) => `/api/growth/own-posts/${p.id}/${slot}.img?r=${p.revision}`;
@@ -1289,7 +1305,7 @@ function ownPlanFor(slots, current) {
   const feed = ["portrait", "square"].find((s) => slots.has(s)), x = ["landscape", "square", "portrait"].find((s) => slots.has(s));
   const plan = JSON.parse(JSON.stringify(current));
   if (slots.has("slide1")) {
-    // A carousel: all slides on Instagram and Facebook, the first 4 on X; stories and LinkedIn take single images.
+    // A carousel: all slides on Instagram and Facebook, the first 4 on X (the rest as a reply); LinkedIn takes single images.
     for (const id of ["facebook", "instagram"]) Object.assign(plan[id], { on: true, image: "carousel" });
     // Each slide also goes as its own story (sir, 18 Nov): the server makes every slide a 9:16 story picture.
     for (const id of ["instagram_story", "facebook_story"]) Object.assign(plan[id], { on: true, image: "slides" });
@@ -1300,13 +1316,16 @@ function ownPlanFor(slots, current) {
   for (const id of ["facebook", "instagram"]) Object.assign(plan[id], { on: Boolean(feed), image: feed || "portrait" });
   for (const id of ["instagram_story", "facebook_story"]) Object.assign(plan[id], { on: slots.has("story"), image: "story" });
   Object.assign(plan.x, { on: Boolean(x) && Boolean(S.growth.social?.x?.configured), image: x || "landscape" });
+  // LinkedIn takes the square image (else portrait or wide), once a page admin has connected it.
+  const li = ["square", "portrait", "landscape"].find((s) => slots.has(s));
+  if (plan.linkedin) Object.assign(plan.linkedin, { on: Boolean(li) && Boolean(S.growth.linkedin?.connected), image: li || "square" });
   return plan;
 }
 // Gemini chooses each new post's day and time (sir, 21 Nov), so the upload box has no date fields; ✎ Edit still changes it.
 function ownNewBox() {
   return `<section class="ag-card own-new"><label class="own-drop"><input type="file" id="own-files" accept="image/png,image/jpeg,.zip,application/zip" multiple hidden>
       <span>+</span><b>Upload images</b><small>or ZIP</small></label>
-    </section>`;
+    ${typeof linkedinSoon === "function" ? linkedinSoon() : ""}</section>`;
 }
 // The product's plan for paid ads: the ad running now, or the post it recommends for the next one; it starts only when a person approves.
 function ownAdPlan() {
@@ -1340,6 +1359,9 @@ function ownAdPlan() {
 }
 // A ZIP of images (as sir's designer sends them) is opened in the browser: the PNG and JPEG files inside are used,
 // anything else (folders, __MACOSX, notes) is skipped. Reads the ZIP's central directory, so sizes are always known.
+const linkedinSoon = () => { const l = S.growth.linkedin || {};
+  return l.connected && !l.renews && new Date(l.until) - Date.now() < 7 * 86400000
+    ? `<p class="blocked">LinkedIn's connection runs out on ${esc(contentTime(l.until))}. A page admin clicks Reconnect in Agent settings (gear), or LinkedIn posts will stop.</p>` : ""; };
 async function ownUnzip(zip) {
   const buf = new Uint8Array(await zip.arrayBuffer()), view = new DataView(buf.buffer);
   let end = buf.length - 22;
@@ -1400,12 +1422,12 @@ async function ownCreate(chosen) {
 }
 // Captions fold away; on a draft they can be edited and saved, or written again by Gemini (with an optional wish).
 function ownCaptions(p) {
-  const rows = [["facebook", "Facebook"], ["instagram", "Instagram"], ["x", "X"]].filter(([id]) => p.plan[id]?.on);
+  const rows = [["facebook", "Facebook"], ["instagram", "Instagram"], ["x", "X"], ["linkedin", "LinkedIn"]].filter(([id]) => p.plan[id]?.on);
   if (!rows.length) return "";
   const open = S.ownCapsOpen === p.id ? " open" : "";
   if (p.state !== "draft") return `<details class="own-caps"${open}><summary>See the captions</summary>${rows.map(([id, l]) => `<small>${l}</small><pre>${esc(p.plan[id].caption)}</pre>`).join("")}</details>`;
   return `<details class="own-caps" data-caps="${p.id}"${open}><summary>See or change the captions</summary>
-    ${rows.map(([id, l]) => `<label><small>${l}${id === "x" ? " (up to 280 characters)" : ""}</small><textarea rows="${id === "x" ? 3 : 6}" data-cap="${id}">${esc(p.plan[id].caption)}</textarea></label>`).join("")}
+    ${rows.map(([id, l]) => `<label><small>${l}${id === "x" ? " (up to 280 characters)" : id === "linkedin" ? " (up to 3,000 characters)" : ""}</small><textarea rows="${id === "x" ? 3 : 6}" data-cap="${id}">${esc(p.plan[id].caption)}</textarea></label>`).join("")}
     <div class="own-actions"><button type="button" class="rf-btn dark" data-act="own-cap-save" data-id="${p.id}" data-busy="Saving…">Save my changes</button></div>
     <label><small>Or ask for new captions (optional wish, e.g. "shorter", "mention the free session")</small><input type="text" maxlength="300" data-cap-note="${p.id}" placeholder="What should be different?"></label>
     <div class="own-actions"><button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write new captions</button></div></details>`;
@@ -1420,7 +1442,7 @@ function ownWhen(p) {
   return `<div class="own-when-form"><label>Post on<input type="date" data-when-date="${p.id}" value="${esc(d)}"></label><label>Time (IST)<input type="time" data-when-time="${p.id}" value="${esc(t)}"></label>
     <div class="own-when-btns"><button type="button" class="rf-btn" data-act="own-when-cancel" data-id="${p.id}">Cancel</button><button type="button" class="rf-btn dark" data-act="own-when-save" data-id="${p.id}" data-busy="Saving…">Save</button></div></div>`;
 }
-const ownWhere = (p) => [p.plan.facebook?.on && "Facebook", p.plan.instagram?.on && "Instagram", (p.plan.instagram_story?.on || p.plan.facebook_story?.on) && "stories", p.plan.x?.on && "X"].filter(Boolean).join(", ");
+const ownWhere = (p) => [p.plan.facebook?.on && "Facebook", p.plan.instagram?.on && "Instagram", (p.plan.instagram_story?.on || p.plan.facebook_story?.on) && "stories", p.plan.x?.on && "X", p.plan.linkedin?.on && "LinkedIn"].filter(Boolean).join(", ");
 // One image shown large, as the post will look (tap it for full size); buttons below switch to the post's other sizes.
 const OWN_VIEW = { portrait: "Feed 4:5 · Facebook, Instagram", square: "Square", story: "Story 9:16", landscape: "X · wide" };
 const ownShown = (p) => { const have = ["portrait", "square", "landscape", "story"].filter((s) => p.images[s]);

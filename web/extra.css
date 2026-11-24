@@ -920,6 +920,7 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .own-when-btns { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
 /* Own posts: left / right arrows above the one post on screen */
 .own-step { justify-content: center; margin: 4px 0 -4px; }
+.ag-row-btns { display: flex; gap: 6px; flex: none; }
 /* Leads: one small card at a time (photo, name, company, one-tap contact icons, "Show more"), arrows to move */
 .lead-cards { display: grid; gap: 10px; padding: 14px 18px 18px; }
 .lead-step { justify-content: center; }

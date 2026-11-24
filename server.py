@@ -34,6 +34,7 @@ import ai_draft
 import knowledge
 import automation
 import outlook
+import linkedin
 import lead_fit
 import draft_outputs
 import rhythm_engine
@@ -218,6 +219,7 @@ def init_db() -> None:
         automation.init(db, run)
         rhythm_engine.init(db, run)
         outlook.init(db, run)
+        linkedin.init(db, run)
         lead_fit.init(db, run)
         lead_fit.init_email_list(db, run)
         lead_fit.init_seen(db, run)
@@ -815,6 +817,23 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if path == "/api/linkedin/callback":
+            # LinkedIn sends the page admin back here after Allow; the state and a browser cookie prove it is our request.
+            cookies = SimpleCookie()
+            cookies.load(self.headers.get("Cookie", ""))
+            browser = cookies["linkedin_browser"].value if "linkedin_browser" in cookies else ""
+            try:
+                linkedin.callback(sys.modules[__name__], urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query), browser)
+            except (ValueError, RuntimeError) as exc:
+                return self.respond(400, {"error": "LinkedIn connection failed: " + str(exc)})
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.send_header("Set-Cookie", "linkedin_browser=; Path=/api/linkedin; HttpOnly; SameSite=Lax; Max-Age=0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if path == "/api/version":
             # Unauthenticated so an uptime check can confirm the deployed build; no secrets or data.
             return self.respond(200, {"commit": git_commit()})
@@ -956,6 +975,7 @@ class Handler(BaseHTTPRequestHandler):
                 snapshot["outlook"] = outlook.status(db, run)
                 snapshot["facebook"] = social_publish.status()
                 snapshot["social"] = social_accounts.status()
+                snapshot["linkedin"] = linkedin.status(db, run)
                 beat = run(db, "SELECT last_tick, last_ok, last_error, last_error_at FROM worker_heartbeat WHERE name='rhythm'").fetchone()
                 with worker_runtime_lock:
                     runtime = dict(worker_runtime)
@@ -1108,6 +1128,36 @@ class Handler(BaseHTTPRequestHandler):
                             growth.event(db, run, "global", None, None, "outlook_cancelled", {"queue_id": cancelled["id"]})
                     return self.respond(200, {"message": "Cancelled if still queued. A submission already in flight cannot be recalled."})
                 return self.respond(404, {"error": "Unknown Outlook action."})
+            except (ValueError, RuntimeError) as exc:
+                return self.respond(400, {"error": str(exc)})
+        if parts[:2] == ["api", "linkedin"]:
+            # The company LinkedIn Page: connect (a page admin allows access once), check its name, disconnect.
+            try:
+                self.read_optional_json()
+                linkedin.require_private(sys.modules[__name__])
+                if parts[2:] == ["connect"]:
+                    url, browser = linkedin.begin(sys.modules[__name__])
+                    body = json.dumps({"url": url}).encode()
+                    self.send_response(200)
+                    secure = "; Secure" if linkedin.redirect_uri().startswith("https:") else ""
+                    self.send_header("Set-Cookie", f"linkedin_browser={browser}; Path=/api/linkedin; HttpOnly; SameSite=Lax; Max-Age=600{secure}")
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if parts[2:] == ["check"]:
+                    try:
+                        return self.respond(200, linkedin.check(sys.modules[__name__]))
+                    except urllib.error.HTTPError as exc:
+                        raise ValueError(linkedin.safe_error(exc)) from None
+                    except (urllib.error.URLError, TimeoutError, OSError):
+                        raise RuntimeError("LinkedIn could not be reached. Try again in a minute.") from None
+                if parts[2:] == ["disconnect"]:
+                    linkedin.disconnect(sys.modules[__name__])
+                    return self.respond(200, {"message": "LinkedIn disconnected. Nothing will post to LinkedIn until it is connected again."})
+                return self.respond(404, {"error": "Unknown LinkedIn action."})
             except (ValueError, RuntimeError) as exc:
                 return self.respond(400, {"error": str(exc)})
         if parts[:2] == ["api", "services"] and len(parts) == 6 and parts[3] == "leads" and parts[4].isdigit() and parts[5] == "ai-draft":
