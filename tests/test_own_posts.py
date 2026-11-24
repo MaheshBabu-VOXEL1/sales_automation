@@ -562,6 +562,9 @@ class OwnPostsTest(unittest.TestCase):
         self.assertFalse(due("facebook_story", sent(2), None, now))
         self.assertFalse(due("x", sent(20), checked(6), now))            # X costs per read: every 12 hours
         self.assertFalse(due("x", sent(10 * 24), checked(13), now))      # for a week
+        self.assertFalse(due("linkedin", sent(5 / 60), None, now))       # LinkedIn can't count a post for a few minutes
+        self.assertTrue(due("linkedin", sent(11 / 60), None, now))
+        self.assertTrue(due("facebook", sent(1 / 60), None, now))
 
     def test_image_is_public_only_while_approved(self):
         post = self.made()

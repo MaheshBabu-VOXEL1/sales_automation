@@ -903,13 +903,28 @@ def stats_linkedin(api, urn):
     return linkedin.stats(api, urn)
 
 
+# LinkedIn needs a few minutes after posting before it can count a post (until then it answers "Unable to get
+# activityIds"), so its first read waits this long.
+LINKEDIN_SETTLE = 10 * 60
+
+
+def linkedin_settling(platform, result, now):
+    """True while a LinkedIn post is too new for LinkedIn to give its numbers."""
+    try:
+        return platform == "linkedin" and (now - datetime.fromisoformat(result["at"])).total_seconds() < LINKEDIN_SETTLE
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def stats_due(platform, result, checked, now):
     """How often the numbers are read: hourly on the first day, then every 6 hours for 30 days; X every 12 hours for a
-    week, since each read costs. Stories are never read."""
+    week, since each read costs. Stories are never read. LinkedIn's first read waits 10 minutes."""
     try:
         published = datetime.fromisoformat(result["at"])
         last = datetime.fromisoformat(checked) if checked else None
     except (KeyError, TypeError, ValueError):
+        return False
+    if linkedin_settling(platform, result, now):
         return False
     age = (now - published).total_seconds()
     if platform == "x":
@@ -938,6 +953,8 @@ def refresh_stats(api, post_id=None):
             if result.get("state") != "sent" or platform not in STATS or not rid:
                 continue
             old = post["stats"].get(platform, {})
+            if linkedin_settling(platform, result, now):
+                continue
             if post_id:
                 if old.get("at") and (now - datetime.fromisoformat(old["at"])).total_seconds() < 300:
                     continue

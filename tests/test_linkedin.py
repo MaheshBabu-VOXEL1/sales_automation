@@ -190,7 +190,12 @@ class LinkedInTest(unittest.TestCase):
         fake = FakeLinkedIn()
         post = self.publish(post, fake)
         with patch.object(linkedin, "call", side_effect=fake):
+            # Just posted: LinkedIn can't count it yet, so nothing is asked (no "Unable to get activityIds" error).
             code, post = self.request("POST", f"/api/growth/own-posts/{post['id']}/stats")
+            self.assertNotIn("linkedin", post["stats"])
+            self.assertEqual(fake.to("organizationalEntityShareStatistics"), [])
+            with patch.object(own_posts, "LINKEDIN_SETTLE", 0):  # 10 minutes later
+                code, post = self.request("POST", f"/api/growth/own-posts/{post['id']}/stats")
         self.assertEqual(code, 200, post)
         numbers = post["stats"]["linkedin"]
         self.assertEqual([numbers[k] for k in ("views", "reached", "clicks", "likes", "comments", "shares")], [1200, 900, 31, 44, 5, 3])
