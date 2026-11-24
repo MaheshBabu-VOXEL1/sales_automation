@@ -121,6 +121,20 @@ class LeadFitTest(unittest.TestCase):
         self.assertEqual(self.request("PUT", "/api/growth/lead-email", {"person": person, "decision": "send"})[0], 400)
         self.assertEqual(self.request("PUT", "/api/growth/lead-email", {"person": "nobody|x", "decision": "approved"})[0], 404)
 
+    def test_a_new_lead_shows_new_until_someone_opens_it(self):
+        self.lead("bim")
+        self.lead("vitals")  # the same person found for a second offering
+        self.assertEqual([self.leads(s)[0]["new"] for s in ("bim", "vitals")], [True, True])
+        code, saved = self.request("PUT", "/api/growth/lead-seen", {"person": "omrania|karim maghraby"})
+        self.assertEqual((code, saved["new"]), (200, False))
+        self.assertEqual([self.leads(s)[0]["new"] for s in ("bim", "vitals")], [False, False])  # opened once, cleared everywhere
+        self.assertEqual(self.request("PUT", "/api/growth/lead-seen", {"person": "omrania|karim maghraby"})[0], 200)  # opening again is fine
+        self.assertEqual(self.request("PUT", "/api/growth/lead-seen", {"person": "nobody|x"})[0], 404)
+        with server.connect() as db:  # a lead found before the dot existed is not new
+            server.run(db, "UPDATE leads SET discovered_at='2026-11-01T10:00:00+00:00'")
+            server.run(db, "DELETE FROM lead_seen")
+        self.assertFalse(self.leads("bim")[0]["new"])
+
     def test_archived_leads_are_not_checked(self):
         lead = self.lead("bim")
         code, _ = self.request("PATCH", f"/api/services/bim/leads/{lead['id']}/review", {"decision": "archived", "reason": "no_current_need"})

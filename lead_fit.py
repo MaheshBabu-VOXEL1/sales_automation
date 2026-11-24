@@ -43,6 +43,34 @@ def init_email_list(db, run):
         person TEXT PRIMARY KEY, decision TEXT NOT NULL, decided_at TEXT NOT NULL)""")
 
 
+# A lead found from this day on shows a green dot until someone opens it; older leads were already being worked on.
+NEW_SINCE = "2026-11-24"
+
+
+def init_seen(db, run):
+    run(db, "CREATE TABLE IF NOT EXISTS lead_seen (person TEXT PRIMARY KEY, seen_at TEXT NOT NULL)")
+
+
+def seen(db, run):
+    """The people whose lead someone has opened."""
+    return {row["person"] for row in run(db, "SELECT person FROM lead_seen")}
+
+
+def is_new(row, person, opened):
+    return person not in opened and str(row["discovered_at"] or "") >= NEW_SINCE
+
+
+def mark_seen(db, run, payload):
+    """Someone opened this lead: its green dot goes away for everyone."""
+    person = payload.get("person")
+    if not isinstance(person, str) or not person.strip() or len(person) > 500:
+        raise ValueError("Choose a lead.")
+    if not any(person_key(r["company"], r["contact_name"]) == person for r in run(db, "SELECT company, contact_name FROM leads")):
+        raise LookupError("Lead not found.")
+    run(db, "INSERT INTO lead_seen (person, seen_at) VALUES (?, ?) ON CONFLICT(person) DO NOTHING", (person, now()))
+    return {"person": person, "new": False}
+
+
 def email_list(db, run):
     """{person: "approved" | "rejected"}"""
     return {row["person"]: row["decision"] for row in run(db, "SELECT person, decision FROM lead_email_list")}

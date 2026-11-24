@@ -435,6 +435,7 @@ function mergedLeads() {
     const seen = byKey.get(key), active = (x) => (x.review_decision || "active") === "active";
     if (!seen) { byKey.set(key, { ...l, service: l.service || s.id, services: [s.id] }); continue; }
     const services = seen.services.includes(s.id) ? seen.services : [...seen.services, s.id];
+    if (l.new) seen.new = true;  // new if found new for any offering
     // Keep an active record as the one the card opens, so an archived copy does not hide a live lead.
     byKey.set(key, !active(seen) && active(l) ? { ...l, service: l.service || s.id, services } : { ...seen, services });
   }
@@ -500,8 +501,9 @@ const LEAD_PAGE = 20;
 function leadRow(l) {
   const tags = fitsOf(l).map((id) => svc(id)).filter(Boolean).map((s) => `<span class="lc-svc lr-tag lc-svc-${s.id}" title="${esc(s.name)}">${s.code}</span>`).join("");
   const sub = [l.contact_title, l.contact_name ? l.company : ""].filter(Boolean).join(" · ") || [l.city, l.country].filter(Boolean).join(", ");
-  return `<button type="button" class="lead-row" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}">${leadAvatar(l)}
-    <span class="lr-main"><b>${esc(l.contact_name || l.company)}</b><small>${esc(sub)}</small></span><span class="lr-tags">${emailDecision(l) === "approved" ? '<span class="lr-ok">✓ Email list</span>' : emailDecision(l) === "rejected" ? '<span class="lr-no">Rejected</span>' : tags}</span><span class="lr-go" aria-hidden="true">›</span></button>`;
+  // A new lead nobody has opened yet: bold name and a green dot, like an unread chat.
+  return `<button type="button" class="lead-row${l.new ? " is-new" : ""}" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}${l.new ? ", new" : ""}">${leadAvatar(l)}
+    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small></span><span class="lr-tags">${emailDecision(l) === "approved" ? '<span class="lr-ok">✓ Email list</span>' : emailDecision(l) === "rejected" ? '<span class="lr-no">Rejected</span>' : tags}</span><span class="lr-go" aria-hidden="true">›</span></button>`;
 }
 // Page numbers: first, last, and the pages around the current one.
 function leadPager(pages) {
@@ -2071,7 +2073,16 @@ async function act(el) {
   // Offering filter on the one Leads list; picking one also makes it the offering "Find new companies" searches for.
   if (d.lsvc) { S.lsvc = d.lsvc; if (d.lsvc !== "all") S.sel = d.lsvc; S.leadPage = 1; render(); return; }
   if (d.lpage) { S.leadPage = Number(d.lpage); render(); window.scrollTo({ top: 0 }); return; }
-  if (d.lopen) { S.leadOpen = Number(d.lopen); S.leadMore = null; S.listY = window.scrollY; render(); window.scrollTo({ top: 0 }); return; }
+  if (d.lopen) {
+    S.leadOpen = Number(d.lopen); S.leadMore = null; S.listY = window.scrollY;
+    // Opening a new lead clears its green dot for everyone (on the screen at once, then saved).
+    const opened = mergedLeads().find((l) => l.id === S.leadOpen);
+    if (opened?.new) {
+      for (const s of SERVICES) for (const l of allLeads(s.id)) if (l.person === opened.person) l.new = false;
+      api("/api/growth/lead-seen", { method: "PUT", body: JSON.stringify({ person: opened.person }) }).catch(() => {});
+    }
+    render(); window.scrollTo({ top: 0 }); return;
+  }
   if (d.act === "lead-close") { S.leadOpen = null; render(); window.scrollTo({ top: S.listY || 0 }); return; }
   if (d.email) {
     // "Add to email list": Approve or Reject; tapping the chosen one again takes it back to undecided.
