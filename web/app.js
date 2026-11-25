@@ -202,11 +202,11 @@ function topbar() {
   // A bell with the number of things waiting for you (no badge at zero).
   $("approvals").innerHTML = `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${need ? `<b>${need > 99 ? "99+" : need}</b>` : ""}`;
   $("approvals").setAttribute("aria-label", `Waiting for you: ${need}`);
-  $("secnav").innerHTML = SECTIONS.map(([id, label]) => `<button type="button" class="sec" data-view="${id}" aria-current="${S.page === "service" && section() === id ? "page" : "false"}">${label}</button>`).join("");
+  $("secnav").innerHTML = SECTIONS.map(([id, label]) => `<button type="button" class="sec" data-view="${id}" aria-current="${S.page === "service" && section() === id ? "page" : "false"}">${label}<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>`).join("");
   const sec = section();
   S.feedTarget = "all";  // the menu has no offering picker; every post shows its offering
   $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : SECTIONS.find(([id]) => id === sec)[1];
-  $("drawer").hidden = !S.menu;
+  $("drawer").hidden = $("veil").hidden = !S.menu;
   $("tb-add").hidden = !(S.page === "service" && sec === "content");
   $("hamb").setAttribute("aria-expanded", String(Boolean(S.menu)));
   $("approvals").className = "apbtn" + (need ? " warn" : "") + (S.page === "approvals" ? " on" : "");
@@ -2684,3 +2684,5 @@ setInterval(refreshDashboard, 60000);
   try { await load(); render(); }
   catch (error) { $("main").innerHTML = `<section class="panel"><div class="panel-b"><h2>Could not load the workspace</h2><p class="note">${esc(error.message)}</p><button class="btn" type="button" onclick="location.reload()">Try again</button></div></section>`; }
 })();
+// Escape closes the menu.
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.menu) { S.menu = false; render(); } });
