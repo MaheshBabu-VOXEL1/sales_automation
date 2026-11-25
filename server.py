@@ -226,6 +226,7 @@ def init_db() -> None:
         daily_leads.init(db, run)
         lead_fit.init(db, run)
         lead_fit.init_email_list(db, run)
+        lead_fit.init_types(db, run)
         lead_fit.init_seen(db, run)
         run(db, """CREATE TABLE IF NOT EXISTS worker_heartbeat (
             name TEXT PRIMARY KEY, last_tick TEXT NOT NULL, last_ok TEXT NOT NULL DEFAULT '',
@@ -1010,12 +1011,13 @@ class Handler(BaseHTTPRequestHandler):
                     rows = run(db, "SELECT * FROM leads WHERE service = ? ORDER BY updated_at DESC, id DESC", (service,)).fetchall()
                     # Each lead carries its person key (one person shows once in the Leads list) and the Yes / No per offering.
                     fit, decided, opened = lead_fit.fits(db, run), lead_fit.email_list(db, run), lead_fit.seen(db, run)
-                    checked = lead_fit.checked_days(db, run)
+                    checked, kinds = lead_fit.checked_days(db, run), lead_fit.types(db, run)
                     leads = []
                     for row in rows:
                         person = lead_fit.person_key(row["company"], row["contact_name"])
                         leads.append({**dict(row), "person": person, "fit": fit.get(person, {}), "email_list": decided.get(person, ""),
-                                      "new": lead_fit.is_new(row, person, opened), "checked_on": checked.get(person, "")})
+                                      "new": lead_fit.is_new(row, person, opened), "checked_on": checked.get(person, ""),
+                                      "lead_type": kinds.get(person)})
                     return self.respond(200, leads)
                 if len(parts) == 6 and parts[3] == "leads" and parts[5] == "history":
                     rows = run(db, "SELECT event, detail_json, created_at FROM lead_events WHERE lead_id=? AND service=? ORDER BY id DESC", (int(parts[4]), service)).fetchall()

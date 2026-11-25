@@ -22,10 +22,10 @@ DEFAULT_PUBLIC_URL = "https://voxel1-growthengine.vercel.app"
 DEFAULT_TITLES = {
     "training": ("HR Head", "Head of Learning and Development", "Learning and Development Manager", "BIM Manager", "Talent Acquisition Head"),
     "bim": ("Design Director", "BIM Manager", "Head of Design", "Technical Head", "Operations Head", "Technical Director"),
-    "vitals": ("Managing Director", "Director", "Promoter", "Design Head", "Planning Head", "Project Head", "COO"),
+    "vitals": ("Managing Director", "Promoter", "Design Head", "Projects Head", "Project Director", "COO", "Facility Management Head"),
     "xim": ("Managing Director", "CEO", "Promoter", "Design Director"),
     "agents": ("BIM Manager", "Digital Manager", "Information Manager", "Digital Delivery Manager", "Project Director"),
-    "rebar": ("Precast Plant Head", "Head of Precast", "Structural Planning Head", "QS Head", "Planning Manager"),
+    "rebar": ("Precast Plant Head", "Head of Precast", "Structural Head", "QA Head", "Project Director"),
     # The daily search against the whole ICP (daily_leads.py): the buyers of every offering except Academy.
     "icp": ("Managing Director", "Design Director", "BIM Manager", "Project Director", "Technical Director", "Planning Head",
             "Precast Plant Head", "Digital Manager"),
@@ -38,44 +38,56 @@ SERVICE_TERMS = {"training": ("BIM", "Revit"), "bim": ("BIM", "Revit"), "vitals"
 # What Gemini is told per offering, from sir's ICP: the buyer (Who), the signs of a good fit (size, triggers, pain) and
 # what rules a company out (Disqualify).
 ICP_RULES = {
-    "bim": {"product": "Building Services (BIM and XIM delivery, scan-to-BIM, design support)",
-            "who": "Gulf architects and design consultants (Saudi Arabia, UAE, Qatar), large Indian developers with BIM mandates, "
-                   "or international engineering and TIC firms that need offshore capacity; firms with about 50 or more technical staff and recurring work",
-            "signals": "projects of 5 lakh sq ft or more or multi-building masterplans; BIM mandated in tenders (ROSHN, giga-projects, Dubai Municipality); "
-                       "capacity crunch near submissions; framework or rate contracts; existing point clouds with no model; "
-                       "pain: slipping deadlines, offshore vendors missing quality, scope creep on loose LODs",
-            "disqualify": "BIM service vendors, training providers, one-off small jobs with a vague LOD, buyers who choose on hourly rate alone, directories, job boards, publications"},
-    "xim": {"product": "XIM Platform (services-as-software, priced per result)",
-            "who": "developers and design-build firms that repeat the same building types (residential towers, typical floors, campuses, mixed-use); "
-                   "the MD, CEO or Promoter buys, with the Design Director as champion",
-            "signals": "a new launch pipeline; compressed GFC timelines; frustration with the cost and coordination of federated models; "
-                       "pain: Revit, Navisworks and AutoCAD seat and team costs, clashes found late, drawings and BOQs out of sync",
-            "disqualify": "firms that want to buy software seats and staff it themselves, BIM service vendors, training providers, directories, job boards, publications"},
-    "vitals": {"product": "VITALS (drawing, construction and handover monitoring, priced per sq ft)",
-               "who": "large developers with multi-project portfolios of about 1 million sq ft or more and low technology maturity: "
-                      "Indian tier-1 and tier-2 developers (especially Hyderabad, Bengaluru, Mumbai) and Gulf master developers",
-               "signals": "a new launch (pre-construction), structure work starting (construction), handover approaching (operations); "
-                          "pain: no control over drawing versions, drawings shared on WhatsApp, review delays, 100-page weekly reports that hide delays, "
-                          "finger-pointing between consultants",
-               "disqualify": "buyers who want software only and will staff it in-house, small single-project builders, real estate brokers and agents, "
-                             "BIM service vendors, training providers, directories, job boards, publications"},
-    "agents": {"product": "AI Agents for BIM teams (Model Guardian, Drawing Checker, Mandate Compliance, Meeting Scribe, Project Inbox; priced per project per agent)",
-               "who": "consultants, contractors, PMCs and developers already running Revit, Navisworks or Autodesk Construction Cloud, with a BIM or digital team in place",
-               "signals": "several live projects at once with a document or model governance problem; ISO 19650 or client-mandate compliance; "
-                          "heavy tender analysis; too many coordination meetings",
-               "disqualify": "firms with no BIM or digital team, software vendors, BIM service vendors, training providers, directories, job boards, publications"},
-    "rebar": {"product": "Rebar Studio (rebar models, shop drawings and BBS delivered by Voxel1, with an element browser for site and factory)",
-              "who": "precast factories, structural contractors, and developers that build in-house or run their own precast yard; "
-                     "the Precast Plant Head, Structural Planning Head or QS Head buys",
-              "signals": "precast scale-up; BBS disputes with contractors; steel wastage; sleeve clashes found on site; "
-                         "work priced per tower or zone by sq ft, from the client's Revit and CAD or CAD only",
-              "disqualify": "rebar detailing and BIM service vendors, software vendors, steel traders, training providers, directories, job boards, publications"},
-    "training": {"product": "BIM and Revit staff training (Voxel1 Academy: challenges, points and certificates across five tracks)",
-                 "who": "large architecture, engineering and construction consultants and contractors that hire or upskill BIM staff in volume, "
-                        "or architecture and engineering colleges",
-                 "signals": "a hiring drive, upskilling teams onto XIM, campus placements; buyer is the HR or L&D Head, or a BIM Manager screening hires",
-                 "disqualify": "training providers, BIM service vendors, directories, job boards, publications"},
+    "bim": {"product": "Building Services (BIM modelling at LOD 350-500, coordination and clash resolution, drawing production, quantities and BOQ, "
+                       "as-built and scan-to-BIM, in architecture, structure, interiors, MEP and site infrastructure; onshore or offshore)",
+            "who": "large developers (the design or BIM head, project director) and consultants or engineering firms that need offshore BIM capacity; "
+                   "large-scale developments or clients already using BIM",
+            "signals": "new tower launches; BIM mandated in tenders; consultants hiring BIM modellers; Gulf giga-projects; "
+                       "problems: late or incomplete models, clashes found on site, drawings redrafted by hand on every change, quantity disputes, "
+                       "no in-house BIM capacity for peaks",
+            "disqualify": "single houses and small buildings, clients wanting hourly CAD drafting, tenders won only on the lowest man-hour rate, "
+                          "BIM service vendors, training providers, directories, job boards, publications"},
+    "xim": {"product": "XIM Platform (BIM's successor: one intelligent model that does modelling, automated clash resolution, drawing production, "
+                       "BOQ and IFC, about 90% automated with every output approved by people; priced per result)",
+            "who": "developer or contractor leadership tired of paying for many BIM tools and man-days; large-scale developments or existing BIM users, "
+                   "best at design stage",
+            "signals": "a new project at design stage; many tools and file copies; clashes resolved in meetings; drawings and BOQ redone on every change; "
+                       "high licence and man-day cost",
+            "disqualify": "clients who only want Revit files to edit themselves, tiny one-off jobs, firms that want to buy software seats and staff it "
+                          "themselves, BIM service vendors, training providers, directories, job boards, publications"},
+    "agents": {"product": "AI Agents (configurable agents for model checks, coordination, quantities, tender analysis, drawing checks, meeting notes, "
+                          "project inbox and compliance; priced per project per agent)",
+               "who": "BIM managers and project heads drowning in reviews and mail, on any live project with a federated BIM model",
+               "signals": "missed issues, slow reviews, lost decisions; several live projects; ISO 19650 or client-mandate compliance; heavy tender analysis",
+               "disqualify": "firms with no digital model, software vendors, BIM service vendors, training providers, directories, job boards, publications"},
+    "vitals": {"product": "VITALS (context-based monitoring run by Voxel1 as a service: pre-construction drawing register and GFC tracking, "
+                          "construction 4D/5D monitoring with 360 video against the model, and operations with as-built models, QR labels and "
+                          "maintenance; an AI agent flags what needs a decision today)",
+               "who": "large residential and commercial developers with several live projects, especially tech-light ones still on weekly PPT reports "
+                      "(design or projects head, project director, promoter), and their handover and FM / operations teams; FM and operations "
+                      "companies for VITALS Operations",
+               "signals": "a new launch (pre-construction), structure work under way (construction), handover approaching or buildings operating "
+                          "(operations); problems: latest drawing not on site, drawings shared on WhatsApp, review delays, 100-page weekly reports "
+                          "that hide delays, surprises at milestones, data lost at handover, maintenance on paper",
+               "disqualify": "contractor bill verification, photo-only progress reports, clash resolution work (that is XIM), single small buildings, "
+                             "real estate brokers and agents, BIM service vendors, training providers, directories, job boards, publications"},
+    "rebar": {"product": "Rebar Studio (Voxel1 models every bar to LOD 400, coordinates sleeves, and delivers shop drawings and BBS for precast and "
+                         "cast-in-situ, with a cloud and mobile 3D element browser for factory and site)",
+              "who": "precast factories and yards, large developers with precast or high-rise RCC, and EPC contractors without a detailing team "
+                     "(precast plant head, structural or QA head, project director)",
+              "signals": "no in-house detailing capacity; manual BBS errors and steel quantity disputes; site and factory hunting through PDF sets; "
+                         "no status per element; rebar clashing with sleeves and openings on site; precast yard waiting for drawings and BBS",
+              "disqualify": "small or single buildings, pure steel structures, projects with no GFC structural drawings or model, clients wanting a "
+                            "cheap BBS spreadsheet only, rebar detailing and BIM service vendors, software vendors, steel traders, directories"},
+    "training": {"product": "Voxel1 Academy (self-paced BIM challenges, points and certificates in five tracks: modelling, coordination, "
+                            "documentation, quantities and XIM)",
+                 "who": "HR and L&D teams at developers, contractors and consultants, BIM professionals upskilling, and engineering and "
+                        "architecture graduates and colleges",
+                 "signals": "a hiring drive or campus placements; hiring teams unable to test BIM skill; staff stuck on old tools",
+                 "disqualify": "people wanting a fixed classroom course, training providers, BIM service vendors, directories, job boards, publications"},
 }
+
+
 # "We search by ICP, not by offering" (sir, 25 Nov): the daily search approves a company that plausibly buys any one
 # offering except Academy, whose buyers (HR, L&D, colleges) are a different kind of company.
 WHOLE_ICP = ("bim", "xim", "vitals", "agents", "rebar")

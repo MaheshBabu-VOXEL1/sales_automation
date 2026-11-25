@@ -25,6 +25,31 @@ Agents across the portfolio → Academy for their team.
 * Existing clients (Bagmane, My Home, Applus, Clear Design, Aparna) are **not** excluded: they can appear as leads, and Sales Goal →
   Existing clients is what the cross-sell drafts use.
 
+## Sir's brief: "Voxel1 Offerings & ICP — Growth Engine Brief" (25 Nov 2026)
+
+The brief (8 pages, by K) is now the source for every offering's rules in `provider_search.ICP_RULES`: what we deliver,
+buyer, problems and signals, and "not for". Client names and prices in it are internal: they are not sent to Gemini and
+must never appear in posts or emails.
+
+* **Main offering + add-on per lead** (`lead_fit.LEAD_TYPES`): Gemini picks the lead type; the main offering and add-on
+  come from the brief's table, not from Gemini. Shown on each lead card; the main offering's tag is outlined in the list.
+
+| Lead type | Main offering | Add-on |
+|---|---|---|
+| Developer, new project at design stage | XIM | AI Agents |
+| Developer, project under construction | VITALS Construction | Rebar Studio |
+| Developer, project near handover or operating | VITALS Operations | As-built modelling |
+| Developer or consultant needing BIM capacity | Building Services | AI Agents |
+| Precast factory or yard | Rebar Studio | |
+| EPC contractor | Rebar Studio | VITALS Construction |
+| FM or operations company | VITALS Operations | |
+| Graduates, BIM staff or HR team | Voxel1 Academy | |
+
+* **Focus countries, all offerings:** USA, UK, UAE, Saudi Arabia, Singapore, India, Germany (Qatar kept; leads elsewhere welcome).
+* **Size, all offerings:** large-scale developments, or clients already using BIM.
+* **Public copy rules:** say India or worldwide, never Hyderabad; no client or project names; never the word "build";
+  "autonomous", not "agentic"; no free pilots or trials.
+
 ## The daily lead search (sir, 25 Nov 2026)
 
 * **5 leads a day in total**, not split by offering.

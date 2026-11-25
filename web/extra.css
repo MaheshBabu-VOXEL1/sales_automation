@@ -939,6 +939,12 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .dl-runs { margin: 10px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
 .lc-svc-training { background: #FEF3E2; color: #B45309; }
 .lc-svc-none { background: var(--soft); color: var(--muted); }
+.lr-main-tag { outline: 2px solid currentColor; outline-offset: -2px; }
+/* The main offering to pitch first and its add-on (sir's brief, 25 Nov) */
+.lc-pitch { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 12px; border-radius: 12px; background: var(--soft); font-size: 13px; }
+.lc-pitch span { color: var(--muted); width: 100%; }
+.lc-pitch .lc-addon { font-weight: 500; }
+.lc-pitch small { width: 100%; color: var(--muted); }
 /* Yes / No per offering on each lead (Gemini's answer, or yours) */
 .lc-fit { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; background: var(--soft); }
 .lc-fit-wait { margin: 0; font-size: 12.5px; color: var(--muted); }

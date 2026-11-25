@@ -539,7 +539,9 @@ function dailyLeadsPanel() {
 const LEAD_PAGE = 20;
 // One line per person: photo or initials, name, title and company, the offerings it fits; tapping opens the details.
 function leadRow(l) {
-  const tags = fitsOf(l).map((id) => svc(id)).filter(Boolean).map((s) => `<span class="lc-svc lr-tag lc-svc-${s.id}" title="${esc(s.name)}">${s.code}</span>`).join("");
+  const main = l.lead_type?.main_id;
+  const ids = fitsOf(l).sort((a, b) => (b === main) - (a === main));
+  const tags = ids.map((id) => svc(id)).filter(Boolean).map((s) => `<span class="lc-svc lr-tag lc-svc-${s.id}${s.id === main ? " lr-main-tag" : ""}" title="${esc(s.id === main ? `Main offering: ${l.lead_type.main}` : s.name)}">${s.code}</span>`).join("");
   const sub = [l.contact_title, l.contact_name ? l.company : ""].filter(Boolean).join(" · ") || [l.city, l.country].filter(Boolean).join(", ");
   // A new lead nobody has opened yet: bold name and a green dot, like an unread chat.
   return `<button type="button" class="lead-row${l.new ? " is-new" : ""}" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}${l.new ? ", new" : ""}">${leadAvatar(l)}
@@ -595,8 +597,11 @@ function leadCard(l) {
     <div class="lc-decide-btns"><button type="button" class="btn ${decision === "approved" ? "pri" : ""}" data-email="approved" data-person="${esc(l.person)}" aria-pressed="${decision === "approved"}">✓ Approve</button>
     <button type="button" class="btn ${decision === "rejected" ? "danger" : ""}" data-email="rejected" data-person="${esc(l.person)}" aria-pressed="${decision === "rejected"}">✕ Reject</button></div>
     <small>${decision === "approved" ? "On the email list. It goes to the email step next." : decision === "rejected" ? "Rejected: kept under Rejected. Tap Approve to change it." : "Approve to put this lead on the email list."}</small></div>` : "";
+  const t = l.lead_type;
+  const pitch = t && t.main ? `<div class="lc-pitch"><span>${esc(t.label)}</span><b>Main: ${esc(t.main)}</b>${t.addon ? `<b class="lc-addon">Add-on: ${esc(t.addon)}</b>` : ""}${t.reason ? `<small>${esc(t.reason)}</small>` : ""}</div>`
+    : t ? `<div class="lc-pitch lc-pitch-none"><span>${esc(t.label)}</span>${t.reason ? `<small>${esc(t.reason)}</small>` : ""}</div>` : "";
   return `<article class="lead-card">
-    <div class="lc-top"><div class="lc-offers">${offers}</div></div>
+    <div class="lc-top"><div class="lc-offers">${offers}</div></div>${pitch}
     <header class="lc-person">${leadAvatar(l)}<div>
       <b>${esc(l.contact_name || "Contact not found")}</b>${l.contact_title ? `<small>${esc(l.contact_title)}</small>` : ""}
       <span class="lc-company">${esc(l.company)}</span>

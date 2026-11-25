@@ -20,13 +20,14 @@ import growth
 import provider_search
 
 PER_DAY = 5
+# The brief's focus countries for every offering (Qatar kept: leads elsewhere are welcome).
 COUNTRIES = ["India", "UAE", "Saudi Arabia", "Qatar", "USA", "UK", "Germany", "Singapore"]
 SAVE_AS = "bim"   # leads are one list; this is only the workspace the rows are stored under
 CURSOR = "icp"    # where the daily search's Apollo results page is remembered (apart from searches by hand)
 PROFILE = {
     "countries": COUNTRIES,
     "categories": ["architecture", "construction", "engineering", "real_estate"],
-    "keywords": "",
+    "keywords": "facility management",  # FM and operations companies are VITALS Operations leads (sir's brief)
     "exclusions": "bim services, bim outsourcing, cad services, staffing, recruitment",
     "titles": "Managing Director, Design Director, BIM Manager, Project Director, Technical Director, Planning Head, "
               "Precast Plant Head, Digital Manager",

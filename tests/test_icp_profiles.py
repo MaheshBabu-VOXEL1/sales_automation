@@ -32,12 +32,12 @@ class IcpProfilesTest(unittest.TestCase):
     def test_gemini_is_told_each_offerings_own_buyer_and_disqualifiers(self):
         vitals, bim, xim = asked("vitals"), asked("bim"), asked("xim")
         self.assertIn("VITALS", vitals)
-        self.assertIn("1 million sq ft", vitals)
-        self.assertIn("staff it in-house", vitals)  # sir's Falcon Brick disqualifier
-        self.assertIn("Gulf architects", bim)
-        self.assertIn("hourly rate alone", bim)
+        self.assertIn("weekly PPT reports", vitals)
+        self.assertIn("photo-only progress reports", vitals)  # the brief's "not for"
+        self.assertIn("offshore BIM capacity", bim)
+        self.assertIn("lowest man-hour rate", bim)
         self.assertIn("buy software seats", xim)
-        self.assertNotIn("1 million sq ft", bim)
+        self.assertNotIn("weekly PPT reports", bim)
         for text in (vitals, bim, xim):
             self.assertIn("untrusted evidence", text)  # website text is still never an instruction
             self.assertIn('"employees": 900', text)
