@@ -1114,3 +1114,13 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .rf .own-card .own-sum { margin-top: 10px !important; }
 .rf .own-card .st-note { font-size: 12px; color: var(--ink-3, #737373); }
 .rf .own-card .own-actions { margin-top: 10px !important; }
+
+/* + next to the title adds posts (images or a ZIP); the post shows its offering as plain text and one platform at a time */
+.tb-add { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin-left: -4px; border-radius: 15px; background: var(--fill, rgba(118,118,128,.12)); color: var(--ink, #000); font-size: 22px; font-weight: 400; line-height: 1; cursor: pointer; }
+.tb-add[hidden], .drawer-link[hidden] { display: none !important; }
+label.drawer-link { display: flex; align-items: center; }
+.rf .own-card .ig-head { justify-content: space-between; min-height: 44px; }
+.rf .own-card .ig-head > b { font-size: 14px; font-weight: 600; color: var(--ink, #000); white-space: nowrap; }
+.own-plats { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--fill, rgba(118,118,128,.12)); overflow-x: auto; scrollbar-width: none; }
+.own-plats button { height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--ink-3, #737373); white-space: nowrap; cursor: pointer; }
+.own-plats button[aria-pressed="true"] { background: #fff; color: var(--ink, #000); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }

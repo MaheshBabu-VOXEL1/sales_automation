@@ -205,6 +205,7 @@ function topbar() {
   const offerName = (id) => esc(AGENTS[id]?.[2]?.replace(/^Voxel1 /, "") || svc(id)?.name || id);
   $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : sec === "content" ? (target === "all" ? "Content" : offerName(target)) : sec === "emails" ? `Emails · ${offerName(S.sel)}` : "Leads";
   $("drawer").hidden = !S.menu;
+  $("tb-add").hidden = $("drawer-add").hidden = !(S.page === "service" && sec === "content");
   $("hamb").setAttribute("aria-expanded", String(Boolean(S.menu)));
   $("drawer-offers").innerHTML = sec === "leads" ? "" : `<span class="drawer-lbl">Offering</span>${(sec === "content" ? [["all", "All offerings"]] : []).concat(SERVICES.map((x) => [x.id, offerName(x.id)])).map(([id, label]) => `<button type="button" class="drawer-item" data-act="menu-offer" data-offer="${id}" aria-current="${target === id ? "true" : "false"}">${label}</button>`).join("")}`;
   $("approvals").className = "apbtn" + (need ? " warn" : "") + (S.page === "approvals" ? " on" : "");
@@ -1463,8 +1464,9 @@ function ownCaptions(p) {
 // The post's date and time; on a draft an Edit button beside it turns it into date and time boxes (IST) with Save / Cancel.
 function ownWhen(p) {
   const shown = esc(p.scheduled_at ? contentTime(p.scheduled_at) : p.state === "draft" ? "Gemini is choosing the day…" : "No time set");
-  if (p.state !== "draft" || S.ownWhenOpen !== p.id) {
-    return `<span class="own-when-line"><b>${shown}</b>${p.state === "draft" ? `<button type="button" class="own-edit" data-act="own-when-edit" data-id="${p.id}" aria-label="Edit date and time">✎ Edit</button>` : ""}</span>`;
+  const movable = p.state === "draft" || (p.state === "approved" && !OWN_PLATFORMS.some(([id]) => p.results[id]?.state));
+  if (!movable || S.ownWhenOpen !== p.id) {
+    return `<span class="own-when-line"><b>${shown}</b>${movable ? `<button type="button" class="own-edit" data-act="own-when-edit" data-id="${p.id}" aria-label="Edit date and time">✎ Edit</button>` : ""}</span>`;
   }
   const [d, t] = istParts(p.scheduled_at);
   return `<div class="own-when-form"><label>Post on<input type="date" data-when-date="${p.id}" value="${esc(d)}"></label><label>Time (IST)<input type="time" data-when-time="${p.id}" value="${esc(t)}"></label>
@@ -1504,14 +1506,22 @@ function ownCard(p) {
   const actions = p.state === "draft"
     ? `${missing ? `<button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write captions</button>` : ""}<button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Removing…">${S.ownDeleting === p.id ? "Tap again to remove" : "Not approve"}</button><button type="button" class="rf-btn dark" data-act="own-approve" data-id="${p.id}" data-busy="Approving…">Approve</button>`
     : p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : "";
-  const carousel = slides.length ? `<small class="st-note own-carousel">Carousel · ${slides.length} slides · swipe to check each one${p.plan.x?.on && slides.length > OWN_X_SLIDES ? ` · on X slides 1–${OWN_X_SLIDES} are the post and the rest follow as a reply (X allows ${OWN_X_SLIDES} images per post)` : ""}${p.plan.instagram_story?.image === "slides" && (p.plan.instagram_story.on || p.plan.facebook_story?.on) ? ` · stories: each of the ${slides.length} slides also goes as its own story` : ""}</small>` : "";
   const who = (AGENTS[p.service]?.[2] || "Voxel1").replace(/^Voxel1 /, "");
-  return `<section class="ag-card own-card"><header class="ig-head"><span class="ig-av" aria-hidden="true">V1</span><span><b>voxel1</b><small>${esc(who)}</small></span></header>
-    <div class="own-pics${slides.length ? " is-carousel" : ""}">${pics || `<span class="own-noimg">No image</span>`}</div>
-    <div class="ig-text">${ownIgCaption(p)}</div>
-    <div class="own-sum${S.ownWhenOpen === p.id && p.state === "draft" ? " editing" : ""}">${ownWhen(p)}<span class="rf-pill ${cls}">${esc(label)}</span></div>
+  // One platform at a time: its image (or carousel) and its caption, as that platform will show it.
+  const plats = [["instagram", "Instagram"], ["facebook", "Facebook"], ["linkedin", "LinkedIn"], ["x", "X"]].filter(([id]) => p.plan[id]?.on);
+  const plat = plats.some(([id]) => id === (S.ownPlat || {})[p.id]) ? S.ownPlat[p.id] : plats[0]?.[0];
+  const slot = p.plan[plat]?.image, carouselHere = slot === "carousel" || (slides.length && !p.images[slot]);
+  const one = p.images[slot] ? slot : ["portrait", "square", "landscape", "story"].find((s) => p.images[s]);
+  const media = carouselHere && slides.length ? pics : one ? `<figure class="own-big"><img src="${ownImg(p, one)}" alt="${esc(plat || "")} image">${x(one, "this image")}</figure>` : "";
+  const text = plat ? p.plan[plat].caption || "" : "", full = (S.ownFull || {})[p.id], long = text.length > 140 || text.split("\n").length > 3;
+  const cap = !text.trim() ? `<p class="ig-cap ig-story">No caption yet.</p>` : `<p class="ig-cap${full || !long ? "" : " clamp"}">${esc(text)}</p>${long ? `<button type="button" class="ig-more" data-act="own-more" data-id="${p.id}">${full ? "less" : "more"}</button>` : ""}`;
+  const tabs = plats.length > 1 ? `<div class="own-plats" role="group" aria-label="Platform">${plats.map(([id, l]) => `<button type="button" data-act="own-plat" data-id="${p.id}" data-plat="${id}" aria-pressed="${id === plat}">${l}</button>`).join("")}</div>` : "";
+  return `<section class="ag-card own-card"><header class="ig-head"><b>${esc(who)}</b>${tabs}</header>
+    <div class="own-pics${carouselHere && slides.length ? " is-carousel" : ""}">${media || `<span class="own-noimg">No image</span>`}</div>
+    <div class="ig-text">${cap}</div>
+    <div class="own-sum${S.ownWhenOpen === p.id ? " editing" : ""}">${ownWhen(p)}<span class="rf-pill ${cls}">${esc(label)}</span></div>
     ${S.growth.post_schedule?.[p.id] ? `<small class="own-why">Gemini: ${esc(S.growth.post_schedule[p.id])}</small>` : ""}
-    ${carousel}<small class="st-note">${p.state === "approved" && !started ? "Posts automatically to " : ""}${esc(ownWhere(p) || "No platform")}${p.ad?.on ? " · ad with Learn more button" : ""}</small>
+    ${p.ad?.on ? `<small class="st-note">Ad with Learn more button</small>` : ""}
     ${p.state === "draft" || !started ? ownCaptions(p) : OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("") + ownAd(p)}
     ${actions ? `<div class="own-actions">${actions}</div>` : ""}</section>`;
 }
@@ -1539,13 +1549,14 @@ function ownFeed() {
   const on = SERVICES.filter((s) => S.growth.content_rhythm?.agents?.[s.id]?.auto_publish && (target === "all" || target === s.id));
   return `<div class="rf">
     <header class="rf-top"><nav class="rf-tabs" aria-label="Post status">${OWN_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${pool.filter((p) => ownTab(p) === id).length}</span></button>`).join("")}</nav></header>
-    <div class="rf-main own-main">${ownAdPlan()}${tab === "review" ? ownNewBox() : ""}
-      ${list.length ? list.map(ownCard).join("") : `<div class="rf-empty"><b>Nothing here</b><span>${tab === "review" ? "Upload the images above to make a post." : tab === "approved" ? "Approved posts wait here for their time." : "Published posts appear here with their links."}</span></div>`}</div>
+    <div class="rf-main own-main">${linkedinSoon()}
+      ${list.length ? list.map(ownCard).join("") : `<div class="rf-empty"><b>Nothing here</b><span>${tab === "review" ? "Tap + at the top to add posts." : tab === "approved" ? "Approved posts wait here for their time." : "Published posts appear here with their links."}</span></div>`}${ownAdPlan()}</div>
     <footer class="rf-foot"><span><b>${approved.length}</b> approved · ${on.length ? `auto-publish on for ${esc(on.map((s) => s.name).join(", "))}` : "auto-publish off"}</span><span>${next ? `Next post ${esc(contentTime(next))}` : "Nothing scheduled"}</span></footer></div>`;
 }
 async function ownAct(d) {
   const p = d.id ? ownPost(d.id) : null, body = (extra = {}) => JSON.stringify({ revision: p.revision, ...extra });
   switch (d.act) {
+    case "own-plat": S.ownPlat = { ...(S.ownPlat || {}), [p.id]: d.plat }; render(); return;
     case "own-more": S.ownFull = { ...(S.ownFull || {}), [p.id]: !(S.ownFull || {})[p.id] }; render(); return;
     case "own-view": S.ownView = { ...(S.ownView || {}), [p.id]: d.slot }; render(); return;
     case "own-ad-see": {
@@ -1588,12 +1599,12 @@ async function ownAct(d) {
     case "own-when-edit": S.ownWhenOpen = p.id; render(); return;
     case "own-when-cancel": S.ownWhenOpen = null; render(); return;
     case "own-when-save": {
-      // Move a draft to another date and time (IST); captions, images and platforms stay as they are.
+      // Move a draft or an approved post to another date and time (IST); approval, captions, images and platforms stay as they are.
       const date = document.querySelector(`[data-when-date="${p.id}"]`)?.value, time = document.querySelector(`[data-when-time="${p.id}"]`)?.value;
       if (!date || !time) { notice("Choose the date and the time.", true); return; }
       if (new Date(`${date}T${time}:00+05:30`) <= new Date()) { notice("Choose a time in the future.", true); return; }
       S.ownWhenOpen = null;
-      await run(() => api(`/api/growth/own-posts/${p.id}`, { method: "PUT", body: body({ title: p.title, link: p.link, date, time, plan: p.plan }) }), `Moved to ${date} at ${time} IST.`).catch(() => {});
+      await run(() => api(`/api/growth/own-posts/${p.id}/reschedule`, { method: "POST", body: body({ date, time }) }), `Moved to ${date} at ${time} IST.`).catch(() => {});
       return;
     }
     case "own-cap-save": {
@@ -2559,7 +2570,7 @@ document.addEventListener("input", (e) => { if (e.target.id === "lead-q") { S.q 
 // A lead card's "Show more" stays open when the screen redraws.
 document.addEventListener("toggle", (e) => { if (e.target.dataset?.more) S.leadMore = e.target.open ? Number(e.target.dataset.more) : (S.leadMore === Number(e.target.dataset.more) ? null : S.leadMore); }, true);
 // The upload box: picking the images makes the post.
-document.addEventListener("change", (e) => { if (e.target.id === "own-files" && e.target.files.length) ownCreate([...e.target.files]); });
+document.addEventListener("change", (e) => { if (e.target.id === "own-files" && e.target.files.length) { S.menu = false; ownCreate([...e.target.files]).finally(() => { e.target.value = ""; }); } });
 // Sample screenshots for the agent: shrunk to 1024 px JPEGs in the browser before they are sent.
 async function sampleJpeg(file) {
   const bitmap = await createImageBitmap(file);

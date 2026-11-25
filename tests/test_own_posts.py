@@ -57,6 +57,18 @@ class OwnPostsTest(unittest.TestCase):
         self.assertEqual((code, approved["state"]), (200, "approved"))
         self.assertEqual(self.request("PUT", f"/api/growth/own-posts/{post['id']}", {"revision": approved["revision"], "title": "x"})[0], 400)
 
+    def test_approved_post_can_move_to_another_future_time_and_stays_approved(self):
+        code, post = self.approve(self.made(instagram={"on": False}))
+        self.assertEqual(code, 200, post)
+        at = datetime.now(own_posts.growth.IST) + timedelta(days=3)
+        move = {"revision": post["revision"], "date": at.strftime("%Y-%m-%d"), "time": "18:30"}
+        code, moved = self.request("POST", f"/api/growth/own-posts/{post['id']}/reschedule", move)
+        self.assertEqual((code, moved["state"]), (200, "approved"))
+        self.assertEqual(moved["scheduled_at"], at.replace(hour=18, minute=30, second=0, microsecond=0).astimezone(timezone.utc).isoformat(timespec="seconds"))
+        self.assertEqual(self.request("POST", f"/api/growth/own-posts/{post['id']}/reschedule", move)[0], 409)  # stale revision
+        code, body = self.request("POST", f"/api/growth/own-posts/{post['id']}/reschedule", {**move, "revision": moved["revision"], "date": "2020-01-01"})
+        self.assertIn("future", body["error"])
+
     def test_test_shows_what_each_platform_gets_and_posts_nothing(self):
         post = self.made()
         with patch.dict(os.environ, {**FB, "VOXEL1_PUBLIC_URL": "https://example.test"}), \

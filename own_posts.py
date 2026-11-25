@@ -502,6 +502,28 @@ def unapprove(db, run, post_id, payload):
     return get(db, run, post_id)
 
 
+def reschedule(db, run, post_id, payload):
+    """Move a draft, or an approved post that has not started publishing, to another date and time (IST).
+    Approval, images and captions stay as they are; the worker publishes it at the new time."""
+    post = get(db, run, post_id)
+    check_revision(post, payload)
+    started = any(r.get("state") in DONE for r in post["results"].values())
+    if post["state"] not in ("draft", "approved") or started:
+        raise ValueError("Only a draft or an approved post that has not started publishing can be moved.")
+    try:
+        when = datetime.fromisoformat(f"{payload.get('date')}T{payload.get('time')}").replace(tzinfo=growth.IST).astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        raise ValueError("Use a valid date and time.") from None
+    if when <= datetime.now(timezone.utc):
+        raise ValueError("Choose a time in the future.")
+    changed = run(db, "UPDATE own_posts SET scheduled_at=?, revision=revision+1, updated_at=? WHERE id=? AND revision=?",
+                  (when.isoformat(timespec="seconds"), growth.stamp(), post_id, post["revision"]))
+    if changed.rowcount != 1:
+        raise growth.Conflict("This post changed. Reload and try again.")
+    growth.event(db, run, post["service"], None, None, "own_post_rescheduled", {"id": post_id, "at": when.isoformat(timespec="seconds")})
+    return get(db, run, post_id)
+
+
 def delete(db, run, post_id, payload):
     post = get(db, run, post_id)
     check_revision(post, payload)
