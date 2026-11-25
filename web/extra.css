@@ -1315,3 +1315,20 @@ body:has(.rf) .topbar, body:has(.rf) .shell, body:has(.rf) .topbar .tb, body:has
 .rf .own-card .own-when-row:active:not(:disabled) { background: #ececf0; }
 .rf .own-card .rf-pill { display: inline-block; margin-top: 8px !important; }
 .rf .own-card .own-why { margin-top: 6px !important; padding: 0 2px; }
+
+/* To review: one post per window, with the decision pinned to the bottom of the screen */
+.own-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; box-sizing: border-box; max-width: 760px; margin: 0 auto; padding: 8px 16px calc(10px + env(safe-area-inset-bottom, 0px)); background: rgba(255,255,255,.94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: .5px solid rgba(60,60,67,.29); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Segoe UI", Roboto, sans-serif; }
+.own-dock-count { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: rgba(60,60,67,.6); text-align: center; font-variant-numeric: tabular-nums; }
+.own-dock-btns { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px; }
+.own-dock-btn { height: 48px; padding: 0 8px; border: 0; border-radius: 14px; background: rgba(118,118,128,.12); font: inherit; font-size: 16px; font-weight: 600; color: #000; cursor: pointer; }
+.own-dock-btn.reject { color: #d64545; }
+.own-dock-btn.reject.confirm { background: #d64545; color: #fff; }
+.own-dock-btn.approve { background: #2f6fd6; color: #fff; }
+.own-dock-btn:disabled { opacity: .4; cursor: default; }
+.own-dock-btn:active:not(:disabled) { filter: brightness(.94); }
+/* room at the end of the post so the last lines scroll clear of the bar */
+.rf .own-main:has(.own-dock) { padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px)) !important; }
+.rf .own-main:has(.own-dock) .own-card { border-bottom: 0 !important; }
+/* in the one-post view the whole image fits above the decision bar, and Edit lives only in the bar */
+.rf .own-main:has(.own-dock) .own-big img, .rf .own-main:has(.own-dock) .own-slides img { max-height: calc(100dvh - 300px) !important; }
+.rf .own-main:has(.own-dock) .own-capedit { display: none; }

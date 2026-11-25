@@ -1506,7 +1506,22 @@ const PLAT_ICON = {
 };
 const PLAT_COLOR = { instagram: "#C13584", facebook: "#1877F2", linkedin: "#0A66C2", x: "#000" };
 const OWN_RATIOS = [["portrait", "4:5", 4, 5], ["square", "1:1", 1, 1], ["landscape", "16:9", 16, 9]];
-function ownCard(p) {
+// To review shows one post at a time; Reject, Edit and Approve stay pinned at the bottom.
+// After a decision the post leaves the list and the next one waiting takes its place.
+function ownReview(list) {
+  const at = ownAt(list), p = list[at], missing = OWN_PLATFORMS.some(([id]) => p.plan[id]?.on && "caption" in p.plan[id] && !p.plan[id].caption.trim());
+  const editing = S.ownCapsOpen === p.id;
+  return `${ownCard(p, true)}
+    <div class="own-dock" role="toolbar" aria-label="Decide on this post">
+      <span class="own-dock-count">${at + 1} of ${list.length}</span>
+      <div class="own-dock-btns">
+        <button type="button" class="own-dock-btn reject${S.ownDeleting === p.id ? " confirm" : ""}" data-act="own-delete" data-id="${p.id}" data-busy="Rejecting…">${S.ownDeleting === p.id ? "Tap again" : "Reject"}</button>
+        <button type="button" class="own-dock-btn" data-act="${missing && !editing ? "own-captions" : "own-caps-toggle"}" data-id="${p.id}" data-busy="Writing…">${missing && !editing ? "Write captions" : editing ? "Cancel" : "Edit"}</button>
+        <button type="button" class="own-dock-btn approve" data-act="own-approve" data-id="${p.id}" data-busy="Approving…" ${editing ? "disabled" : ""}>Approve</button>
+      </div>
+    </div>`;
+}
+function ownCard(p, docked = false) {
   const [label, cls] = ownState(p), started = OWN_PLATFORMS.some(([id]) => p.results[id]?.state);
   const slides = ownSlides(p);
   // On a draft each image has a ✕ to take a wrongly uploaded one off.
@@ -1540,7 +1555,7 @@ function ownCard(p) {
     ${S.growth.post_schedule?.[p.id] ? `<small class="own-why">Gemini: ${esc(S.growth.post_schedule[p.id])}</small>` : ""}
     ${p.ad?.on ? `<small class="st-note">Ad with Learn more button</small>` : ""}
     ${p.state === "draft" || !started ? "" : OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("") + ownAd(p)}
-    ${actions ? `<div class="own-actions">${actions}</div>` : ""}</section>`;
+    ${actions && !docked ? `<div class="own-actions">${actions}</div>` : ""}</section>`;
 }
 const OWN_TABS = [["review", "To review"], ["approved", "Scheduled"], ["published", "Published"]];
 // The open tab's own posts. One is shown at a time, with left / right arrows, like the agent's posts.
@@ -1569,7 +1584,7 @@ function ownFeed() {
       return `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n ? `<span class="${id === "review" ? "hot" : ""}">${n}</span>` : ""}</button>`; }).join("")}</nav></header>
     ${tab === "approved" && approved.length && !on.length ? `<p class="own-note">Auto-publish is off, so these won't go out on their own. Switch it on in Agent settings (☰ menu).</p>` : ""}
     <div class="rf-main own-main">${linkedinSoon()}
-      ${list.length ? list.map(ownCard).join("") : `<div class="rf-empty"><b>${{ review: "Nothing to review", approved: "Nothing scheduled", published: "Nothing published yet" }[tab]}</b><span>${tab === "review" ? "Tap + at the top to add a post." : tab === "approved" ? "Approved posts wait here until their date and time." : "Published posts appear here with their links."}</span></div>`}${ownAdPlan()}</div>
+      ${list.length ? (tab === "review" ? ownReview(list) : list.map(ownCard).join("")) : `<div class="rf-empty"><b>${{ review: "Nothing to review", approved: "Nothing scheduled", published: "Nothing published yet" }[tab]}</b><span>${tab === "review" ? "Tap + at the top to add a post." : tab === "approved" ? "Approved posts wait here until their date and time." : "Published posts appear here with their links."}</span></div>`}${ownAdPlan()}</div>
     </div>`;
 }
 async function ownAct(d) {
@@ -1637,13 +1652,13 @@ async function ownAct(d) {
       return;
     }
     case "own-ad-stop": await run(() => api(`/api/growth/own-posts/${p.id}/ad/stop`, { method: "POST" }), "Ad stopped.").catch(() => {}); return;
-    case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It will post at the scheduled time.").catch(() => {}); return;
+    case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It's in Scheduled.").then(() => window.scrollTo({ top: 0 })).catch(() => {}); return;
     case "own-unapprove": await run(() => api(`/api/growth/own-posts/${p.id}/unapprove`, { method: "POST", body: body() }), "Moved back to To review. It won't be posted.").catch(() => {}); return;
     case "own-delete":
       // Two taps instead of confirm(): some browsers (the in-app pane) block confirm popups.
       if (S.ownDeleting !== p.id) { S.ownDeleting = p.id; render(); return; }
       S.ownDeleting = null;
-      await run(() => api(`/api/growth/own-posts/${p.id}/delete`, { method: "POST", body: body() }), "Rejected. It won't be posted, and the later posts moved up to fill its day.").catch(() => {});
+      await run(() => api(`/api/growth/own-posts/${p.id}/delete`, { method: "POST", body: body() }), "Rejected. It won't be posted, and the later posts moved up to fill its day.").then(() => window.scrollTo({ top: 0 })).catch(() => {});
       return;
     case "own-retry": {
       const unsure = p.results[d.platform]?.state === "uncertain";
