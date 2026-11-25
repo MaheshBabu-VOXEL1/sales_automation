@@ -1503,7 +1503,7 @@ const PLAT_ICON = {
   x: `<svg class="plat-ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#000"/><path d="M6.2 5.8h3.6l3 4.2 3.6-4.2h1.6l-4.5 5.2 5 7.2h-3.6l-3.3-4.6-3.9 4.6H6.1l4.9-5.6z" fill="#fff"/></svg>`,
 };
 const PLAT_COLOR = { instagram: "#C13584", facebook: "#1877F2", linkedin: "#0A66C2", x: "#000" };
-const SHAPE_LABEL = { carousel: "Carousel", portrait: "4:5", square: "1:1", landscape: "16:9", story: "9:16" };
+const OWN_RATIOS = [["portrait", "4:5", 4, 5], ["square", "1:1", 1, 1], ["landscape", "16:9", 16, 9]];
 function ownCard(p) {
   const [label, cls] = ownState(p), started = OWN_PLATFORMS.some(([id]) => p.results[id]?.state);
   const slides = ownSlides(p);
@@ -1517,21 +1517,19 @@ function ownCard(p) {
     ? `${missing ? `<button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write captions</button>` : ""}<button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Removing…">${S.ownDeleting === p.id ? "Tap again to reject" : "Reject"}</button><button type="button" class="rf-btn dark" data-act="own-approve" data-id="${p.id}" data-busy="Approving…">Approve</button>`
     : p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : "";
   const who = (AGENTS[p.service]?.[2] || "Voxel1").replace(/^Voxel1 /, "");
-  // One tab per distinct image: platforms that get the same image (Instagram and Facebook's 4:5) share a tab;
-  // LinkedIn or X get their own tab only when their image differs. Under the image, each platform's caption.
+  // The three image shapes used across the market, as small proportion icons: tap one to check that image.
+  // A carousel counts as the shape of its slides; a shape with no image yet shows greyed out.
+  const slideShape = slides.length && p.images[slides[0]] ? ownShape(p.images[slides[0]].width, p.images[slides[0]].height) : "";
+  const shapes = OWN_RATIOS.map(([slot, label, w, h]) => ({ slot, label, w, h, carousel: !p.images[slot] && slideShape === slot, has: Boolean(p.images[slot]) || slideShape === slot }));
+  const picked = shapes.find((x) => x.has && x.slot === (S.ownPlat || {})[p.id]) || shapes.find((x) => x.has);
+  const carouselHere = Boolean(picked?.carousel);
+  const media = !picked ? "" : carouselHere ? pics : `<figure class="own-big"><img src="${ownImg(p, picked.slot)}" alt="${picked.label} image">${x(picked.slot, "this image")}</figure>`;
+  const tabs = `<div class="own-ratios" role="group" aria-label="Image shape">${shapes.map((x) => `<button type="button" data-act="own-plat" data-id="${p.id}" data-plat="${x.slot}" aria-pressed="${x === picked}" ${x.has ? "" : "disabled"} title="${x.label}${x.has ? "" : " · no image yet"}"><i style="width:${Math.round(18 * x.w / Math.max(x.w, x.h))}px;height:${Math.round(18 * x.h / Math.max(x.w, x.h))}px"></i>${x.label}</button>`).join("")}</div>`;
+  // Every platform's caption, open, one after another; platforms with the same text share one block.
   const plats = [["instagram", "Instagram"], ["facebook", "Facebook"], ["linkedin", "LinkedIn"], ["x", "X (Twitter)"]].filter(([id]) => p.plan[id]?.on);
-  const imageOf = (id) => { const slot = p.plan[id].image;
-    return (slot === "carousel" || (slides.length && !p.images[slot])) && slides.length ? "carousel" : p.images[slot] ? slot : ["portrait", "square", "landscape", "story"].find((s) => p.images[s]) || ""; };
-  const groups = [];
-  plats.forEach(([id, l]) => { const img = imageOf(id), g = groups.find((x) => x.img === img); g ? g.plats.push([id, l]) : groups.push({ img, plats: [[id, l]] }); });
-  const g = groups.find((x) => x.img === (S.ownPlat || {})[p.id]) || groups[0] || { img: "", plats: [] };
-  const media = g.img === "carousel" ? pics : g.img ? `<figure class="own-big"><img src="${ownImg(p, g.img)}" alt="${esc(g.plats.map(([, l]) => l).join(", "))} image">${x(g.img, "this image")}</figure>` : "";
-  const full = (S.ownFull || {})[p.id];
-  const caps = g.plats.map(([id, l]) => { const text = p.plan[id].caption || "", long = text.length > 140 || text.split("\n").length > 3;
-    return `<div class="own-capline" style="--plat:${PLAT_COLOR[id]}"><small>${PLAT_ICON[id]}${l}</small>${!text.trim() ? `<p class="ig-cap ig-story">No caption yet.</p>` : `<p class="ig-cap${full || !long ? "" : " clamp"}">${esc(text)}</p>${long ? `<button type="button" class="ig-more" data-act="own-more" data-id="${p.id}">${full ? "less" : "more"}</button>` : ""}`}</div>`; }).join("");
-  const tabs = groups.length > 1 ? `<div class="own-plats" role="group" aria-label="Image">${groups.map((x) => `<button type="button" data-act="own-plat" data-id="${p.id}" data-plat="${x.img}" aria-pressed="${x === g}" aria-label="${x.plats.map(([, l]) => l).join(", ")} image">${x.plats.map(([id]) => PLAT_ICON[id]).join("")}<span>${SHAPE_LABEL[x.img] || ""}</span></button>`).join("")}</div>` : "";
-  const cap = caps;
-  const carouselHere = g.img === "carousel";
+  const same = [];
+  plats.forEach(([id, l]) => { const text = (p.plan[id].caption || "").trim(), b = same.find((c) => c.text === text); b ? b.plats.push([id, l]) : same.push({ text, plats: [[id, l]] }); });
+  const cap = same.map((c) => `<div class="own-capline" style="--plat:${c.plats.length > 1 ? "#000" : PLAT_COLOR[c.plats[0][0]]}"><small>${c.plats.map(([id]) => PLAT_ICON[id]).join("")}<span>${c.plats.map(([, l]) => l).join(" · ")}</span></small>${c.text ? `<p class="ig-cap">${esc(c.text)}</p>` : `<p class="ig-cap ig-story">No caption yet.</p>`}</div>`).join("");
   return `<section class="ag-card own-card"><header class="ig-head"><b>${esc(who)}</b>${tabs}</header>
     <div class="own-pics${carouselHere ? " is-carousel" : ""}">${media || `<span class="own-noimg">No image</span>`}</div>
     <div class="ig-text">${cap}</div>

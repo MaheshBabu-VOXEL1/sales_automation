@@ -1245,3 +1245,15 @@ aside.drawer .drawer-head { order: 0; } aside.drawer .secnav { order: 1 !importa
 .own-plats button span { font-size: 13px; font-weight: 600; color: inherit; }
 .own-plats button .plat-ic { margin-right: -2px !important; }
 .own-plats button .plat-ic:last-of-type { margin-right: 6px !important; }
+
+/* Image shape buttons (top right of a post): a small outline of each proportion with its ratio */
+.own-ratios { display: inline-flex; gap: 4px; }
+.own-ratios button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 12px; font-weight: 600; color: rgba(60,60,67,.6); cursor: pointer; font-variant-numeric: tabular-nums; }
+.own-ratios button i { display: block; box-sizing: border-box; border: 1.6px solid currentColor; border-radius: 2.5px; }
+.own-ratios button[aria-pressed="true"] { background: rgba(118,118,128,.12); color: #000; }
+.own-ratios button:disabled { color: rgba(60,60,67,.25); cursor: default; }
+.own-ratios button:disabled i { border-style: dashed; }
+/* Captions: full text, open, one after another */
+.rf .own-card .own-capline .ig-cap { display: block !important; -webkit-line-clamp: unset !important; overflow: visible !important; white-space: pre-line !important; }
+.rf .own-card .own-capline small .plat-ic + .plat-ic { margin-left: -4px; box-shadow: 0 0 0 2px #f6f6f8; border-radius: 50%; }
+.rf .own-card .own-capline small span { margin-left: 2px; }
