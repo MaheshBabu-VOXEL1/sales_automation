@@ -1231,3 +1231,17 @@ aside.drawer .drawer-link { margin-top: auto; height: 52px; padding: 0 20px; bor
 .topbar .hamb[aria-expanded="true"] { background: none; }
 aside.drawer .drawer-head { order: 0; } aside.drawer .secnav { order: 1 !important; width: auto !important; } aside.drawer .drawer-link { order: 2; }
 .veil { display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; cursor: default; }
+
+/* Each platform's caption in its own shaded block, headed by the platform's logo and name in its colour */
+.rf .own-card .own-capline { padding: 12px 14px; border-radius: 12px; background: #f6f6f8; }
+.rf .own-card .own-capline + .own-capline { margin-top: 8px !important; }
+.rf .own-card .own-capline small { display: flex !important; align-items: center; gap: 8px; margin: 0 0 6px !important; font-size: 13px !important; font-weight: 600 !important; color: var(--plat, #000) !important; }
+.rf .own-card .plat-ic { width: 20px; height: 20px; flex: none; display: block; }
+.rf .own-card .own-capline .ig-cap { font-size: 15px !important; line-height: 20px !important; }
+/* Image tabs: the logos of the platforms that get that image, then its shape */
+.own-plats button { display: inline-flex !important; align-items: center; gap: 0; height: 30px !important; padding: 0 10px !important; }
+.own-plats button .plat-ic { width: 18px; height: 18px; margin-right: -4px; border-radius: 50%; box-shadow: 0 0 0 2px #fff; }
+.own-plats button .plat-ic:last-of-type { margin-right: 6px; }
+.own-plats button span { font-size: 13px; font-weight: 600; color: inherit; }
+.own-plats button .plat-ic { margin-right: -2px !important; }
+.own-plats button .plat-ic:last-of-type { margin-right: 6px !important; }

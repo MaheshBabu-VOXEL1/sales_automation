@@ -1495,6 +1495,15 @@ function ownBig(p, x) {
   const sizes = have.length < 2 ? "" : `<div class="own-sizes" role="group" aria-label="Image sizes">${have.map((s) => `<button type="button" data-act="own-view" data-id="${p.id}" data-slot="${s}" aria-pressed="${s === shown}"><img src="${ownImg(p, s)}" alt="">${esc(OWN_VIEW[s].split(" · ")[0])}</button>`).join("")}</div>`;
   return big + sizes;
 }
+// Platform logos (simplified marks in each brand's colour) for captions and image tabs.
+const PLAT_ICON = {
+  instagram: `<svg class="plat-ic" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="ig-grad" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#FEDA75"/><stop offset=".35" stop-color="#FA7E1E"/><stop offset=".6" stop-color="#D62976"/><stop offset=".85" stop-color="#962FBF"/><stop offset="1" stop-color="#4F5BD5"/></linearGradient></defs><rect width="24" height="24" rx="6" fill="url(#ig-grad)"/><rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="16.1" cy="7.9" r="1" fill="#fff"/></svg>`,
+  facebook: `<svg class="plat-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#1877F2"/><path d="M13.4 24v-8.6h2.9l.4-3.4h-3.3V9.9c0-1 .3-1.6 1.7-1.6h1.8V5.3c-.3 0-1.4-.1-2.6-.1-2.6 0-4.3 1.6-4.3 4.4V12H7.1v3.4H10V24z" fill="#fff"/></svg>`,
+  linkedin: `<svg class="plat-ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#0A66C2"/><path d="M6.2 9.4h2.6v8.4H6.2zM7.5 5.3a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM10.5 9.4H13v1.2c.4-.7 1.3-1.4 2.7-1.4 2.8 0 3.3 1.8 3.3 4.2v4.4h-2.6V14c0-.9 0-2.1-1.3-2.1s-1.5 1-1.5 2v3.9h-2.6z" fill="#fff"/></svg>`,
+  x: `<svg class="plat-ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#000"/><path d="M6.2 5.8h3.6l3 4.2 3.6-4.2h1.6l-4.5 5.2 5 7.2h-3.6l-3.3-4.6-3.9 4.6H6.1l4.9-5.6z" fill="#fff"/></svg>`,
+};
+const PLAT_COLOR = { instagram: "#C13584", facebook: "#1877F2", linkedin: "#0A66C2", x: "#000" };
+const SHAPE_LABEL = { carousel: "Carousel", portrait: "4:5", square: "1:1", landscape: "16:9", story: "9:16" };
 function ownCard(p) {
   const [label, cls] = ownState(p), started = OWN_PLATFORMS.some(([id]) => p.results[id]?.state);
   const slides = ownSlides(p);
@@ -1510,7 +1519,7 @@ function ownCard(p) {
   const who = (AGENTS[p.service]?.[2] || "Voxel1").replace(/^Voxel1 /, "");
   // One tab per distinct image: platforms that get the same image (Instagram and Facebook's 4:5) share a tab;
   // LinkedIn or X get their own tab only when their image differs. Under the image, each platform's caption.
-  const plats = [["instagram", "Instagram"], ["facebook", "Facebook"], ["linkedin", "LinkedIn"], ["x", "X"]].filter(([id]) => p.plan[id]?.on);
+  const plats = [["instagram", "Instagram"], ["facebook", "Facebook"], ["linkedin", "LinkedIn"], ["x", "X (Twitter)"]].filter(([id]) => p.plan[id]?.on);
   const imageOf = (id) => { const slot = p.plan[id].image;
     return (slot === "carousel" || (slides.length && !p.images[slot])) && slides.length ? "carousel" : p.images[slot] ? slot : ["portrait", "square", "landscape", "story"].find((s) => p.images[s]) || ""; };
   const groups = [];
@@ -1519,8 +1528,8 @@ function ownCard(p) {
   const media = g.img === "carousel" ? pics : g.img ? `<figure class="own-big"><img src="${ownImg(p, g.img)}" alt="${esc(g.plats.map(([, l]) => l).join(", "))} image">${x(g.img, "this image")}</figure>` : "";
   const full = (S.ownFull || {})[p.id];
   const caps = g.plats.map(([id, l]) => { const text = p.plan[id].caption || "", long = text.length > 140 || text.split("\n").length > 3;
-    return `<div class="own-capline">${g.plats.length > 1 ? `<small>${l}</small>` : ""}${!text.trim() ? `<p class="ig-cap ig-story">No caption yet.</p>` : `<p class="ig-cap${full || !long ? "" : " clamp"}">${esc(text)}</p>${long ? `<button type="button" class="ig-more" data-act="own-more" data-id="${p.id}">${full ? "less" : "more"}</button>` : ""}`}</div>`; }).join("");
-  const tabs = groups.length > 1 ? `<div class="own-plats" role="group" aria-label="Image">${groups.map((x) => `<button type="button" data-act="own-plat" data-id="${p.id}" data-plat="${x.img}" aria-pressed="${x === g}">${x.plats.map(([, l]) => l).join(" · ")}</button>`).join("")}</div>` : "";
+    return `<div class="own-capline" style="--plat:${PLAT_COLOR[id]}"><small>${PLAT_ICON[id]}${l}</small>${!text.trim() ? `<p class="ig-cap ig-story">No caption yet.</p>` : `<p class="ig-cap${full || !long ? "" : " clamp"}">${esc(text)}</p>${long ? `<button type="button" class="ig-more" data-act="own-more" data-id="${p.id}">${full ? "less" : "more"}</button>` : ""}`}</div>`; }).join("");
+  const tabs = groups.length > 1 ? `<div class="own-plats" role="group" aria-label="Image">${groups.map((x) => `<button type="button" data-act="own-plat" data-id="${p.id}" data-plat="${x.img}" aria-pressed="${x === g}" aria-label="${x.plats.map(([, l]) => l).join(", ")} image">${x.plats.map(([id]) => PLAT_ICON[id]).join("")}<span>${SHAPE_LABEL[x.img] || ""}</span></button>`).join("")}</div>` : "";
   const cap = caps;
   const carouselHere = g.img === "carousel";
   return `<section class="ag-card own-card"><header class="ig-head"><b>${esc(who)}</b>${tabs}</header>
