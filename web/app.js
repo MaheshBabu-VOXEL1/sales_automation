@@ -5,6 +5,7 @@ const SERVICES = [
   { id: "bim", name: "BIM Services", code: "BIM" },
   { id: "vitals", name: "Vitals", code: "VIT" },
   { id: "xim", name: "XIM Platform", code: "XIM" },
+  { id: "agents", name: "AI Agents", code: "AGT" },
   { id: "training", name: "Academy", code: "ACA" },
 ];
 // Top menu, in the order work flows: find leads, email them, publish content.
@@ -1140,7 +1141,7 @@ async function agentAct(d) {
 }
 
 /* ---------- review feed (sir's Content design: one feed for every offering) ---------- */
-const AGENTS = { bim: ["BS", "BIM Services agent", "Voxel1 BIM Services"], vitals: ["VT", "VITALS agent", "VITALS"], xim: ["XI", "XIM agent", "XIM Platform"], training: ["AC", "Academy agent", "Voxel1 Academy"] };
+const AGENTS = { bim: ["BS", "BIM Services agent", "Voxel1 BIM Services"], vitals: ["VT", "VITALS agent", "VITALS"], xim: ["XI", "XIM agent", "XIM Platform"], agents: ["AI", "AI Agents agent", "Voxel1 AI Agents"], training: ["AC", "Academy agent", "Voxel1 Academy"] };
 const FEED_DECISIONS = ["approve-idea", "approve-final", "reject", "feed-send"];
 const FEED_TABS = [["review", "To review"], ["approved", "Approved"], ["rejected", "Rejected"]];
 const ago = (iso) => {

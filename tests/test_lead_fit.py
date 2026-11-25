@@ -57,7 +57,7 @@ class LeadFitTest(unittest.TestCase):
 
         def opened(request, timeout):
             asked.append(json.loads(request.data)["contents"][0]["parts"][0]["text"])
-            return gemini_reply({"bim": True, "vitals": True, "xim": False, "training": False})
+            return gemini_reply({"bim": True, "vitals": True, "xim": False, "agents": False, "training": False})
         with patch.dict(os.environ, ENV), patch.object(lead_fit.urllib.request, "urlopen", side_effect=opened):
             code, result = self.request("POST", "/api/growth/lead-fit/check", {})
         self.assertEqual(code, 200, result)
@@ -65,11 +65,12 @@ class LeadFitTest(unittest.TestCase):
         self.assertEqual(len(asked), 1)  # one person, one Gemini request
         for key in lead_fit.OFFERINGS:
             self.assertIn(lead_fit.ICP_RULES[key]["product"], asked[0])  # every offering's ICP goes to Gemini
+            self.assertIn(lead_fit.ICP_RULES[key]["signals"], asked[0])  # with its size, triggers and pain
         self.assertIn("untrusted evidence", asked[0])
         for service in ("bim", "vitals"):
             lead = self.leads(service)[0]
             self.assertEqual(lead["person"], "omrania|karim maghraby")
-            self.assertEqual({k: v["fit"] for k, v in lead["fit"].items()}, {"bim": True, "vitals": True, "xim": False, "training": False})
+            self.assertEqual({k: v["fit"] for k, v in lead["fit"].items()}, {"bim": True, "vitals": True, "xim": False, "agents": False, "training": False})
             self.assertEqual(lead["fit"]["vitals"]["reason"], "vitals reason")
             self.assertEqual(lead["checked_on"], server.datetime.now(lead_fit.timezone(lead_fit.timedelta(hours=5, minutes=30))).date().isoformat())  # the day it reached the list
         with server.connect() as db:  # one Gemini request counted against the monthly cap
@@ -135,6 +136,26 @@ class LeadFitTest(unittest.TestCase):
             server.run(db, "UPDATE leads SET discovered_at='2026-11-01T10:00:00+00:00'")
             server.run(db, "DELETE FROM lead_seen")
         self.assertFalse(self.leads("bim")[0]["new"])
+
+    def test_a_lead_checked_before_ai_agents_gets_only_that_answer(self):
+        self.lead("bim")
+        person = "omrania|karim maghraby"
+        with server.connect() as db:  # checked on 20 Nov for the four earlier offerings; training was set by a person
+            for key, fit in (("bim", True), ("vitals", False), ("xim", False)):
+                lead_fit._save(db, server.run, person, key, fit, "old reason", "gemini")
+            lead_fit._save(db, server.run, person, "training", True, "Set by you", "you")
+            server.run(db, "UPDATE lead_fit SET updated_at='2026-11-20T06:00:00+00:00'")
+            self.assertEqual(len(lead_fit.waiting(db, server.run)), 1)
+        reply = {"bim": False, "vitals": True, "xim": True, "agents": True, "training": False}
+        with patch.dict(os.environ, ENV), patch.object(lead_fit.urllib.request, "urlopen", return_value=gemini_reply(reply)):
+            result = self.request("POST", "/api/growth/lead-fit/check", {})[1]
+        self.assertEqual(result["checked"], 1)
+        lead = self.leads("bim")[0]
+        self.assertEqual({k: v["fit"] for k, v in lead["fit"].items()}, {"bim": True, "vitals": False, "xim": False, "agents": True, "training": True})
+        self.assertEqual(lead["fit"]["bim"]["reason"], "old reason")  # earlier answers are kept
+        self.assertEqual(lead["checked_on"], "2026-11-20")  # still listed on the day it was first checked
+        with server.connect() as db:
+            self.assertEqual(lead_fit.waiting(db, server.run), [])
 
     def test_archived_leads_are_not_checked(self):
         lead = self.lead("bim")

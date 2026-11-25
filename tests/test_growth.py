@@ -174,7 +174,7 @@ class GrowthTest(unittest.TestCase):
         self.assertEqual(snap["connections"], {"email": False, "social": False, "calendar": False})
         self.assertIn("Sales", snap["choices"]["labels"]["task"])
         server.init_db()  # Repeatable without duplicating defaults.
-        self.assertEqual(len(self.request("GET", "/api/growth")[1]["settings"]), 5)  # training, bim, vitals, xim and global
+        self.assertEqual(len(self.request("GET", "/api/growth")[1]["settings"]), 6)  # training, bim, vitals, xim, agents and global
 
     def test_rhythm_manual_generation_is_persistent_and_service_scoped(self):
         self.assertEqual(self.request("POST", "/api/growth/rhythm/bim", {})[1]["created"], 10)

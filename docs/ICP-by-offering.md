@@ -14,9 +14,11 @@ Agents across the portfolio → Academy for their team.
 | XIM Platform (`xim`) | 2. XIM Platform | `ICP_RULES["xim"]`, `DEFAULT_TITLES["xim"]`, evidence terms residential / design-build |
 | VITALS (`vitals`) | 4. VITALS | `ICP_RULES["vitals"]`, `DEFAULT_TITLES["vitals"]`, evidence terms residential / township |
 | Academy (`training`) | 6. Academy | `ICP_RULES["training"]`, `DEFAULT_TITLES["training"]` |
-| (not in the app yet) | 3. AI Agents, 5. Rebar Studio | needs two new offerings |
+| AI Agents (`agents`) | 3. AI Agents | `ICP_RULES["agents"]`, `DEFAULT_TITLES["agents"]`, evidence terms BIM / ISO 19650 (added 25 Nov) |
+| (not in the app yet) | 5. Rebar Studio | later (sir's team, 25 Nov) |
 
-* **Buyer and Disqualify** go to Gemini with every candidate (who the buyer is, what rules a company out, employee count).
+* **Buyer, Signals and Disqualify** go to Gemini with every candidate and every lead check: who the buyer is, the signs of a good fit
+  (size, triggers, pain; added 25 Nov) and what rules a company out.
 * **Job titles** searched at each company come from the Buyer line; a Sales Goal's own "Decision-maker roles" overrides them.
 * **Evidence terms**: Building Services and Academy look for BIM / Revit on the company's own site. VITALS and XIM sell to
   developers that often never mention BIM, so they look for what developers do (residential, township, design-build).
@@ -26,16 +28,18 @@ Agents across the portfolio → Academy for their team.
 ## What Apollo cannot filter (judged from public pages by Gemini, or left to people)
 
 Project size (5 lakh sq ft, 1M+ sq ft), triggers (BIM mandated in a tender, a new launch, handover approaching), and "choose on hourly
-rate alone" cannot be searched in Apollo. They are only ever a judgement from what the company's own pages say.
+rate alone" cannot be searched in Apollo. They are only ever a judgement from what the company's own pages say, which is why Gemini
+is given them as signals.
 
-## Suggested Sales Goal values (enter in each offering's Sales Goal)
+## Sales Goal values (entered in the live app on 25 Nov)
 
-| Setting | BIM Services | VITALS | XIM Platform | Academy |
-|---|---|---|---|---|
-| Countries | Saudi Arabia, UAE, Qatar, India | India, Saudi Arabia, UAE, Qatar | India, UAE, Saudi Arabia | India, UAE, Saudi Arabia, Qatar |
-| Industries | architecture, engineering, real_estate | real_estate | real_estate, construction | architecture, construction, engineering, education |
-| Minimum company size | 50 (sir) | 200 (to confirm) | 100 (to confirm) | 100 (to confirm) |
-| Exclude keywords | training, outsourcing, staffing, recruitment | software, outsourcing | software, outsourcing | outsourcing, software |
+| Setting | Building Services | VITALS | XIM Platform | AI Agents | Academy |
+|---|---|---|---|---|---|
+| Countries | India, UAE, Saudi Arabia, Qatar | India, UAE, Saudi Arabia, Qatar | India, UAE, Saudi Arabia, Qatar | India, UAE, Saudi Arabia, Qatar | India, UAE, Saudi Arabia |
+| Industries | architecture, engineering, real_estate | real_estate | real_estate, construction | architecture, construction, engineering | architecture, construction, engineering, education |
+| Minimum company size | 50 | 200 | 100 | 50 | 200 |
+| Keywords | design consultancy, engineering consultancy | real estate developer, township, master developer, residential | real estate developer, design-build, residential | BIM, ISO 19650 | BIM |
+| Exclude keywords | bim services, bim outsourcing, cad services, staffing, recruitment | software, outsourcing, real estate brokerage, property agency, property management | software, bim services, staffing, recruitment, real estate brokerage | bim services, software, staffing, recruitment | training provider, e-learning, staffing, recruitment |
 
 ## The full text from sir
 

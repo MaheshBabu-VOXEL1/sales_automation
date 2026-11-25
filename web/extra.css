@@ -934,6 +934,7 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .lc-svc { font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: #E8F0FE; color: #1A56C4; }
 .lc-svc-vitals { background: #E6F4EA; color: #137333; }
 .lc-svc-xim { background: #F3E8FD; color: #7B2CBF; }
+.lc-svc-agents { background: #E0F2F1; color: #00695C; }
 .lc-svc-training { background: #FEF3E2; color: #B45309; }
 .lc-svc-none { background: var(--soft); color: var(--muted); }
 /* Yes / No per offering on each lead (Gemini's answer, or yours) */

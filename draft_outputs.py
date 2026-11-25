@@ -203,7 +203,7 @@ def generate(kind, service, facts, guidance, samples=(), max_tags=3):
 
 
 LEGAL_NAME = re.compile(r"\bVoxel1 Solutions(?:\s+(?:Private|Pvt\.?)\s+(?:Limited|Ltd\.?))?(?![\w-])")
-FALLBACK_TAGS = {"bim": ["#BIM", "#BIMServices", "#ConstructionTech"], "training": ["#BIMTraining", "#Revit", "#BIM"], "vitals": ["#Voxel1", "#BIM"], "xim": ["#Voxel1", "#BIM"]}
+FALLBACK_TAGS = {"bim": ["#BIM", "#BIMServices", "#ConstructionTech"], "training": ["#BIMTraining", "#Revit", "#BIM"], "vitals": ["#Voxel1", "#BIM"], "xim": ["#Voxel1", "#BIM"], "agents": ["#Voxel1", "#AIAgents", "#BIM"]}
 
 
 def short_name(text):

@@ -74,7 +74,7 @@ TARGET_LOCATIONS = (
     ("IN", "Mumbai", 19.0760, 72.8777),
     ("SG", "Singapore", 1.3521, 103.8198),
 )
-SERVICES = {"training": "Academy", "bim": "BIM Services", "vitals": "Vitals", "xim": "XIM Platform"}
+SERVICES = {"training": "Academy", "bim": "BIM Services", "vitals": "Vitals", "xim": "XIM Platform", "agents": "AI Agents"}
 CATEGORIES = {
     "architecture": [("office", "architect"), ("craft", "architect")],
     "construction": [("office", "construction_company"), ("craft", "construction")],
@@ -87,6 +87,7 @@ DEFAULTS = {
     "bim": {"name": "BIM Services ICP", "categories": ["architecture", "construction", "engineering"], "notes": "Firms that may need BIM delivery support."},
     "vitals": {"name": "Vitals ICP", "categories": ["architecture", "construction", "engineering"], "notes": "Target customers not set yet. Edit this profile before searching."},
     "xim": {"name": "XIM Platform ICP", "categories": ["architecture", "construction", "engineering"], "notes": "Target customers not set yet. Edit this profile before searching."},
+    "agents": {"name": "AI Agents ICP", "categories": ["architecture", "construction", "engineering"], "notes": "Consultants, contractors, PMCs and developers with a BIM or digital team."},
 }
 COUNTRY_ALIASES = {
     "us": "USA", "usa": "USA", "united states": "USA", "united states of america": "USA",

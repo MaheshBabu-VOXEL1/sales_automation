@@ -25,7 +25,7 @@ def asked(service):
 class IcpProfilesTest(unittest.TestCase):
     def test_every_offering_has_its_own_buyer_rules_titles_and_evidence_terms(self):
         for service in ("bim", "xim", "vitals", "training"):
-            self.assertEqual({"product", "who", "disqualify"}, set(provider_search.ICP_RULES[service]))
+            self.assertEqual({"product", "who", "signals", "disqualify"}, set(provider_search.ICP_RULES[service]))
             self.assertIn(service, provider_search.DEFAULT_TITLES)
             self.assertEqual(len(provider_search.SERVICE_TERMS[service]), 2)
 
