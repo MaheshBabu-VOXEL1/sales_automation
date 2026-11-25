@@ -1271,3 +1271,47 @@ body:has(.rf) .topbar, body:has(.rf) .shell, body:has(.rf) .topbar .tb, body:has
 .lightbox-x { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: 12px; width: 36px; height: 36px; border: 0; border-radius: 18px; background: rgba(255,255,255,.16); color: #fff; font-size: 16px; cursor: pointer; }
 /* the whole image fits between the top bar + post name (about 166px) and the footer (40px) */
 .rf .own-card .own-big img, .rf .own-card .own-slides img { max-height: calc(100dvh - 216px) !important; }
+
+/* ===== Posts screen, second pass ===== */
+/* Top bar: ☰ and the module on the left, + on the right (the bell only repeated the To review count) */
+.topbar #approvals[hidden] { display: none !important; }
+.topbar .tb-title { flex: 1 1 auto !important; }
+.topbar .tb-add { order: 9; margin: 0 10px 0 0 !important; width: 32px !important; height: 32px !important; }
+.topbar .tstats { display: none !important; }
+
+/* Status: one segmented control under the top bar; the To review count is a filled badge */
+.rf .rf-top { padding: 10px 16px !important; border-bottom: .5px solid rgba(60,60,67,.29); }
+.own-seg { display: flex; padding: 2px; border-radius: 10px; background: rgba(118,118,128,.12); }
+.own-seg button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 6px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 14px; font-weight: 500; color: #000; cursor: pointer; white-space: nowrap; }
+.own-seg button[aria-pressed="true"] { background: #fff; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.04); }
+.own-seg button span { min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; background: rgba(118,118,128,.16); color: rgba(60,60,67,.85); font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+.own-seg button span.hot { background: #2f6fd6; color: #fff; }
+.own-note { margin: 0; padding: 10px 16px; background: #fff3dc; color: #8a5a12; font-size: 13px; line-height: 18px; }
+
+/* Captions heading with Edit */
+.rf .own-card .own-caphead { display: flex; align-items: center; justify-content: space-between; margin: 16px 16px 8px !important; }
+.rf .own-card .own-caphead span { font-size: 13px; font-weight: 600; color: rgba(60,60,67,.6); text-transform: uppercase; letter-spacing: .3px; }
+.rf .own-card .own-capedit { height: 30px; padding: 0 14px; border: 0; border-radius: 15px; background: rgba(118,118,128,.12); font: inherit; font-size: 14px; font-weight: 600; color: #2f6fd6; cursor: pointer; }
+.rf .own-card .ig-text { padding-top: 0 !important; }
+.rf .own-card .own-caps-edit { display: grid; gap: 12px; }
+.rf .own-card .own-caps-edit label small { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: #000; }
+.rf .own-card .own-caps-edit textarea { box-sizing: border-box; width: 100%; padding: 12px; border: 0; border-radius: 12px; background: rgba(118,118,128,.12); font: inherit; font-size: 15px; line-height: 20px; color: #000; resize: vertical; }
+.rf .own-card .own-caps-edit textarea:focus, .rf .own-card .own-rewrite input:focus { outline: none; background: #fff; box-shadow: inset 0 0 0 2px #2f6fd6; }
+.rf .own-card .own-caps-edit .own-actions { margin-top: 0 !important; }
+.rf .own-card .own-rewrite small { font-size: 13px !important; font-weight: 600; color: rgba(60,60,67,.6) !important; }
+.rf .own-card .own-rewrite span { display: flex; gap: 8px; }
+.rf .own-card .own-rewrite input { flex: 1; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 12px; background: rgba(118,118,128,.12); font: inherit; font-size: 15px; color: #000; }
+.rf .own-card .own-rewrite .rf-btn { flex: none; height: 44px; padding: 0 16px; border: 0 !important; border-radius: 12px; background: rgba(118,118,128,.12) !important; color: #2f6fd6 !important; font-size: 15px; font-weight: 600; }
+
+/* Schedule: one tappable row, like a settings cell */
+.rf .own-card .own-sum { display: block !important; margin-top: 16px !important; }
+.rf .own-card .own-when-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; box-sizing: border-box; border: 0; border-radius: 12px; background: #f6f6f8; font: inherit; color: #000; text-align: left; cursor: pointer; }
+.rf .own-card .own-when-row > svg:first-child { flex: none; color: #2f6fd6; }
+.rf .own-card .own-when-row span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rf .own-card .own-when-row b { font-size: 16px; font-weight: 600; line-height: 20px; color: #000; }
+.rf .own-card .own-when-row small { font-size: 14px; line-height: 18px; color: rgba(60,60,67,.6); }
+.rf .own-card .own-when-row .own-chev { flex: none; color: rgba(60,60,67,.3); }
+.rf .own-card .own-when-row:disabled { cursor: default; }
+.rf .own-card .own-when-row:active:not(:disabled) { background: #ececf0; }
+.rf .own-card .rf-pill { display: inline-block; margin-top: 8px !important; }
+.rf .own-card .own-why { margin-top: 6px !important; padding: 0 2px; }

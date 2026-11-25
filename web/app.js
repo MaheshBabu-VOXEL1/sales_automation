@@ -202,6 +202,7 @@ function topbar() {
   // A bell with the number of things waiting for you (no badge at zero).
   $("approvals").innerHTML = `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${need ? `<b>${need > 99 ? "99+" : need}</b>` : ""}`;
   $("approvals").setAttribute("aria-label", `Waiting for you: ${need}`);
+  $("approvals").hidden = true;  // the To review count already says what is waiting
   $("secnav").innerHTML = SECTIONS.map(([id, label]) => `<button type="button" class="sec" data-view="${id}" aria-current="${S.page === "service" && section() === id ? "page" : "false"}">${label}<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>`).join("");
   const sec = section();
   S.feedTarget = "all";  // the menu has no offering picker; every post shows its offering
@@ -1452,25 +1453,26 @@ async function ownCreate(chosen) {
 }
 // Captions fold away; on a draft they can be edited and saved, or written again by Gemini (with an optional wish).
 function ownCaptions(p) {
-  const rows = [["facebook", "Facebook"], ["instagram", "Instagram"], ["x", "X"], ["linkedin", "LinkedIn"]].filter(([id]) => p.plan[id]?.on);
-  if (!rows.length) return "";
-  const open = S.ownCapsOpen === p.id ? " open" : "";
-  if (p.state !== "draft") return `<details class="own-caps"${open}><summary>All captions</summary>${rows.map(([id, l]) => `<small>${l}</small><pre>${esc(p.plan[id].caption)}</pre>`).join("")}</details>`;
-  return `<details class="own-caps" data-caps="${p.id}"${open}><summary>Edit captions</summary>
-    ${rows.map(([id, l]) => `<label><small>${l}${id === "x" ? " (up to 280 characters)" : id === "linkedin" ? " (up to 3,000 characters)" : ""}</small><textarea rows="${id === "x" ? 3 : 6}" data-cap="${id}">${esc(p.plan[id].caption)}</textarea></label>`).join("")}
-    <div class="own-actions"><button type="button" class="rf-btn dark" data-act="own-cap-save" data-id="${p.id}" data-busy="Saving…">Save captions</button></div>
-    <label><small>Or let Gemini rewrite them</small><input type="text" maxlength="300" data-cap-note="${p.id}" placeholder="What to change, e.g. shorter, mention the free session"></label>
-    <div class="own-actions"><button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Rewrite captions</button></div></details>`;
+  const rows = [["instagram", "Instagram"], ["facebook", "Facebook"], ["linkedin", "LinkedIn"], ["x", "X (Twitter)"]].filter(([id]) => p.plan[id]?.on);
+  if (!rows.length || p.state !== "draft" || S.ownCapsOpen !== p.id) return "";
+  return `<div class="own-caps-edit" data-caps="${p.id}">
+    ${rows.map(([id, l]) => `<label><small>${PLAT_ICON[id]}${l}${id === "x" ? " · up to 280 characters" : id === "linkedin" ? " · up to 3,000 characters" : ""}</small><textarea rows="${id === "x" ? 3 : 7}" data-cap="${id}">${esc(p.plan[id].caption)}</textarea></label>`).join("")}
+    <div class="own-actions"><button type="button" class="rf-btn" data-act="own-caps-toggle" data-id="${p.id}">Cancel</button><button type="button" class="rf-btn dark" data-act="own-cap-save" data-id="${p.id}" data-busy="Saving…">Save captions</button></div>
+    <label class="own-rewrite"><small>Or let Gemini rewrite them</small><span><input type="text" maxlength="300" data-cap-note="${p.id}" placeholder="What to change, e.g. shorter"><button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Rewrite</button></span></label></div>`;
 }
 // The post's date and time; on a draft an Edit button beside it turns it into date and time boxes (IST) with Save / Cancel.
 function ownWhen(p) {
-  const shown = esc(p.scheduled_at ? contentTime(p.scheduled_at) : p.state === "draft" ? "Gemini is choosing the day…" : "No time set");
   const movable = p.state === "draft" || (p.state === "approved" && !OWN_PLATFORMS.some(([id]) => p.results[id]?.state));
   if (!movable || S.ownWhenOpen !== p.id) {
-    return `<span class="own-when-line"><b>${shown}</b>${movable ? `<button type="button" class="own-edit" data-act="own-when-edit" data-id="${p.id}" aria-label="Change date and time">Change</button>` : ""}</span>`;
+    const at = p.scheduled_at ? new Date(p.scheduled_at) : null, ist = { timeZone: "Asia/Kolkata" };
+    const day = at ? at.toLocaleDateString("en-GB", { ...ist, weekday: "long", day: "numeric", month: "long" }) : p.state === "draft" ? "Gemini is choosing the day…" : "No time set";
+    const time = at ? `${at.toLocaleTimeString("en-US", { ...ist, hour: "numeric", minute: "2-digit" })} IST` : "";
+    const cal = `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>`;
+    const chev = movable ? `<svg class="own-chev" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>` : "";
+    return `<button type="button" class="own-when-row" data-act="own-when-edit" data-id="${p.id}" ${movable ? 'aria-label="Change date and time"' : "disabled"}>${cal}<span><b>${esc(day)}</b>${time ? `<small>${esc(time)}</small>` : ""}</span>${chev}</button>`;
   }
   const [d, t] = istParts(p.scheduled_at);
-  return `<div class="own-when-form"><label>Post on<input type="date" data-when-date="${p.id}" value="${esc(d)}"></label><label>Time (IST)<input type="time" data-when-time="${p.id}" value="${esc(t)}"></label>
+  return `<div class="own-when-form"><label>Date<input type="date" data-when-date="${p.id}" value="${esc(d)}"></label><label>Time (IST)<input type="time" data-when-time="${p.id}" value="${esc(t)}"></label>
     <div class="own-when-btns"><button type="button" class="rf-btn" data-act="own-when-cancel" data-id="${p.id}">Cancel</button><button type="button" class="rf-btn dark" data-act="own-when-save" data-id="${p.id}" data-busy="Saving…">Save</button></div></div>`;
 }
 const ownWhere = (p) => [p.plan.facebook?.on && "Facebook", p.plan.instagram?.on && "Instagram", (p.plan.instagram_story?.on || p.plan.facebook_story?.on) && "stories", p.plan.x?.on && "X", p.plan.linkedin?.on && "LinkedIn"].filter(Boolean).join(", ");
@@ -1532,14 +1534,15 @@ function ownCard(p) {
   const cap = same.map((c) => `<div class="own-capline" style="--plat:${c.plats.length > 1 ? "#000" : PLAT_COLOR[c.plats[0][0]]}"><small>${c.plats.map(([id]) => PLAT_ICON[id]).join("")}<span>${c.plats.map(([, l]) => l).join(" · ")}</span></small>${c.text ? `<p class="ig-cap">${esc(c.text)}</p>` : `<p class="ig-cap ig-story">No caption yet.</p>`}</div>`).join("");
   return `<section class="ag-card own-card"><header class="ig-head"><b>${esc(who)}</b>${tabs}</header>
     <div class="own-pics${carouselHere ? " is-carousel" : ""}">${media || `<span class="own-noimg">No image</span>`}</div>
-    <div class="ig-text">${cap}</div>
-    <div class="own-sum${S.ownWhenOpen === p.id ? " editing" : ""}">${ownWhen(p)}<span class="rf-pill ${cls}">${esc(label)}</span></div>
+    <div class="own-caphead"><span>Captions</span>${p.state === "draft" ? `<button type="button" class="own-capedit" data-act="own-caps-toggle" data-id="${p.id}">${S.ownCapsOpen === p.id ? "Cancel" : "Edit"}</button>` : ""}</div>
+    ${S.ownCapsOpen === p.id && p.state === "draft" ? ownCaptions(p) : `<div class="ig-text">${cap}</div>`}
+    <div class="own-sum${S.ownWhenOpen === p.id ? " editing" : ""}">${ownWhen(p)}</div>${cls === "failed" || label === "Publishing…" ? `<span class="rf-pill ${cls}">${esc(label)}</span>` : ""}
     ${S.growth.post_schedule?.[p.id] ? `<small class="own-why">Gemini: ${esc(S.growth.post_schedule[p.id])}</small>` : ""}
     ${p.ad?.on ? `<small class="st-note">Ad with Learn more button</small>` : ""}
-    ${p.state === "draft" || !started ? ownCaptions(p) : OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("") + ownAd(p)}
+    ${p.state === "draft" || !started ? "" : OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("") + ownAd(p)}
     ${actions ? `<div class="own-actions">${actions}</div>` : ""}</section>`;
 }
-const OWN_TABS = [["review", "To review"], ["approved", "Approved"], ["published", "Published"]];
+const OWN_TABS = [["review", "To review"], ["approved", "Scheduled"], ["published", "Published"]];
 // The open tab's own posts. One is shown at a time, with left / right arrows, like the agent's posts.
 const ownList = () => { const target = S.feedTarget || "all", tab = OWN_TABS.some(([id]) => id === S.feedTab) ? S.feedTab : "review";
   const list = (S.growth.own_posts || []).filter((p) => (target === "all" || p.service === target) && ownTab(p) === tab);
@@ -1562,15 +1565,18 @@ function ownFeed() {
   const next = approved.map((p) => p.scheduled_at).filter(Boolean).sort()[0];
   const on = SERVICES.filter((s) => S.growth.content_rhythm?.agents?.[s.id]?.auto_publish && (target === "all" || target === s.id));
   return `<div class="rf">
-    <header class="rf-top"><nav class="rf-tabs" aria-label="Post status">${OWN_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${pool.filter((p) => ownTab(p) === id).length}</span></button>`).join("")}</nav></header>
+    <header class="rf-top"><nav class="own-seg" aria-label="Post status">${OWN_TABS.map(([id, label]) => { const n = pool.filter((p) => ownTab(p) === id).length;
+      return `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n ? `<span class="${id === "review" ? "hot" : ""}">${n}</span>` : ""}</button>`; }).join("")}</nav></header>
+    ${tab === "approved" && approved.length && !on.length ? `<p class="own-note">Auto-publish is off, so these won't go out on their own. Switch it on in Agent settings (☰ menu).</p>` : ""}
     <div class="rf-main own-main">${linkedinSoon()}
-      ${list.length ? list.map(ownCard).join("") : `<div class="rf-empty"><b>${{ review: "Nothing to review", approved: "Nothing approved", published: "Nothing published yet" }[tab]}</b><span>${tab === "review" ? "Tap + at the top to add a post." : tab === "approved" ? "Approved posts wait here until they go out." : "Published posts appear here with their links."}</span></div>`}${ownAdPlan()}</div>
-    <footer class="rf-foot"><span><b>${approved.length}</b> approved · ${on.length ? `auto-publish on for ${esc(on.map((s) => s.name).join(", "))}` : "auto-publish off"}</span><span>${next ? `Next post ${esc(contentTime(next))}` : "Nothing scheduled"}</span></footer></div>`;
+      ${list.length ? list.map(ownCard).join("") : `<div class="rf-empty"><b>${{ review: "Nothing to review", approved: "Nothing scheduled", published: "Nothing published yet" }[tab]}</b><span>${tab === "review" ? "Tap + at the top to add a post." : tab === "approved" ? "Approved posts wait here until their date and time." : "Published posts appear here with their links."}</span></div>`}${ownAdPlan()}</div>
+    </div>`;
 }
 async function ownAct(d) {
   const p = d.id ? ownPost(d.id) : null, body = (extra = {}) => JSON.stringify({ revision: p.revision, ...extra });
   switch (d.act) {
     case "own-plat": S.ownPlat = { ...(S.ownPlat || {}), [p.id]: d.plat }; render(); return;
+    case "own-caps-toggle": S.ownCapsOpen = S.ownCapsOpen === p.id ? null : p.id; render(); return;
     case "own-more": S.ownFull = { ...(S.ownFull || {}), [p.id]: !(S.ownFull || {})[p.id] }; render(); return;
     case "own-view": S.ownView = { ...(S.ownView || {}), [p.id]: d.slot }; render(); return;
     case "own-ad-see": {
@@ -1606,7 +1612,7 @@ async function ownAct(d) {
     }
     case "own-captions": {
       const note = document.querySelector(`[data-cap-note="${p.id}"]`)?.value || "";
-      S.ownCapsOpen = p.id;
+      S.ownCapsOpen = null;
       await run(() => api(`/api/growth/own-posts/${p.id}/captions`, { method: "POST", body: body({ note }) }), "New captions written.").catch(() => {});
       return;
     }
@@ -1626,7 +1632,7 @@ async function ownAct(d) {
       const box = document.querySelector(`[data-caps="${p.id}"]`), plan = JSON.parse(JSON.stringify(p.plan));
       box.querySelectorAll("[data-cap]").forEach((t) => { plan[t.dataset.cap].caption = t.value.trim(); });
       const [date, time] = istParts(p.scheduled_at);
-      S.ownCapsOpen = p.id;
+      S.ownCapsOpen = null;
       await run(() => api(`/api/growth/own-posts/${p.id}`, { method: "PUT", body: body({ title: p.title, link: p.link, date, time, plan }) }), "Captions saved.").catch(() => {});
       return;
     }
