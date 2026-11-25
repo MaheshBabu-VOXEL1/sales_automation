@@ -139,6 +139,46 @@ class DailyLeadsTest(unittest.TestCase):
         self.assertEqual(len(brave), 5)  # the other 5 companies cost nothing
         reply.close()
 
+    def test_discover_reads_the_next_page_until_five_are_approved(self):
+        pages, checked = [], []
+
+        def fake(url, _header, _key, params):
+            if url.endswith("mixed_companies/search"):
+                pages.append(params["page"])
+                base = (params["page"] - 1) * 10
+                return {"organizations": [{"id": str(base + n), "name": f"Org {base + n}", "website_url": f"https://o{base + n}.test"} for n in range(10)]}
+            if url == provider_search.BRAVE:
+                host = params["q"].split()[0][5:]
+                return {"web": {"results": [{"url": f"https://{host}/", "title": "BIM construction"}]}}
+            return {"people": []}
+
+        def judge(org, service, hits, key, details=None):
+            checked.append(org["name"])
+            details["country"] = "UAE"
+            return int(org["id"]) % 4 == 0, "ok"  # one company in four is approved
+        with patch.dict(os.environ, {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}), \
+                patch.object(provider_search, "request_json", side_effect=fake), \
+                patch.object(provider_search, "gemini_buyer_candidate", side_effect=judge):
+            meter = provider_search.Meter(provider_search.estimate_requests(want=5))
+            result = provider_search.discover(daily_leads.PROFILE, "icp", meter, want=5, save_as="bim")
+        self.assertEqual([c["company"] for c in result["companies"]], ["Org 0", "Org 4", "Org 8", "Org 12", "Org 16"])
+        self.assertEqual(pages, [1, 2])  # one more page, then stopped at 5
+        self.assertEqual(len(checked), 17)
+        self.assertEqual({c["country"] for c in result["companies"]}, {"UAE"})  # Gemini's country when Apollo gives none
+        self.assertEqual(result["next_page"], 3)
+
+    def test_gemini_country_is_kept_only_when_it_looks_like_a_name(self):
+        def reply(text):
+            return io.BytesIO(json.dumps({"candidates": [{"content": {"parts": [{"text": text}]}}]}).encode())
+        org = {"name": "A", "website_url": "https://a.test"}
+        for text, want in (('{"qualified": true, "reason": "r", "country": "Saudi Arabia"}', "Saudi Arabia"),
+                           ('{"qualified": true, "reason": "r", "country": "<script>"}', ""),
+                           ('{"qualified": true, "reason": "r"}', "")):
+            told = {}
+            with patch.object(provider_search.urllib.request, "urlopen", return_value=reply(text)):
+                provider_search.gemini_buyer_candidate(org, "icp", [], "k", told)
+            self.assertEqual(told["country"], want)
+
 
 if __name__ == "__main__":
     unittest.main()

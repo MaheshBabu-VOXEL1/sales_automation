@@ -102,7 +102,7 @@ def search(server):
     if not server.search_lock.acquire(blocking=False):
         raise Busy()
     try:
-        run_id, allowance = server.reserve_search(SAVE_AS)
+        run_id, allowance = server.reserve_search(SAVE_AS, provider_search.estimate_requests(want=PER_DAY))
         meter = provider_search.Meter(allowance)
         try:
             with closing(server.connect()) as db:
