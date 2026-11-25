@@ -1448,19 +1448,19 @@ async function ownCreate(chosen) {
     await api(`/api/growth/own-posts/${post.id}/captions`, { method: "POST", body: JSON.stringify({ revision: post.revision, note: "" }) });
     // Gemini picks the day and time; if it fails now, the worker tries again within 30 minutes.
     await api("/api/growth/own-posts/schedule", { method: "POST", body: "{}" }).catch(() => {});
-  }, "Post ready with its day and time. Check it, then approve.").catch(() => {});
+  }, "Post added. Review it, then approve.").catch(() => {});
 }
 // Captions fold away; on a draft they can be edited and saved, or written again by Gemini (with an optional wish).
 function ownCaptions(p) {
   const rows = [["facebook", "Facebook"], ["instagram", "Instagram"], ["x", "X"], ["linkedin", "LinkedIn"]].filter(([id]) => p.plan[id]?.on);
   if (!rows.length) return "";
   const open = S.ownCapsOpen === p.id ? " open" : "";
-  if (p.state !== "draft") return `<details class="own-caps"${open}><summary>See the captions</summary>${rows.map(([id, l]) => `<small>${l}</small><pre>${esc(p.plan[id].caption)}</pre>`).join("")}</details>`;
-  return `<details class="own-caps" data-caps="${p.id}"${open}><summary>See or change the captions</summary>
+  if (p.state !== "draft") return `<details class="own-caps"${open}><summary>All captions</summary>${rows.map(([id, l]) => `<small>${l}</small><pre>${esc(p.plan[id].caption)}</pre>`).join("")}</details>`;
+  return `<details class="own-caps" data-caps="${p.id}"${open}><summary>Edit captions</summary>
     ${rows.map(([id, l]) => `<label><small>${l}${id === "x" ? " (up to 280 characters)" : id === "linkedin" ? " (up to 3,000 characters)" : ""}</small><textarea rows="${id === "x" ? 3 : 6}" data-cap="${id}">${esc(p.plan[id].caption)}</textarea></label>`).join("")}
-    <div class="own-actions"><button type="button" class="rf-btn dark" data-act="own-cap-save" data-id="${p.id}" data-busy="Saving…">Save my changes</button></div>
-    <label><small>Or ask for new captions (optional wish, e.g. "shorter", "mention the free session")</small><input type="text" maxlength="300" data-cap-note="${p.id}" placeholder="What should be different?"></label>
-    <div class="own-actions"><button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write new captions</button></div></details>`;
+    <div class="own-actions"><button type="button" class="rf-btn dark" data-act="own-cap-save" data-id="${p.id}" data-busy="Saving…">Save captions</button></div>
+    <label><small>Or let Gemini rewrite them</small><input type="text" maxlength="300" data-cap-note="${p.id}" placeholder="What to change, e.g. shorter, mention the free session"></label>
+    <div class="own-actions"><button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Rewrite captions</button></div></details>`;
 }
 // The post's date and time; on a draft an Edit button beside it turns it into date and time boxes (IST) with Save / Cancel.
 function ownWhen(p) {
@@ -1505,7 +1505,7 @@ function ownCard(p) {
     : ownBig(p, x);
   const missing = p.state === "draft" && OWN_PLATFORMS.some(([id]) => p.plan[id]?.on && "caption" in p.plan[id] && !p.plan[id].caption.trim());
   const actions = p.state === "draft"
-    ? `${missing ? `<button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write captions</button>` : ""}<button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Removing…">${S.ownDeleting === p.id ? "Tap again to remove" : "Not approve"}</button><button type="button" class="rf-btn dark" data-act="own-approve" data-id="${p.id}" data-busy="Approving…">Approve</button>`
+    ? `${missing ? `<button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write captions</button>` : ""}<button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Removing…">${S.ownDeleting === p.id ? "Tap again to reject" : "Reject"}</button><button type="button" class="rf-btn dark" data-act="own-approve" data-id="${p.id}" data-busy="Approving…">Approve</button>`
     : p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : "";
   const who = (AGENTS[p.service]?.[2] || "Voxel1").replace(/^Voxel1 /, "");
   // One tab per distinct image: platforms that get the same image (Instagram and Facebook's 4:5) share a tab;
@@ -1557,7 +1557,7 @@ function ownFeed() {
   return `<div class="rf">
     <header class="rf-top"><nav class="rf-tabs" aria-label="Post status">${OWN_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${pool.filter((p) => ownTab(p) === id).length}</span></button>`).join("")}</nav></header>
     <div class="rf-main own-main">${linkedinSoon()}
-      ${list.length ? list.map(ownCard).join("") : `<div class="rf-empty"><b>Nothing here</b><span>${tab === "review" ? "Tap + at the top to add posts." : tab === "approved" ? "Approved posts wait here for their time." : "Published posts appear here with their links."}</span></div>`}${ownAdPlan()}</div>
+      ${list.length ? list.map(ownCard).join("") : `<div class="rf-empty"><b>${{ review: "Nothing to review", approved: "Nothing approved", published: "Nothing published yet" }[tab]}</b><span>${tab === "review" ? "Tap + at the top to add a post." : tab === "approved" ? "Approved posts wait here until they go out." : "Published posts appear here with their links."}</span></div>`}${ownAdPlan()}</div>
     <footer class="rf-foot"><span><b>${approved.length}</b> approved · ${on.length ? `auto-publish on for ${esc(on.map((s) => s.name).join(", "))}` : "auto-publish off"}</span><span>${next ? `Next post ${esc(contentTime(next))}` : "Nothing scheduled"}</span></footer></div>`;
 }
 async function ownAct(d) {
@@ -1624,13 +1624,13 @@ async function ownAct(d) {
       return;
     }
     case "own-ad-stop": await run(() => api(`/api/growth/own-posts/${p.id}/ad/stop`, { method: "POST" }), "Ad stopped.").catch(() => {}); return;
-    case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It posts at its date and time.").catch(() => {}); return;
-    case "own-unapprove": await run(() => api(`/api/growth/own-posts/${p.id}/unapprove`, { method: "POST", body: body() }), "Approval undone. Nothing will post.").catch(() => {}); return;
+    case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It will post at the scheduled time.").catch(() => {}); return;
+    case "own-unapprove": await run(() => api(`/api/growth/own-posts/${p.id}/unapprove`, { method: "POST", body: body() }), "Moved back to To review. It won't be posted.").catch(() => {}); return;
     case "own-delete":
       // Two taps instead of confirm(): some browsers (the in-app pane) block confirm popups.
       if (S.ownDeleting !== p.id) { S.ownDeleting = p.id; render(); return; }
       S.ownDeleting = null;
-      await run(() => api(`/api/growth/own-posts/${p.id}/delete`, { method: "POST", body: body() }), "Removed. Nothing will post; the later posts moved up to fill its day.").catch(() => {});
+      await run(() => api(`/api/growth/own-posts/${p.id}/delete`, { method: "POST", body: body() }), "Rejected. It won't be posted, and the later posts moved up to fill its day.").catch(() => {});
       return;
     case "own-retry": {
       const unsure = p.results[d.platform]?.state === "uncertain";
