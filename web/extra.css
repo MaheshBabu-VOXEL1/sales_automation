@@ -1257,3 +1257,17 @@ aside.drawer .drawer-head { order: 0; } aside.drawer .secnav { order: 1 !importa
 .rf .own-card .own-capline .ig-cap { display: block !important; -webkit-line-clamp: unset !important; overflow: visible !important; white-space: pre-line !important; }
 .rf .own-card .own-capline small .plat-ic + .plat-ic { margin-left: -4px; box-shadow: 0 0 0 2px #f6f6f8; border-radius: 50%; }
 .rf .own-card .own-capline small span { margin-left: 2px; }
+
+/* Image first: on the posts screen the column widens on larger screens and each image is as large as the window allows */
+body:has(.rf) .topbar, body:has(.rf) .shell, body:has(.rf) .topbar .tb, body:has(.rf) .shell .main { max-width: 760px !important; }
+.rf .own-card .own-pics { display: flex; justify-content: center; background: #f2f2f5 !important; }
+.rf .own-card .own-big { width: 100%; display: flex; justify-content: center; }
+.rf .own-card .own-big img { width: auto !important; max-width: 100% !important; height: auto !important; max-height: calc(100dvh - 120px) !important; cursor: zoom-in; }
+.rf .own-card .own-slides { width: 100%; }
+.rf .own-card .own-slides img { max-height: calc(100dvh - 120px) !important; object-fit: contain !important; cursor: zoom-in; }
+/* Full-screen view */
+.lightbox { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); background: #000; cursor: zoom-out; animation: veil-in .15s ease-out; }
+.lightbox img { display: block; max-width: 100vw; max-height: 100dvh; width: auto; height: auto; object-fit: contain; }
+.lightbox-x { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: 12px; width: 36px; height: 36px; border: 0; border-radius: 18px; background: rgba(255,255,255,.16); color: #fff; font-size: 16px; cursor: pointer; }
+/* the whole image fits between the top bar + post name (about 166px) and the footer (40px) */
+.rf .own-card .own-big img, .rf .own-card .own-slides img { max-height: calc(100dvh - 216px) !important; }

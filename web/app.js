@@ -2693,3 +2693,20 @@ setInterval(refreshDashboard, 60000);
 })();
 // Escape closes the menu.
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.menu) { S.menu = false; render(); } });
+// Tap a post's image to see it full screen; tap again or press Escape to close.
+function ownLightbox(src, alt) {
+  const box = document.createElement("div");
+  box.className = "lightbox";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", "Image, full screen");
+  box.innerHTML = `<img src="${src}" alt="${esc(alt || "")}"><button type="button" class="lightbox-x" aria-label="Close">✕</button>`;
+  const close = () => { box.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  box.addEventListener("click", close);
+  document.addEventListener("keydown", onKey);
+  document.body.append(box);
+}
+document.addEventListener("click", (e) => {
+  const img = e.target.closest(".own-pics img");
+  if (img && !e.target.closest("button")) ownLightbox(img.src, img.alt);
+});
