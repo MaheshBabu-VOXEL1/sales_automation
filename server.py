@@ -35,6 +35,7 @@ import knowledge
 import automation
 import outlook
 import linkedin
+import daily_leads
 import lead_fit
 import draft_outputs
 import rhythm_engine
@@ -74,7 +75,7 @@ TARGET_LOCATIONS = (
     ("IN", "Mumbai", 19.0760, 72.8777),
     ("SG", "Singapore", 1.3521, 103.8198),
 )
-SERVICES = {"training": "Academy", "bim": "BIM Services", "vitals": "Vitals", "xim": "XIM Platform", "agents": "AI Agents"}
+SERVICES = {"training": "Academy", "bim": "BIM Services", "vitals": "Vitals", "xim": "XIM Platform", "agents": "AI Agents", "rebar": "Rebar Studio"}
 CATEGORIES = {
     "architecture": [("office", "architect"), ("craft", "architect")],
     "construction": [("office", "construction_company"), ("craft", "construction")],
@@ -88,6 +89,7 @@ DEFAULTS = {
     "vitals": {"name": "Vitals ICP", "categories": ["architecture", "construction", "engineering"], "notes": "Target customers not set yet. Edit this profile before searching."},
     "xim": {"name": "XIM Platform ICP", "categories": ["architecture", "construction", "engineering"], "notes": "Target customers not set yet. Edit this profile before searching."},
     "agents": {"name": "AI Agents ICP", "categories": ["architecture", "construction", "engineering"], "notes": "Consultants, contractors, PMCs and developers with a BIM or digital team."},
+    "rebar": {"name": "Rebar Studio ICP", "categories": ["construction", "engineering"], "notes": "Precast factories, structural contractors and developers with their own precast yard."},
 }
 COUNTRY_ALIASES = {
     "us": "USA", "usa": "USA", "united states": "USA", "united states of america": "USA",
@@ -221,6 +223,7 @@ def init_db() -> None:
         rhythm_engine.init(db, run)
         outlook.init(db, run)
         linkedin.init(db, run)
+        daily_leads.init(db, run)
         lead_fit.init(db, run)
         lead_fit.init_email_list(db, run)
         lead_fit.init_seen(db, run)
@@ -512,12 +515,13 @@ def search_inputs(service: str) -> tuple[set, int]:
     return seen, (row["page"] if row else 1)
 
 
-def persist_discovery(service, discovery):
+def persist_discovery(service, discovery, cursor=None):
+    """cursor: where the next search starts, if not the workspace's own (the daily search keeps its own place)."""
     if isinstance(discovery.get("next_page"), int):
         with connect() as db:
             run(db, "CREATE TABLE IF NOT EXISTS lead_search_cursor (service TEXT PRIMARY KEY, page INTEGER NOT NULL DEFAULT 1)")
             run(db, "INSERT INTO lead_search_cursor (service, page) VALUES (?, ?) ON CONFLICT(service) DO UPDATE SET page=excluded.page",
-                (service, max(1, discovery["next_page"])))
+                (cursor or service, max(1, discovery["next_page"])))
     companies = discovery["companies"]
     inserted = 0
     lead_ids = []
@@ -977,6 +981,7 @@ class Handler(BaseHTTPRequestHandler):
                 snapshot["facebook"] = social_publish.status()
                 snapshot["social"] = social_accounts.status()
                 snapshot["linkedin"] = linkedin.status(db, run)
+                snapshot["daily_leads"] = daily_leads.status(db, run)
                 beat = run(db, "SELECT last_tick, last_ok, last_error, last_error_at FROM worker_heartbeat WHERE name='rhythm'").fetchone()
                 with worker_runtime_lock:
                     runtime = dict(worker_runtime)
@@ -1284,6 +1289,15 @@ class Handler(BaseHTTPRequestHandler):
                 with connect() as db:
                     self.respond(200, ad_plan.set_enabled(db, run, self.read_json()))
                 return True
+            if parts[2:] == ["daily-leads"] and method == "PUT":
+                # The daily lead search's switch and time (sir, 25 Nov: 5 a day against the whole ICP).
+                with connect() as db:
+                    self.respond(200, daily_leads.save(db, run, self.read_json()))
+                return True
+            if parts[2:] == ["daily-leads", "run"] and method == "POST":
+                # "Search today now": today's search, if it has not run yet (outside a DB transaction: it waits on the network).
+                self.respond(200, daily_leads.run_now(sys.modules[__name__]))
+                return True
             if parts[2:] == ["lead-seen"] and method == "PUT":
                 # Someone opened a new lead: its green dot goes away for everyone.
                 with connect() as db:
@@ -1514,6 +1528,8 @@ def worker_tick() -> None:
         steps.append(("outlook.tick", lambda: outlook.tick(sys.modules[__name__])))
     # Every lead gets Gemini's Yes / No for each offering, a few leads a minute (sir, 21 Nov); nothing to do once all are checked.
     steps.append(("lead_fit.tick", lambda: lead_fit.tick(sys.modules[__name__])))
+    # The daily lead search: once a day after the set time, only while its switch is on (sir, 25 Nov).
+    steps.append(("daily_leads.tick", lambda: daily_leads.tick(sys.modules[__name__])))
     import post_schedule
     steps.append(("post_schedule.tick", lambda: post_schedule.tick(sys.modules[__name__])))
     # Gemini chooses which published post should get the next ad, when the choice changes (nothing is spent).

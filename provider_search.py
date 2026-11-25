@@ -24,11 +24,16 @@ DEFAULT_TITLES = {
     "vitals": ("Managing Director", "Director", "Promoter", "Design Head", "Planning Head", "Project Head", "COO"),
     "xim": ("Managing Director", "CEO", "Promoter", "Design Director"),
     "agents": ("BIM Manager", "Digital Manager", "Information Manager", "Digital Delivery Manager", "Project Director"),
+    "rebar": ("Precast Plant Head", "Head of Precast", "Structural Planning Head", "QS Head", "Planning Manager"),
+    # The daily search against the whole ICP (daily_leads.py): the buyers of every offering except Academy.
+    "icp": ("Managing Director", "Design Director", "BIM Manager", "Project Director", "Technical Director", "Planning Head",
+            "Precast Plant Head", "Digital Manager"),
 }
 # The words searched for on the company's own site as evidence it is the kind of company each offering sells to.
 # VITALS and XIM sell to developers that often never mention BIM, so they look for what developers do.
 SERVICE_TERMS = {"training": ("BIM", "Revit"), "bim": ("BIM", "Revit"), "vitals": ("residential", "township"),
-                 "xim": ("residential", "design-build"), "agents": ("BIM", "ISO 19650")}
+                 "xim": ("residential", "design-build"), "agents": ("BIM", "ISO 19650"), "rebar": ("precast", "rebar"),
+                 "icp": ("BIM", "construction")}
 # What Gemini is told per offering, from sir's ICP: the buyer (Who), the signs of a good fit (size, triggers, pain) and
 # what rules a company out (Disqualify).
 ICP_RULES = {
@@ -58,11 +63,26 @@ ICP_RULES = {
                "signals": "several live projects at once with a document or model governance problem; ISO 19650 or client-mandate compliance; "
                           "heavy tender analysis; too many coordination meetings",
                "disqualify": "firms with no BIM or digital team, software vendors, BIM service vendors, training providers, directories, job boards, publications"},
+    "rebar": {"product": "Rebar Studio (rebar models, shop drawings and BBS delivered by Voxel1, with an element browser for site and factory)",
+              "who": "precast factories, structural contractors, and developers that build in-house or run their own precast yard; "
+                     "the Precast Plant Head, Structural Planning Head or QS Head buys",
+              "signals": "precast scale-up; BBS disputes with contractors; steel wastage; sleeve clashes found on site; "
+                         "work priced per tower or zone by sq ft, from the client's Revit and CAD or CAD only",
+              "disqualify": "rebar detailing and BIM service vendors, software vendors, steel traders, training providers, directories, job boards, publications"},
     "training": {"product": "BIM and Revit staff training (Voxel1 Academy: challenges, points and certificates across five tracks)",
                  "who": "large architecture, engineering and construction consultants and contractors that hire or upskill BIM staff in volume, "
                         "or architecture and engineering colleges",
                  "signals": "a hiring drive, upskilling teams onto XIM, campus placements; buyer is the HR or L&D Head, or a BIM Manager screening hires",
                  "disqualify": "training providers, BIM service vendors, directories, job boards, publications"},
+}
+# "We search by ICP, not by offering" (sir, 25 Nov): the daily search approves a company that plausibly buys any one
+# offering except Academy, whose buyers (HR, L&D, colleges) are a different kind of company.
+WHOLE_ICP = ("bim", "xim", "vitals", "agents", "rebar")
+ICP_RULES["icp"] = {
+    "product": "at least one Voxel1 offering: " + "; ".join(f"{ICP_RULES[k]['product']} (bought by {ICP_RULES[k]['who']})" for k in WHOLE_ICP),
+    "who": "a buyer of at least one of those offerings",
+    "signals": " | ".join(ICP_RULES[k]["signals"] for k in WHOLE_ICP),
+    "disqualify": "BIM, CAD and rebar detailing service vendors, software vendors, staffing and training providers, directories, job boards, publications",
 }
 CATEGORY_TAGS = {"architecture": "architecture", "construction": "construction", "engineering": "civil engineering", "real_estate": "real estate", "education": "education"}
 NON_BUYER_NAME = re.compile(r"\b(?:jobs?|job board|news|magazine|journal|review|directory)\b", re.IGNORECASE)
@@ -322,8 +342,9 @@ def gemini_buyer_candidate(org, service, hits, api_key):
         raise ProviderError(f"Gemini qualification failed ({gemini_failure(exc)}); no uncertain candidate was saved.") from exc
 
 
-def discover(icp, service, meter=None, skip_ids=(), start_page=1):
-    """skip_ids: Apollo organization IDs already saved for this offering (new, kept, rejected or archived); no further
+def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, save_as=None):
+    """want: stop once this many companies are approved (the daily search's 5). save_as: the workspace the leads are
+    saved under, when `service` is the whole ICP rather than one offering. skip_ids: Apollo organization IDs already saved for this offering (new, kept, rejected or archived); no further
     requests are made for them, so every search brings only companies not seen before. start_page: the Apollo results
     page where the last search stopped; the result's next_page is where the next one starts (1 again at the end)."""
     meter = meter or Meter()
@@ -377,6 +398,8 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1):
     gemini_model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
     searched = "Apollo company search in " + ", ".join(countries[:5]) + (f" for {', '.join(keywords[:5])}" if keywords else "")
     for org in fresh:
+        if want and len(found) >= want:
+            break  # enough approved companies: the rest are not checked (no Brave or Gemini request spent on them)
         if not org.get("name") or obvious_non_buyer(org):
             continue
         website = website_of(org)
@@ -444,7 +467,7 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1):
                             revealed += 1
                             match_key = reveal[0]
                             match["reveal_phone_number"] = "true"
-                            match["webhook_url"] = phone_webhook(service, lead["source_id"], reveal[1])
+                            match["webhook_url"] = phone_webhook(save_as or service, lead["source_id"], reveal[1])
                         detail = request_json(APOLLO + "/people/match", "x-api-key", match_key, match)
                         enriched = detail.get("person") or {}
                         if enriched.get("name"):

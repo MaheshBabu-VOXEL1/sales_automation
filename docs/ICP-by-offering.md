@@ -15,7 +15,7 @@ Agents across the portfolio → Academy for their team.
 | VITALS (`vitals`) | 4. VITALS | `ICP_RULES["vitals"]`, `DEFAULT_TITLES["vitals"]`, evidence terms residential / township |
 | Academy (`training`) | 6. Academy | `ICP_RULES["training"]`, `DEFAULT_TITLES["training"]` |
 | AI Agents (`agents`) | 3. AI Agents | `ICP_RULES["agents"]`, `DEFAULT_TITLES["agents"]`, evidence terms BIM / ISO 19650 (added 25 Nov) |
-| (not in the app yet) | 5. Rebar Studio | later (sir's team, 25 Nov) |
+| Rebar Studio (`rebar`) | 5. Rebar Studio | `ICP_RULES["rebar"]`, `DEFAULT_TITLES["rebar"]`, evidence terms precast / rebar (added 25 Nov) |
 
 * **Buyer, Signals and Disqualify** go to Gemini with every candidate and every lead check: who the buyer is, the signs of a good fit
   (size, triggers, pain; added 25 Nov) and what rules a company out.
@@ -24,6 +24,17 @@ Agents across the portfolio → Academy for their team.
   developers that often never mention BIM, so they look for what developers do (residential, township, design-build).
 * Existing clients (Bagmane, My Home, Applus, Clear Design, Aparna) are **not** excluded: they can appear as leads, and Sales Goal →
   Existing clients is what the cross-sell drafts use.
+
+## The daily lead search (sir, 25 Nov 2026)
+
+* **5 leads a day in total**, not split by offering.
+* **Countries:** India, UAE, Saudi Arabia, Qatar, USA, UK, Germany, Singapore.
+* **One search against the whole ICP** (`daily_leads.py`, `ICP_RULES["icp"]`): except for Academy, every lead is relevant to
+  every offering, so Gemini approves a company that plausibly buys any one of Building Services, XIM, VITALS, AI Agents or
+  Rebar Studio, and the search stops at 5 approved companies. Academy keeps its own search by hand.
+* Gemini's lead check then marks which offerings each lead fits. Nothing is drafted or emailed: Outlook is connected only
+  once Leads and Content run fully automated and bug free.
+* Switch and time: Leads → Team tools → Daily lead search. Off until turned on; runs once a day after the set time.
 
 ## What Apollo cannot filter (judged from public pages by Gemini, or left to people)
 

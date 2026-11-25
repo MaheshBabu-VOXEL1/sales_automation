@@ -22,6 +22,7 @@ OFFER = {
     "bim": "BIM delivery support (modelling, coordination and documentation) on the firm's projects",
     "vitals": "VITALS, context-based site monitoring run by Voxel1: every space captured each week, compared with the model and reported by building, floor and space",
     "agents": "Voxel1 AI Agents for BIM teams: Model Guardian, Drawing Checker, Mandate Compliance, Meeting Scribe and Project Inbox, started on one live project and priced per project per agent",
+    "rebar": "Rebar Studio by Voxel1: rebar models, shop drawings and BBS for precast and cast-in-situ, delivered in about a week, with an element browser for site and factory teams",
     "xim": "XIM Platform, Intelligent Modelling: one model that produces the building's drawings, quantities, checks and site status, with AI agents and the team approving",
 }
 # Hard rules from the build spec, enforced in code rather than trusted to the prompt.

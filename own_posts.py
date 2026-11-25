@@ -370,7 +370,7 @@ def preview(db, run, post_id):
     return out
 
 
-OFFERING_NAMES = {"training": "Voxel1 Academy", "bim": "Voxel1 BIM Services", "vitals": "Voxel1 VITALS", "xim": "Voxel1 XIM Platform", "agents": "Voxel1 AI Agents"}
+OFFERING_NAMES = {"training": "Voxel1 Academy", "bim": "Voxel1 BIM Services", "vitals": "Voxel1 VITALS", "xim": "Voxel1 XIM Platform", "agents": "Voxel1 AI Agents", "rebar": "Rebar Studio (by Voxel1)"}
 
 
 def caption_prompt(post, agent, facts, note):

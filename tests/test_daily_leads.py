@@ -1,0 +1,144 @@
+import io
+import json
+import os
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+import daily_leads
+import provider_search
+import server
+
+KEYS = {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g", "VOXEL1_MONTHLY_SEARCH_LIMIT": "50",
+        "VOXEL1_MONTHLY_APOLLO_REQUESTS": "500", "VOXEL1_MONTHLY_BRAVE_REQUESTS": "500", "VOXEL1_MONTHLY_GEMINI_REQUESTS": "500"}
+AFTER = datetime(2026, 11, 26, 5, 0, tzinfo=timezone.utc)    # 10:30 India time
+BEFORE = datetime(2026, 11, 26, 3, 0, tzinfo=timezone.utc)   # 08:30 India time
+
+
+def company(n):
+    return {"source_id": f"apollo/{n}", "company": f"Company {n}", "category": "construction", "city": "", "country": "UAE",
+            "email": None, "phone": None, "website": f"https://c{n}.test", "source_url": f"https://c{n}.test",
+            "contact_name": f"Person {n}", "contact_title": "Design Director", "ai_screened": True,
+            "match_reason": "daily", "ai_reason": "fits", "ai_model": "m"}
+
+
+class DailyLeadsTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.old_db = server.DB_PATH
+        server.DB_PATH = Path(self.temp.name) / "test.db"
+        server.init_db()
+        self.calls = []
+
+    def tearDown(self):
+        server.DB_PATH = self.old_db
+        self.temp.cleanup()
+
+    def turn_on(self, time="10:00"):
+        with server.connect() as db:
+            return daily_leads.save(db, server.run, {"enabled": True, "time": time})
+
+    def fake_discover(self, icp, service, meter=None, skip_ids=(), start_page=1, want=None, save_as=None):
+        self.calls.append({"icp": icp, "service": service, "skip": set(skip_ids), "page": start_page, "want": want, "save_as": save_as})
+        return {"companies": [company(n) for n in (11, 12, 13)], "coverage": [], "warnings": [], "source": "Apollo + Brave",
+                "skipped_reviewed": 0, "next_page": 4}
+
+    def tick(self, instant):
+        with patch.dict(os.environ, KEYS), patch.object(server, "PUBLIC_NO_AUTH", False), \
+                patch.object(provider_search, "discover", side_effect=self.fake_discover):
+            daily_leads.tick(server, instant)
+
+    def test_off_until_turned_on_then_one_search_a_day_after_the_time(self):
+        self.tick(AFTER)
+        self.assertEqual(self.calls, [])  # off by default: nothing is spent
+        self.turn_on()
+        self.tick(BEFORE)
+        self.assertEqual(self.calls, [])  # not before the set time
+        self.tick(AFTER)
+        self.tick(AFTER)  # the next minute: already done today
+        self.assertEqual(len(self.calls), 1)
+        call = self.calls[0]
+        self.assertEqual((call["service"], call["want"], call["save_as"]), ("icp", 5, "bim"))
+        self.assertEqual(call["icp"]["countries"], ["India", "UAE", "Saudi Arabia", "Qatar", "USA", "UK", "Germany", "Singapore"])
+        with server.connect() as db:
+            state = daily_leads.status(db, server.run)
+            leads = server.run(db, "SELECT service, company FROM leads ORDER BY company").fetchall()
+            cursor = server.run(db, "SELECT page FROM lead_search_cursor WHERE service='icp'").fetchone()
+        self.assertEqual(state["runs"][0]["state"], "done")
+        self.assertEqual(state["runs"][0]["added"], 3)
+        self.assertEqual([(r["service"], r["company"]) for r in leads], [("bim", "Company 11"), ("bim", "Company 12"), ("bim", "Company 13")])
+        self.assertEqual(cursor["page"], 4)  # the daily search keeps its own place in Apollo's results
+
+    def test_companies_saved_for_any_offering_are_skipped(self):
+        with server.connect() as db:
+            for service, n in (("vitals", 7), ("training", 8)):
+                server.run(db, """INSERT INTO leads (service, source_id, company, category, city, country, website, source_url,
+                    discovered_at, updated_at) VALUES (?, ?, ?, 'x', '', '', '', '', ?, ?)""", (service, f"apollo/{n}", f"Old {n}", server.now(), server.now()))
+        self.turn_on()
+        self.tick(AFTER)
+        self.assertEqual(self.calls[0]["skip"], {"7", "8"})
+
+    def test_a_failed_search_is_recorded_and_not_repeated_that_day(self):
+        self.turn_on()
+        with patch.dict(os.environ, {k: v for k, v in KEYS.items() if k != "APOLLO_API_KEY"}, clear=False), \
+                patch.dict(os.environ, {"APOLLO_API_KEY": ""}):
+            daily_leads.tick(server, AFTER)
+            daily_leads.tick(server, AFTER)
+        with server.connect() as db:
+            runs = daily_leads.status(db, server.run)["runs"]
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["state"], "failed")
+        self.assertIn("APOLLO_API_KEY", runs[0]["message"])
+
+    def test_a_search_by_hand_running_makes_today_wait_without_spending(self):
+        self.turn_on()
+        server.search_lock.acquire()
+        try:
+            self.tick(AFTER)
+        finally:
+            server.search_lock.release()
+        self.assertEqual(self.calls, [])
+        with server.connect() as db:
+            self.assertEqual(daily_leads.status(db, server.run)["runs"], [])  # nothing claimed: tried again next minute
+        self.tick(AFTER)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_switch_and_time_are_checked_and_shown_in_the_app(self):
+        handler_status = self.turn_on("11:15")
+        self.assertEqual((handler_status["enabled"], handler_status["time"], handler_status["per_day"]), (True, "11:15", 5))
+        with server.connect() as db:
+            for bad in ({"enabled": "yes"}, {"time": "25:00"}, {"time": "9am"}):
+                with self.assertRaises(ValueError):
+                    daily_leads.save(db, server.run, bad)
+
+    def test_the_whole_icp_rule_covers_every_offering_but_academy(self):
+        rule = provider_search.ICP_RULES["icp"]
+        for key in ("bim", "xim", "vitals", "agents", "rebar"):
+            self.assertIn(provider_search.ICP_RULES[key]["product"], rule["product"])
+        self.assertNotIn("Academy", rule["product"])
+
+    def test_discover_stops_once_enough_companies_are_approved(self):
+        brave = []
+
+        def fake(url, _header, _key, params):
+            if url.endswith("mixed_companies/search"):
+                return {"organizations": [{"id": str(n), "name": f"Org {n}", "website_url": f"https://o{n}.test"} for n in range(10)]}
+            if url == provider_search.BRAVE:
+                brave.append(params["q"])
+                host = params["q"].split()[0][5:]
+                return {"web": {"results": [{"url": f"https://{host}/", "title": "BIM construction"}]}}
+            return {"people": []}
+        reply = io.BytesIO(json.dumps({"candidates": [{"content": {"parts": [{"text": '{"qualified": true, "reason": "ok"}'}]}}]}).encode())
+        with patch.dict(os.environ, {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}), \
+                patch.object(provider_search, "request_json", side_effect=fake), \
+                patch.object(provider_search, "gemini_buyer_candidate", return_value=(True, "ok")):
+            result = provider_search.discover(daily_leads.PROFILE, "icp", want=5, save_as="bim")
+        self.assertEqual(len(result["companies"]), 5)
+        self.assertEqual(len(brave), 5)  # the other 5 companies cost nothing
+        reply.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

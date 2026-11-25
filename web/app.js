@@ -6,6 +6,7 @@ const SERVICES = [
   { id: "vitals", name: "Vitals", code: "VIT" },
   { id: "xim", name: "XIM Platform", code: "XIM" },
   { id: "agents", name: "AI Agents", code: "AGT" },
+  { id: "rebar", name: "Rebar Studio", code: "RBR" },
   { id: "training", name: "Academy", code: "ACA" },
 ];
 // Top menu, in the order work flows: find leads, email them, publish content.
@@ -518,8 +519,22 @@ function leadTools(all) {
   return `<button type="button" class="btn lead-back" data-act="lead-tools-close">‹ Back to the list</button>
   <section class="panel"><div class="panel-b"><h3>Gemini check</h3><p class="note">${n ? `${n} lead${n === 1 ? "" : "s"} not checked by Gemini yet; checked automatically, a few a minute.` : "Every lead has been checked by Gemini."}</p>
     ${n ? '<button class="btn" type="button" data-act="fit-check">Check up to 10 now</button>' : ""}</div></section>
-  <div class="filters"><div class="fgroup"><span class="lbl">Search for</span>${pick}</div></div>
+  ${dailyLeadsPanel()}
+  <div class="filters"><div class="fgroup"><span class="lbl">Search by hand for</span>${pick}</div></div>
   ${findPanel(s)}`;
+}
+// The daily lead search (sir, 25 Nov): 5 leads a day against the whole ICP, in 8 countries; Academy is searched by hand.
+function dailyLeadsPanel() {
+  const d = S.growth.daily_leads;
+  if (!d) return "";
+  const last = (d.runs || []).map((r) => `<li><b>${esc(r.day)}</b> ${r.state === "done" ? `${r.added} new lead${r.added === 1 ? "" : "s"}${r.found > r.added ? ` (${r.found} found)` : ""}` : r.state === "running" ? "searching…" : esc(r.message || "failed")}</li>`).join("");
+  return `<section class="panel"><div class="panel-b"><h3>Daily lead search</h3>
+    <p class="note">${d.per_day} new leads a day for every offering except Academy, in ${esc(d.countries.join(", "))}. Gemini then marks which offerings each lead fits. Nothing is emailed.</p>
+    <div class="ag-row"><span><b>${d.enabled ? "On" : "Off"}</b><small>${d.enabled ? `Searches once a day after ${esc(d.time)} (India time)` : "Turn on to search every day"}</small></span>
+      <span class="ag-row-btns"><input type="time" id="dl-time" value="${esc(d.time)}" aria-label="Search time (India time)">
+      <button class="btn${d.enabled ? "" : " pri"}" type="button" data-act="dl-toggle">${d.enabled ? "Turn off" : "Turn on"}</button>
+      <button class="btn" type="button" data-act="dl-run">Search today now</button></span></div>
+    ${last ? `<ul class="dl-runs">${last}</ul>` : '<p class="note">No daily search has run yet.</p>'}</div></section>`;
 }
 const LEAD_PAGE = 20;
 // One line per person: photo or initials, name, title and company, the offerings it fits; tapping opens the details.
@@ -1141,7 +1156,7 @@ async function agentAct(d) {
 }
 
 /* ---------- review feed (sir's Content design: one feed for every offering) ---------- */
-const AGENTS = { bim: ["BS", "BIM Services agent", "Voxel1 BIM Services"], vitals: ["VT", "VITALS agent", "VITALS"], xim: ["XI", "XIM agent", "XIM Platform"], agents: ["AI", "AI Agents agent", "Voxel1 AI Agents"], training: ["AC", "Academy agent", "Voxel1 Academy"] };
+const AGENTS = { bim: ["BS", "BIM Services agent", "Voxel1 BIM Services"], vitals: ["VT", "VITALS agent", "VITALS"], xim: ["XI", "XIM agent", "XIM Platform"], agents: ["AI", "AI Agents agent", "Voxel1 AI Agents"], rebar: ["RS", "Rebar Studio agent", "Rebar Studio (by Voxel1)"], training: ["AC", "Academy agent", "Voxel1 Academy"] };
 const FEED_DECISIONS = ["approve-idea", "approve-final", "reject", "feed-send"];
 const FEED_TABS = [["review", "To review"], ["approved", "Approved"], ["rejected", "Rejected"]];
 const ago = (iso) => {
@@ -2234,6 +2249,19 @@ async function act(el) {
       await run(() => api("/api/outlook/cancel", { method: "POST", body: JSON.stringify({ id: d.queue }) }), (r) => r.message).catch(() => {});
       return;
     case "back": S.lead = null; S.view = "leads"; render(); return;
+    case "dl-toggle": {
+      const on = !S.growth.daily_leads.enabled;
+      const time = $("dl-time")?.value || S.growth.daily_leads.time;
+      await run(() => api("/api/growth/daily-leads", { method: "PUT", body: JSON.stringify({ enabled: on, time }) }),
+        on ? `Daily lead search is on: 5 leads a day after ${time}.` : "Daily lead search is off.").catch(() => {});
+      return;
+    }
+    case "dl-run": {
+      notice("Searching for today's 5 leads. This can take a few minutes.");
+      await run(() => api("/api/growth/daily-leads/run", { method: "POST", body: "{}" }), (r) =>
+        r.state === "done" ? `${r.added} new lead${r.added === 1 ? "" : "s"} added. Gemini checks them in the next few minutes.` : r.message).catch(() => {});
+      return;
+    }
     case "fit-check": {
       notice("Asking Gemini which offerings fit, up to 10 leads. This can take a minute.");
       await run(() => api("/api/growth/lead-fit/check", { method: "POST", body: "{}" }), (r) =>

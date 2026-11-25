@@ -57,7 +57,7 @@ class LeadFitTest(unittest.TestCase):
 
         def opened(request, timeout):
             asked.append(json.loads(request.data)["contents"][0]["parts"][0]["text"])
-            return gemini_reply({"bim": True, "vitals": True, "xim": False, "agents": False, "training": False})
+            return gemini_reply({"bim": True, "vitals": True, "xim": False, "agents": False, "rebar": False, "training": False})
         with patch.dict(os.environ, ENV), patch.object(lead_fit.urllib.request, "urlopen", side_effect=opened):
             code, result = self.request("POST", "/api/growth/lead-fit/check", {})
         self.assertEqual(code, 200, result)
@@ -70,7 +70,7 @@ class LeadFitTest(unittest.TestCase):
         for service in ("bim", "vitals"):
             lead = self.leads(service)[0]
             self.assertEqual(lead["person"], "omrania|karim maghraby")
-            self.assertEqual({k: v["fit"] for k, v in lead["fit"].items()}, {"bim": True, "vitals": True, "xim": False, "agents": False, "training": False})
+            self.assertEqual({k: v["fit"] for k, v in lead["fit"].items()}, {"bim": True, "vitals": True, "xim": False, "agents": False, "rebar": False, "training": False})
             self.assertEqual(lead["fit"]["vitals"]["reason"], "vitals reason")
             self.assertEqual(lead["checked_on"], server.datetime.now(lead_fit.timezone(lead_fit.timedelta(hours=5, minutes=30))).date().isoformat())  # the day it reached the list
         with server.connect() as db:  # one Gemini request counted against the monthly cap
@@ -146,12 +146,12 @@ class LeadFitTest(unittest.TestCase):
             lead_fit._save(db, server.run, person, "training", True, "Set by you", "you")
             server.run(db, "UPDATE lead_fit SET updated_at='2026-11-20T06:00:00+00:00'")
             self.assertEqual(len(lead_fit.waiting(db, server.run)), 1)
-        reply = {"bim": False, "vitals": True, "xim": True, "agents": True, "training": False}
+        reply = {"bim": False, "vitals": True, "xim": True, "agents": True, "rebar": False, "training": False}
         with patch.dict(os.environ, ENV), patch.object(lead_fit.urllib.request, "urlopen", return_value=gemini_reply(reply)):
             result = self.request("POST", "/api/growth/lead-fit/check", {})[1]
         self.assertEqual(result["checked"], 1)
         lead = self.leads("bim")[0]
-        self.assertEqual({k: v["fit"] for k, v in lead["fit"].items()}, {"bim": True, "vitals": False, "xim": False, "agents": True, "training": True})
+        self.assertEqual({k: v["fit"] for k, v in lead["fit"].items()}, {"bim": True, "vitals": False, "xim": False, "agents": True, "rebar": False, "training": True})
         self.assertEqual(lead["fit"]["bim"]["reason"], "old reason")  # earlier answers are kept
         self.assertEqual(lead["checked_on"], "2026-11-20")  # still listed on the day it was first checked
         with server.connect() as db:
