@@ -10,8 +10,8 @@
 </head>
 <body>
   <header class="topbar"><div class="tb">
-    <div class="brand"><div class="logo">V</div>VOXEL1<i></i><span>Growth Engine</span></div>
-    <nav class="secnav" id="secnav" aria-label="Sections"></nav>
+    <button class="hamb" id="hamb" type="button" data-act="menu" aria-label="Menu" aria-expanded="false" aria-controls="drawer"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <b class="tb-title" id="tb-title"></b>
     <div class="tstats">
       <span class="ts">Won / goal <b id="tot">—</b></span>
       <button class="apbtn" id="approvals" type="button">Waiting for you <b>0</b></button>
@@ -20,7 +20,12 @@
       <button class="btn" id="outlook" type="button">Outlook</button>
       <button class="btn" id="pause-all" type="button">Pause all</button>
     </div>
-  </div></header>
+  </div>
+    <div class="drawer" id="drawer" hidden>
+      <nav class="secnav" id="secnav" aria-label="Sections"></nav>
+      <div class="drawer-offers" id="drawer-offers"></div>
+      <button class="drawer-link" type="button" data-act="ag-open">Agent settings</button>
+    </div></header>
 
   <div class="shell">
     <nav class="side otabs" id="side" aria-label="Offerings"></nav>

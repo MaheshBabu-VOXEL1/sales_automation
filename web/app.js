@@ -197,9 +197,16 @@ function topbar() {
   const goal = SERVICES.reduce((a, s) => a + settings(s.id).goal, 0);
   const won = SERVICES.reduce((a, s) => a + wonCount(s.id), 0);
   $("tot").textContent = `${won} / ${goal}`;
-  const need = pendingDrafts().length;
+  const ownWaiting = (S.growth.own_posts || []).filter((p) => p.state === "draft").length;
+  const need = pendingDrafts().length + ownWaiting;
   $("approvals").innerHTML = `Waiting for you <b>${need}</b>`;
   $("secnav").innerHTML = SECTIONS.map(([id, label]) => `<button type="button" class="sec" data-view="${id}" aria-current="${S.page === "service" && section() === id ? "page" : "false"}">${label}</button>`).join("");
+  const sec = section(), target = sec === "content" ? S.feedTarget || "all" : S.sel;
+  const offerName = (id) => esc(AGENTS[id]?.[2]?.replace(/^Voxel1 /, "") || svc(id)?.name || id);
+  $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : sec === "content" ? (target === "all" ? "Content" : offerName(target)) : sec === "emails" ? `Emails · ${offerName(S.sel)}` : "Leads";
+  $("drawer").hidden = !S.menu;
+  $("hamb").setAttribute("aria-expanded", String(Boolean(S.menu)));
+  $("drawer-offers").innerHTML = sec === "leads" ? "" : `<span class="drawer-lbl">Offering</span>${(sec === "content" ? [["all", "All offerings"]] : []).concat(SERVICES.map((x) => [x.id, offerName(x.id)])).map(([id, label]) => `<button type="button" class="drawer-item" data-act="menu-offer" data-offer="${id}" aria-current="${target === id ? "true" : "false"}">${label}</button>`).join("")}`;
   $("approvals").className = "apbtn" + (need ? " warn" : "") + (S.page === "approvals" ? " on" : "");
   $("approvals").setAttribute("aria-pressed", String(S.page === "approvals"));
   const active = SERVICES.filter((s) => !paused(s.id)).length;
@@ -214,7 +221,7 @@ const section = () => SECTIONS.some(([id]) => id === S.view) ? S.view : "content
 function side() {
   // The Content feed picks offerings with its own selector.
   // Leads are one list for all offerings, so the offering tabs show only inside a lead.
-  $("side").hidden = S.page !== "service" || (["content", "leads"].includes(section()) && !S.lead);
+  $("side").hidden = true;  // offerings are picked in the menu
   $("side").innerHTML = SERVICES.map((s) => {
     const n = pendingDrafts(s.id).length;
     return `<button class="otab" type="button" data-sel="${s.id}" aria-current="${S.sel === s.id ? "page" : "false"}">
@@ -1531,11 +1538,9 @@ function ownFeed() {
   const next = approved.map((p) => p.scheduled_at).filter(Boolean).sort()[0];
   const on = SERVICES.filter((s) => S.growth.content_rhythm?.agents?.[s.id]?.auto_publish && (target === "all" || target === s.id));
   return `<div class="rf">
-    <header class="rf-top"><div class="rf-brandrow"><div class="rf-brand"><button type="button" class="rf-logo" data-act="feed-nav" aria-label="${S.feedNav ? "Hide" : "Show"} the menu (Leads, Emails, Content)" aria-expanded="${Boolean(S.feedNav)}">V1</button><b>Growth Engine</b></div>
-      <span class="rf-tools"><button type="button" class="rf-gear" data-act="ag-open" aria-label="Agent settings"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button><span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></span></div>
-      <nav class="rf-tabs" aria-label="Post status">${OWN_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${pool.filter((p) => ownTab(p) === id).length}</span></button>`).join("")}</nav></header>
+    <header class="rf-top"><nav class="rf-tabs" aria-label="Post status">${OWN_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${pool.filter((p) => ownTab(p) === id).length}</span></button>`).join("")}</nav></header>
     <div class="rf-main own-main">${ownAdPlan()}${tab === "review" ? ownNewBox() : ""}
-      ${list.length ? (() => { const at = ownAt(list); return ownStep(list, at) + ownCard(list[at]); })() : `<div class="rf-empty"><b>Nothing here</b><span>${tab === "review" ? "Upload the images above to make a post." : tab === "approved" ? "Approved posts wait here for their time." : "Published posts appear here with their links."}</span></div>`}</div>
+      ${list.length ? list.map(ownCard).join("") : `<div class="rf-empty"><b>Nothing here</b><span>${tab === "review" ? "Upload the images above to make a post." : tab === "approved" ? "Approved posts wait here for their time." : "Published posts appear here with their links."}</span></div>`}</div>
     <footer class="rf-foot"><span><b>${approved.length}</b> approved · ${on.length ? `auto-publish on for ${esc(on.map((s) => s.name).join(", "))}` : "auto-publish off"}</span><span>${next ? `Next post ${esc(contentTime(next))}` : "Nothing scheduled"}</span></footer></div>`;
 }
 async function ownAct(d) {
@@ -1631,9 +1636,7 @@ function feed() {
   const next = waiting.filter((i) => !contentMeta(i.id).publish_state).map((i) => contentMeta(i.id).scheduled_at).filter(Boolean).sort()[0];
   const empty = { review: "All caught up — the agents will drop new drafts here.", approved: "Approved posts will appear here.", rejected: "Nothing rejected." }[tab];
   return `<div class="rf${reel ? " is-reel" : ""}">
-    <header class="rf-top"><div class="rf-brandrow"><div class="rf-brand"><button type="button" class="rf-logo" data-act="feed-nav" aria-label="${S.feedNav ? "Hide" : "Show"} the menu (Leads, Emails, Content)" aria-expanded="${Boolean(S.feedNav)}">V1</button><b>Growth Engine</b></div>
-      <span class="rf-tools"><button type="button" class="rf-gear" data-act="ag-open" aria-label="Agent settings"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button><span class="rf-select"><select id="feed-target" aria-label="Target offering"><option value="all">All offerings</option>${SERVICES.map((s) => `<option value="${s.id}" ${target === s.id ? "selected" : ""}>${esc(AGENTS[s.id][2].replace(/^Voxel1 /, ""))}</option>`).join("")}</select><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg></span></span></div>
-      <nav class="rf-tabs" aria-label="Post status">${FEED_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${count(id)}</span></button>`).join("")}</nav></header>
+    <header class="rf-top"><nav class="rf-tabs" aria-label="Post status">${FEED_TABS.map(([id, label]) => `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label} <span>${count(id)}</span></button>`).join("")}</nav></header>
     ${stopped.length ? `<div class="rf-banner"><span>${settings("global").paused ? "Everything is paused" : `${esc(stopped.map((id) => svc(id).name).join(", "))} ${stopped.length === 1 ? "is" : "are"} paused`}. Approving is blocked until you resume.</span><button type="button" class="rf-btn" data-act="feed-resume" data-service="${settings("global").paused ? "global" : stopped[0]}" data-busy="Resuming…">Resume</button></div>` : ""}
     ${failed.length && tab === "review" ? `<div class="rf-banner warn"><span>Couldn't prepare ideas for ${failed.length} ${failed.length === 1 ? "day" : "days"}. ${esc(failed[0].error)}</span><button type="button" class="rf-btn" data-act="feed-retry" data-service="${failed[0].service}" data-busy="Preparing…">Try again</button></div>` : ""}
     <div class="rf-main">${!list.length ? `<div class="rf-empty"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg><b>Nothing here</b><span>${empty}</span>${tab === "review" ? `<div class="rf-make">${services.filter((id) => !paused(id)).map((id) => `<button type="button" class="rf-btn dark" data-act="feed-retry" data-service="${id}" data-busy="Making posts…">Make new ${esc(AGENTS[id][2].replace(/^Voxel1 /, ""))} posts</button>`).join("")}</div>` : ""}</div>`
@@ -2168,7 +2171,8 @@ async function act(el) {
   if (d.act?.startsWith("own-")) { await ownAct(d); return; }
   const s = svc(S.sel);
   if (el.id === "outlook") { S.page = "outlook"; S.lead = null; render(); return; }
-  if (el.id === "approvals") { S.page = "approvals"; S.lead = null; window.scrollTo({ top: 0 }); render(); return; }
+  if (el.id === "approvals" && (S.growth.own_posts || []).some((p) => p.state === "draft")) { S.menu = false; S.page = "service"; S.view = "content"; S.feedTab = "review"; S.feedTarget = "all"; window.scrollTo({ top: 0 }); render(); return; }
+  if (el.id === "approvals") { S.menu = false; S.page = "approvals"; S.lead = null; window.scrollTo({ top: 0 }); render(); return; }
   if (el.id === "theme") {
     const dark = $("theme").textContent === "Dark mode";
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -2184,7 +2188,7 @@ async function act(el) {
   if (d.close) { $(d.close).close(); return; }
   if (d.sel) { S.page = "service"; S.sel = d.sel; S.lead = null; S.q = ""; S.lf = "active"; S.openPost = null; render(); return; }
   if (d.contentStep) { S.contentStep = d.contentStep; render(); return; }
-  if (d.view) { S.page = "service"; S.view = d.view; S.lead = null; S.leadOpen = null; S.leadTools = false; window.scrollTo({ top: 0 }); render(); return; }
+  if (d.view) { S.menu = false; S.page = "service"; S.view = d.view; S.lead = null; S.leadOpen = null; S.leadTools = false; window.scrollTo({ top: 0 }); render(); return; }
   if (d.goto) { const [sid, lid] = d.goto.split(":"); openLead(sid, Number(lid)); return; }
   if (d.lead) { openLead(S.sel, Number(d.lead)); return; }
   if (d.lf) { S.lf = d.lf; S.leadPage = 1; render(); return; }
@@ -2353,7 +2357,9 @@ async function act(el) {
     }
     case "post": { const id = Number(d.post); S.openPost = S.openPost === id ? null : id; render(); return; }
     case "feed-nav": S.feedNav = !S.feedNav; render(); return;
-    case "ag-open": openAgent(S.feedTarget && S.feedTarget !== "all" ? S.feedTarget : SERVICES[0].id); return;
+    case "menu": S.menu = !S.menu; render(); return;
+    case "menu-offer": if (section() === "content") { S.feedTarget = d.offer; S.feedOpen = null; S.feedCur = null; S.feedIdx = 0; } else { S.sel = d.offer; S.lead = null; } S.menu = false; render(); return;
+    case "ag-open": S.menu = false; openAgent(S.feedTarget && S.feedTarget !== "all" ? S.feedTarget : SERVICES[0].id); return;
     case "feed-tab": S.feedTab = d.tab; S.feedOpen = null; S.feedCur = null; S.feedIdx = 0; render(); return;
     case "feed-changes": S.feedOpen = Number(d.post); S.feedPick = null; S.feedDraft = ""; clearSamples(); render(); $(`rf-note-${d.post}`)?.focus(); return;
     case "feed-cancel": S.feedOpen = null; S.feedPick = null; S.feedDraft = ""; clearSamples(); render(); return;

@@ -1067,3 +1067,17 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .ad-dots i { width: 10px; height: 10px; border-radius: 50%; background: #D0D5DD; }
 .ad-dots i.on { background: var(--rf-blue, #2F6FEB); }
 .own-tips { margin: 2px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--rf-muted); }
+
+/* Top bar: menu button, what is selected, waiting count. Sections and offerings sit in the menu. */
+.topbar .tb { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; }
+.hamb { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin-left: -8px; border: 0; border-radius: 10px; background: none; color: var(--ink); cursor: pointer; }
+.hamb[aria-expanded="true"] { background: var(--fill); }
+.tb-title { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; letter-spacing: -.43px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.tstats { flex: none; }
+.drawer { padding: 4px 16px 14px; border-bottom: .5px solid var(--hair); background: #fff; }
+.drawer .secnav { margin-top: 0 !important; }
+.drawer-lbl { display: block; margin: 14px 0 4px; font-size: 12px; font-weight: 500; color: var(--ink-3); text-transform: uppercase; letter-spacing: .2px; }
+.drawer-item, .drawer-link { display: block; width: 100%; height: 44px; padding: 0; border: 0; border-bottom: .5px solid var(--line); background: none; font: inherit; font-size: 16px; text-align: left; color: var(--ink); cursor: pointer; }
+.drawer-item[aria-current="true"] { color: var(--blue); font-weight: 600; }
+.drawer-link { margin-top: 10px; border: 0; color: var(--blue); }
+.own-main > section + section { margin-top: 12px; }
