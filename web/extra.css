@@ -1081,3 +1081,36 @@ button.rf-logo { border: 0; padding: 0; cursor: pointer; }
 .drawer-item[aria-current="true"] { color: var(--blue); font-weight: 600; }
 .drawer-link { margin-top: 10px; border: 0; color: var(--blue); }
 .own-main > section + section { margin-top: 12px; }
+
+/* ===== Posts as an Instagram feed: no cards, every image edge to edge at its own shape, one post after another ===== */
+.rf .own-main { padding: 0 !important; gap: 0 !important; background: #fff !important; }
+.rf .own-main > .ag-card:not(.own-card) { margin: 10px 12px; }
+.rf .own-card { margin: 0 !important; padding: 0 0 14px !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: #fff !important; border-bottom: .5px solid var(--hair, #dbdbdb) !important; }
+.rf .own-main > .own-card + .own-card { margin-top: 0 !important; }
+.rf .own-card .ig-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px !important; margin: 0 !important; }
+.rf .own-card .ig-av { width: 32px !important; height: 32px !important; font-size: 11px !important; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #e1306c !important; }
+.rf .own-card .ig-head b { font-size: 14px; font-weight: 600; line-height: 18px; }
+.rf .own-card .ig-head small { display: block; font-size: 12px; color: var(--ink-3, #737373); line-height: 15px; }
+/* the image: full width, never cropped, no frame */
+.rf .own-card .own-pics { margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: #000; }
+.rf .own-card .own-big { margin: 0 !important; position: relative; }
+.rf .own-card .own-big a, .rf .own-card .own-big img { display: block; width: 100% !important; height: auto !important; max-height: none !important; aspect-ratio: auto !important; object-fit: contain !important; border: 0 !important; border-radius: 0 !important; }
+.rf .own-card .own-noimg { display: grid; place-items: center; aspect-ratio: 4 / 5; width: 100%; background: var(--sub, #f4f4f6); color: var(--ink-3, #737373); border: 0 !important; border-radius: 0 !important; }
+/* carousel: one full-width slide at a time, swipe sideways, counter top right like Instagram */
+.rf .own-card .own-slides { display: flex !important; gap: 0 !important; padding: 0 !important; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.rf .own-card .own-slides::-webkit-scrollbar { display: none; }
+.rf .own-card .own-slides figure { position: relative; flex: 0 0 100% !important; width: 100% !important; margin: 0 !important; scroll-snap-align: start; }
+.rf .own-card .own-slides img { display: block; width: 100% !important; height: auto !important; aspect-ratio: auto !important; object-fit: contain !important; border: 0 !important; border-radius: 0 !important; }
+.rf .own-card .own-slides figcaption { position: absolute; top: 12px; right: 12px; padding: 3px 8px; border-radius: 12px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; font-weight: 600; }
+.rf .own-card .own-x { top: 10px !important; left: 10px !important; width: 28px; height: 28px; font-size: 13px; background: rgba(0,0,0,.55) !important; }
+/* other sizes of the same post, as small chips under the image */
+.rf .own-card .own-sizes { padding: 8px 12px 0; }
+/* text under the image, Instagram's 14px */
+.rf .own-card .ig-text { padding: 10px 12px 0 !important; }
+.rf .own-card .ig-cap { margin: 0; font-size: 14px; line-height: 18px; color: var(--ink, #000); }
+.rf .own-card .ig-cap b { font-weight: 600; }
+.rf .own-card .ig-cap.ig-story { color: var(--ink-3, #737373); }
+.rf .own-card > :not(.ig-head):not(.own-pics):not(.ig-text) { margin-left: 12px !important; margin-right: 12px !important; }
+.rf .own-card .own-sum { margin-top: 10px !important; }
+.rf .own-card .st-note { font-size: 12px; color: var(--ink-3, #737373); }
+.rf .own-card .own-actions { margin-top: 10px !important; }
