@@ -1434,3 +1434,73 @@ aside.drawer .secnav .sec svg { color: var(--m-ink) !important; }
 aside.drawer .drawer-link { color: var(--m-ink) !important; font-weight: 500 !important; }
 .rf .rf-empty b { font-family: var(--m-head) !important; font-size: 18px !important; color: var(--m-ink) !important; }
 .rf .rf-empty span { color: var(--m-muted) !important; }
+
+/* ===================================================================================
+   Voxel1 app style (as in the Voxel1 Tasks app and the Construction dashboard).
+   Plus Jakarta Sans; navy as the main colour; green for the positive action;
+   outlined buttons and pill chips with soft 12px corners; white cards with a soft border.
+   =================================================================================== */
+:root {
+  --v-font: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --v-ink: #0f172a; --v-ink-2: #334155; --v-muted: #64748b; --v-faint: #94a3b8;
+  --v-line: #e2e8f0; --v-line-2: #cbd5e1; --v-page: #f8fafc;
+  --v-navy: #1e4f86; --v-navy-soft: #e8f0fa; --v-green: #1f7a46; --v-green-hover: #19663a; --v-red: #b91c1c; --v-red-soft: #fdecec;
+}
+body:has(.rf), body:has(.rf) .topbar, body:has(.rf) .rf, body:has(.rf) .rf *, aside.drawer, aside.drawer *, .own-dock, .own-dock *, .lightbox * { font-family: var(--v-font) !important; }
+body:has(.rf) { background: var(--v-page) !important; }
+
+/* Top bar */
+body:has(.rf) .topbar { background: #fff !important; border-bottom: 1px solid var(--v-line) !important; }
+body:has(.rf) .topbar .tb-title { font-family: var(--v-font) !important; font-size: 24px !important; font-weight: 800 !important; letter-spacing: -.02em !important; color: var(--v-ink) !important; }
+body:has(.rf) .topbar .hamb { color: var(--v-ink) !important; }
+body:has(.rf) .topbar .tb-add { background: var(--v-navy) !important; box-shadow: 0 2px 8px rgba(30,79,134,.25) !important; }
+
+/* Status chips: navy when chosen, outlined otherwise; the count sits in the chip */
+.rf .rf-top { background: #fff !important; border-bottom: 1px solid var(--v-line) !important; }
+.own-seg button { height: 38px !important; padding: 0 16px !important; border: 1px solid var(--v-line-2) !important; background: #fff !important; color: var(--v-ink-2) !important; font-size: 14px !important; font-weight: 600 !important; }
+.own-seg button:hover { background: var(--v-page) !important; }
+.own-seg button span, .own-seg button span.hot { color: var(--v-faint) !important; opacity: 1 !important; font-weight: 600 !important; }
+.own-seg button[aria-pressed="true"] { border-color: var(--v-navy) !important; background: var(--v-navy) !important; color: #fff !important; }
+.own-seg button[aria-pressed="true"] span { color: rgba(255,255,255,.75) !important; }
+.own-note { background: #fff7ed !important; color: #9a3412 !important; border-bottom: 1px solid #fed7aa !important; }
+
+/* Post */
+.rf .own-main { background: #fff !important; }
+.rf .own-card .ig-head > b { font-family: var(--v-font) !important; font-size: 16px !important; font-weight: 700 !important; color: var(--v-ink) !important; }
+.own-ratios button { border: 1px solid transparent !important; font-weight: 600 !important; color: var(--v-muted) !important; }
+.own-ratios button[aria-pressed="true"] { border-color: transparent !important; background: var(--v-navy-soft) !important; color: var(--v-navy) !important; }
+.own-ratios button:disabled { color: #cbd5e1 !important; }
+.rf .own-pics { background: var(--v-page) !important; }
+.rf .own-card .own-caphead span { font-size: 12px !important; font-weight: 700 !important; letter-spacing: .1em !important; color: var(--v-navy) !important; }
+.rf .own-card .own-capline { border-bottom-color: var(--v-line) !important; }
+.rf .own-card .own-capline small { font-weight: 700 !important; color: var(--v-ink) !important; }
+.rf .own-card .own-capline .ig-cap { color: var(--v-ink-2) !important; line-height: 23px !important; }
+.rf .own-card .own-when-row { border: 1px solid var(--v-line) !important; border-radius: 16px !important; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+.rf .own-card .own-when-row > svg:first-child { background: var(--v-navy-soft) !important; color: var(--v-navy) !important; }
+.rf .own-card .own-when-row b { font-family: var(--v-font) !important; font-weight: 700 !important; color: var(--v-ink) !important; }
+.rf .own-card .own-when-row small { color: var(--v-muted) !important; }
+/* buttons inside a post: outlined, with the main one filled */
+.rf .own-card .rf-btn, .rf .own-card .own-actions .rf-btn, .rf .own-card .own-when-btns .rf-btn, .rf .own-card .own-caps-edit .rf-btn, .rf .own-card .own-rewrite .rf-btn { height: 44px !important; border: 1px solid var(--v-line-2) !important; border-radius: 12px !important; background: #fff !important; color: var(--v-ink) !important; font-weight: 600 !important; }
+.rf .own-card .rf-btn.dark, .rf .own-card .own-actions .rf-btn.dark, .rf .own-card .own-when-btns .rf-btn.dark, .rf .own-card .own-caps-edit .rf-btn.dark { border-color: var(--v-navy) !important; background: var(--v-navy) !important; color: #fff !important; }
+.rf .own-card .own-caps-edit textarea, .rf .own-card .own-rewrite input, .rf .own-card .own-when-form input { border: 1px solid var(--v-line-2) !important; background: #fff !important; border-radius: 12px !important; }
+.rf .own-card .own-caps-edit textarea:focus, .rf .own-card .own-rewrite input:focus, .rf .own-card .own-when-form input:focus { border-color: var(--v-navy) !important; box-shadow: 0 0 0 3px rgba(30,79,134,.15) !important; outline: none; }
+
+/* Decision bar: three equal buttons, outlined Reject and Edit, green Approve */
+.own-dock { border: 1px solid var(--v-line) !important; border-radius: 20px !important; background: rgba(255,255,255,.94) !important; box-shadow: 0 10px 30px rgba(15,23,42,.12), 0 2px 6px rgba(15,23,42,.05) !important; }
+.own-dock-count { background: var(--v-ink) !important; }
+.own-dock-btn { height: 48px !important; border: 1px solid var(--v-line-2) !important; border-radius: 12px !important; background: #fff !important; color: var(--v-ink) !important; font-size: 15px !important; font-weight: 700 !important; }
+.own-dock-btn:hover:not(:disabled) { background: var(--v-page) !important; }
+.own-dock-btn.reject { border-color: #f5c2c2 !important; color: var(--v-red) !important; }
+.own-dock-btn.reject svg { color: var(--v-red) !important; }
+.own-dock-btn.reject.confirm { border-color: var(--v-red) !important; background: var(--v-red) !important; color: #fff !important; }
+.own-dock-btn.reject.confirm svg { color: #fff !important; }
+.own-dock-btn.edit.on { border-color: var(--v-navy) !important; background: var(--v-navy-soft) !important; color: var(--v-navy) !important; }
+.own-dock-btn.approve { border-color: var(--v-green) !important; background: var(--v-green) !important; color: #fff !important; }
+.own-dock-btn.approve:hover:not(:disabled) { background: var(--v-green-hover) !important; }
+
+/* Menu drawer */
+aside.drawer .drawer-head b { font-family: var(--v-font) !important; font-weight: 800 !important; letter-spacing: -.02em !important; }
+aside.drawer .secnav .sec[aria-current="page"] { color: var(--v-navy) !important; font-weight: 700 !important; }
+aside.drawer .secnav .sec svg { color: var(--v-navy) !important; }
+aside.drawer .drawer-link { color: var(--v-navy) !important; font-weight: 600 !important; }
+.own-dock-count { display: none !important; }  /* the To review chip already shows how many are left */
