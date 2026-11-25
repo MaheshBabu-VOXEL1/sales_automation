@@ -20,8 +20,24 @@ def gemini_reply(answers, lead_type="developer_construction"):
     return io.BytesIO(json.dumps({"candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": "STOP"}]}).encode())
 
 
+REAL_PUBLIC_URL = lead_fit.public_url
+
+
+class _Page(io.BytesIO):
+    """A fake homepage response."""
+    def __init__(self, body):
+        super().__init__(body)
+        import email.message
+        self.headers = email.message.Message()
+        self.headers["Content-Type"] = "text/html; charset=utf-8"
+
+
 class LeadFitTest(unittest.TestCase):
     def setUp(self):
+        # No real website is opened in tests unless a test asks for it.
+        site = patch.object(lead_fit, "public_url", return_value=False)
+        site.start()
+        self.addCleanup(site.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.old_db = server.DB_PATH
         server.DB_PATH = Path(self.temp.name) / "test.db"
@@ -171,6 +187,58 @@ class LeadFitTest(unittest.TestCase):
         self.assertEqual((result["checked"], result["failed"]), (0, 1))
         self.assertEqual(self.leads("bim")[0]["fit"], {})
         self.assertIsNone(self.leads("bim")[0]["lead_type"])
+
+    def test_every_contact_at_a_company_shows_the_companys_one_lead_type(self):
+        self.lead("bim", contact="Karim Maghraby")
+        self.lead("vitals", contact="Sara Ali")
+        replies = [gemini_reply({k: True for k in lead_fit.OFFERINGS}, "developer_design"),
+                   gemini_reply({k: True for k in lead_fit.OFFERINGS}, "developer_construction")]
+        with patch.dict(os.environ, ENV), patch.object(lead_fit.urllib.request, "urlopen", side_effect=replies):
+            result = self.request("POST", "/api/growth/lead-fit/check", {})[1]
+        self.assertEqual(result["checked"], 2)
+        shown = self.leads("bim") + self.leads("vitals")
+        self.assertEqual({lead["person"] for lead in shown}, {"omrania|karim maghraby", "omrania|sara ali"})
+        self.assertEqual({lead["lead_type"]["main"] for lead in shown}, {"XIM"})  # the first answer for the company
+        with server.connect() as db:
+            self.assertEqual(lead_fit.waiting(db, server.run), [])
+
+    def test_types_saved_per_contact_move_to_their_company(self):
+        with server.connect() as db:
+            for person, kind, at in (("omrania|sara ali", "fm", "2026-11-25T09:00:00+00:00"),
+                                     ("omrania|karim maghraby", "precast", "2026-11-25T08:00:00+00:00")):
+                server.run(db, "INSERT INTO lead_type (person, lead_type, reason, updated_at) VALUES (?, ?, 'r', ?)", (person, kind, at))
+            lead_fit.init_types(db, server.run)
+            rows = [dict(r) for r in server.run(db, "SELECT person, lead_type FROM lead_type")]
+        self.assertEqual(rows, [{"person": "omrania", "lead_type": "precast"}])  # the earliest answer is kept
+
+    def test_gemini_reads_the_company_homepage_but_nothing_is_stored(self):
+        self.lead("bim")
+        page = _Page(b"<html><head><title>Omrania Architects</title><meta name='description' content='Design of towers'>"
+                     b"<script>var x=1</script></head><body><p>BIM &amp; design studio</p></body></html>")
+        sent = []
+
+        def gemini(req, timeout=0):
+            sent.append(json.loads(req.data)["contents"][0]["parts"][0]["text"])
+            return gemini_reply({k: True for k in lead_fit.OFFERINGS})
+        opener = type("O", (), {"open": lambda self, req, timeout=0: page})()
+        with patch.dict(os.environ, ENV), patch.object(lead_fit, "public_url", return_value=True), \
+                patch.object(lead_fit.urllib.request, "build_opener", return_value=opener), \
+                patch.object(lead_fit.urllib.request, "urlopen", side_effect=gemini):
+            self.request("POST", "/api/growth/lead-fit/check", {})
+        self.assertIn("Omrania Architects | Design of towers | BIM & design studio", sent[0])
+        self.assertNotIn("var x", sent[0])
+        with server.connect() as db:
+            stored = json.dumps([dict(r) for r in server.run(db, "SELECT * FROM leads")]) + \
+                json.dumps([dict(r) for r in server.run(db, "SELECT * FROM lead_fit")])
+        self.assertNotIn("design studio", stored)
+
+    def test_only_public_websites_are_opened(self):
+        public = REAL_PUBLIC_URL
+        for url in ("http://127.0.0.1/", "http://10.0.0.5/", "http://localhost/", "file:///etc/passwd", "ftp://a.test/",
+                    "http://user:pw@example.com/", ""):
+            self.assertFalse(public(url), url)
+        with patch.object(lead_fit, "public_url", public):
+            self.assertEqual(lead_fit.website_text("http://169.254.169.254/latest"), "")
 
     def test_every_lead_type_maps_to_real_offerings(self):
         for label, main, main_id, addon, addon_id in lead_fit.LEAD_TYPES.values():

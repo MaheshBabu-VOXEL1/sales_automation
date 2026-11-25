@@ -1017,7 +1017,7 @@ class Handler(BaseHTTPRequestHandler):
                         person = lead_fit.person_key(row["company"], row["contact_name"])
                         leads.append({**dict(row), "person": person, "fit": fit.get(person, {}), "email_list": decided.get(person, ""),
                                       "new": lead_fit.is_new(row, person, opened), "checked_on": checked.get(person, ""),
-                                      "lead_type": kinds.get(person)})
+                                      "lead_type": kinds.get(lead_fit.company_of(person))})
                     return self.respond(200, leads)
                 if len(parts) == 6 and parts[3] == "leads" and parts[5] == "history":
                     rows = run(db, "SELECT event, detail_json, created_at FROM lead_events WHERE lead_id=? AND service=? ORDER BY id DESC", (int(parts[4]), service)).fetchall()
