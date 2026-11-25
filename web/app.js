@@ -199,7 +199,9 @@ function topbar() {
   $("tot").textContent = `${won} / ${goal}`;
   const ownWaiting = (S.growth.own_posts || []).filter((p) => p.state === "draft").length;
   const need = pendingDrafts().length + ownWaiting;
-  $("approvals").innerHTML = `Waiting for you <b>${need}</b>`;
+  // A bell with the number of things waiting for you (no badge at zero).
+  $("approvals").innerHTML = `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${need ? `<b>${need > 99 ? "99+" : need}</b>` : ""}`;
+  $("approvals").setAttribute("aria-label", `Waiting for you: ${need}`);
   $("secnav").innerHTML = SECTIONS.map(([id, label]) => `<button type="button" class="sec" data-view="${id}" aria-current="${S.page === "service" && section() === id ? "page" : "false"}">${label}</button>`).join("");
   const sec = section(), target = sec === "content" ? S.feedTarget || "all" : S.sel;
   const offerName = (id) => esc(AGENTS[id]?.[2]?.replace(/^Voxel1 /, "") || svc(id)?.name || id);
@@ -1507,17 +1509,23 @@ function ownCard(p) {
     ? `${missing ? `<button type="button" class="rf-btn" data-act="own-captions" data-id="${p.id}" data-busy="Writing…">Write captions</button>` : ""}<button type="button" class="rf-btn" data-act="own-delete" data-id="${p.id}" data-busy="Removing…">${S.ownDeleting === p.id ? "Tap again to remove" : "Not approve"}</button><button type="button" class="rf-btn dark" data-act="own-approve" data-id="${p.id}" data-busy="Approving…">Approve</button>`
     : p.state === "approved" && !started ? `<button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button>` : "";
   const who = (AGENTS[p.service]?.[2] || "Voxel1").replace(/^Voxel1 /, "");
-  // One platform at a time: its image (or carousel) and its caption, as that platform will show it.
+  // One tab per distinct image: platforms that get the same image (Instagram and Facebook's 4:5) share a tab;
+  // LinkedIn or X get their own tab only when their image differs. Under the image, each platform's caption.
   const plats = [["instagram", "Instagram"], ["facebook", "Facebook"], ["linkedin", "LinkedIn"], ["x", "X"]].filter(([id]) => p.plan[id]?.on);
-  const plat = plats.some(([id]) => id === (S.ownPlat || {})[p.id]) ? S.ownPlat[p.id] : plats[0]?.[0];
-  const slot = p.plan[plat]?.image, carouselHere = slot === "carousel" || (slides.length && !p.images[slot]);
-  const one = p.images[slot] ? slot : ["portrait", "square", "landscape", "story"].find((s) => p.images[s]);
-  const media = carouselHere && slides.length ? pics : one ? `<figure class="own-big"><img src="${ownImg(p, one)}" alt="${esc(plat || "")} image">${x(one, "this image")}</figure>` : "";
-  const text = plat ? p.plan[plat].caption || "" : "", full = (S.ownFull || {})[p.id], long = text.length > 140 || text.split("\n").length > 3;
-  const cap = !text.trim() ? `<p class="ig-cap ig-story">No caption yet.</p>` : `<p class="ig-cap${full || !long ? "" : " clamp"}">${esc(text)}</p>${long ? `<button type="button" class="ig-more" data-act="own-more" data-id="${p.id}">${full ? "less" : "more"}</button>` : ""}`;
-  const tabs = plats.length > 1 ? `<div class="own-plats" role="group" aria-label="Platform">${plats.map(([id, l]) => `<button type="button" data-act="own-plat" data-id="${p.id}" data-plat="${id}" aria-pressed="${id === plat}">${l}</button>`).join("")}</div>` : "";
+  const imageOf = (id) => { const slot = p.plan[id].image;
+    return (slot === "carousel" || (slides.length && !p.images[slot])) && slides.length ? "carousel" : p.images[slot] ? slot : ["portrait", "square", "landscape", "story"].find((s) => p.images[s]) || ""; };
+  const groups = [];
+  plats.forEach(([id, l]) => { const img = imageOf(id), g = groups.find((x) => x.img === img); g ? g.plats.push([id, l]) : groups.push({ img, plats: [[id, l]] }); });
+  const g = groups.find((x) => x.img === (S.ownPlat || {})[p.id]) || groups[0] || { img: "", plats: [] };
+  const media = g.img === "carousel" ? pics : g.img ? `<figure class="own-big"><img src="${ownImg(p, g.img)}" alt="${esc(g.plats.map(([, l]) => l).join(", "))} image">${x(g.img, "this image")}</figure>` : "";
+  const full = (S.ownFull || {})[p.id];
+  const caps = g.plats.map(([id, l]) => { const text = p.plan[id].caption || "", long = text.length > 140 || text.split("\n").length > 3;
+    return `<div class="own-capline">${g.plats.length > 1 ? `<small>${l}</small>` : ""}${!text.trim() ? `<p class="ig-cap ig-story">No caption yet.</p>` : `<p class="ig-cap${full || !long ? "" : " clamp"}">${esc(text)}</p>${long ? `<button type="button" class="ig-more" data-act="own-more" data-id="${p.id}">${full ? "less" : "more"}</button>` : ""}`}</div>`; }).join("");
+  const tabs = groups.length > 1 ? `<div class="own-plats" role="group" aria-label="Image">${groups.map((x) => `<button type="button" data-act="own-plat" data-id="${p.id}" data-plat="${x.img}" aria-pressed="${x === g}">${x.plats.map(([, l]) => l).join(" · ")}</button>`).join("")}</div>` : "";
+  const cap = caps;
+  const carouselHere = g.img === "carousel";
   return `<section class="ag-card own-card"><header class="ig-head"><b>${esc(who)}</b>${tabs}</header>
-    <div class="own-pics${carouselHere && slides.length ? " is-carousel" : ""}">${media || `<span class="own-noimg">No image</span>`}</div>
+    <div class="own-pics${carouselHere ? " is-carousel" : ""}">${media || `<span class="own-noimg">No image</span>`}</div>
     <div class="ig-text">${cap}</div>
     <div class="own-sum${S.ownWhenOpen === p.id ? " editing" : ""}">${ownWhen(p)}<span class="rf-pill ${cls}">${esc(label)}</span></div>
     ${S.growth.post_schedule?.[p.id] ? `<small class="own-why">Gemini: ${esc(S.growth.post_schedule[p.id])}</small>` : ""}

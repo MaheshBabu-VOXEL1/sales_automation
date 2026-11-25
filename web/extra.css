@@ -1124,3 +1124,19 @@ label.drawer-link { display: flex; align-items: center; }
 .own-plats { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--fill, rgba(118,118,128,.12)); overflow-x: auto; scrollbar-width: none; }
 .own-plats button { height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--ink-3, #737373); white-space: nowrap; cursor: pointer; }
 .own-plats button[aria-pressed="true"] { background: #fff; color: var(--ink, #000); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+
+/* Top bar icons: + (add posts) in a centred circle, and a bell with a red count badge */
+.topbar .tb-add { box-sizing: border-box; display: inline-flex !important; align-items: center; justify-content: center; width: 32px; height: 32px; margin: 0; padding: 0; border-radius: 50%; background: var(--fill, rgba(118,118,128,.12)); color: var(--ink, #000); line-height: 0; cursor: pointer; }
+.topbar .tb-add[hidden] { display: none !important; }
+.topbar .tb-add svg { display: block; }
+.topbar .tb-add:active { background: rgba(118,118,128,.24); }
+.topbar #approvals.apbtn, .topbar #approvals.apbtn.on, .topbar #approvals.apbtn.warn { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink, #000); box-shadow: none; }
+.topbar #approvals.apbtn:hover { background: var(--fill, rgba(118,118,128,.12)); }
+.topbar #approvals.apbtn svg { display: block; }
+.topbar #approvals.apbtn b, .topbar #approvals.apbtn.warn b, .topbar #approvals.apbtn.on b { position: absolute; top: 3px; right: 1px; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5484d; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px #fff; }
+.topbar .tstats { display: flex; align-items: center; gap: 2px; }
+.topbar .tb-title { flex: 0 1 auto; }
+.topbar .tstats { margin-left: auto; }
+.rf .own-card .own-capline + .own-capline { margin-top: 10px; }
+.rf .own-card .own-capline small { display: block; margin-bottom: 2px; font-size: 12px; font-weight: 600; color: var(--ink-3, #737373); }
+.topbar #approvals.apbtn b, .topbar #approvals.apbtn.warn b, .topbar #approvals.apbtn.on b { top: 0; right: -4px; }

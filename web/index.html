@@ -6,17 +6,17 @@
   <title>Voxel1 | Growth Engine</title>
   <script>try { const t = localStorage.getItem("voxel1-theme"); if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <link rel="stylesheet" href="/style.css?v=16">
-  <link rel="stylesheet" href="/extra.css?v=88">
+  <link rel="stylesheet" href="/extra.css?v=90">
 </head>
 <body>
   <header class="topbar"><div class="tb">
     <button class="hamb" id="hamb" type="button" data-act="menu" aria-label="Menu" aria-expanded="false" aria-controls="drawer"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <b class="tb-title" id="tb-title"></b>
-    <label class="tb-add" id="tb-add" for="own-files" title="Add posts" aria-label="Add posts" hidden>+</label>
+    <label class="tb-add" id="tb-add" for="own-files" title="Add posts" aria-label="Add posts" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></label>
     <input type="file" id="own-files" accept="image/png,image/jpeg,.zip,application/zip" multiple hidden>
     <div class="tstats">
       <span class="ts">Won / goal <b id="tot">—</b></span>
-      <button class="apbtn" id="approvals" type="button">Waiting for you <b>0</b></button>
+      <button class="apbtn" id="approvals" type="button" aria-label="Waiting for you"></button>
       <span class="ts"><span class="sdot" id="gdot"></span><span id="gstate">Loading…</span></span>
       <button class="btn" id="theme" type="button">Dark mode</button>
       <button class="btn" id="outlook" type="button">Outlook</button>
@@ -69,6 +69,6 @@
     </form>
   </dialog>
 
-  <script src="/app.js?v=122" defer></script>
+  <script src="/app.js?v=123" defer></script>
 </body>
 </html>
