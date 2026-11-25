@@ -1332,3 +1332,105 @@ body:has(.rf) .topbar, body:has(.rf) .shell, body:has(.rf) .topbar .tb, body:has
 /* in the one-post view the whole image fits above the decision bar, and Edit lives only in the bar */
 .rf .own-main:has(.own-dock) .own-big img, .rf .own-main:has(.own-dock) .own-slides img { max-height: calc(100dvh - 300px) !important; }
 .rf .own-main:has(.own-dock) .own-capedit { display: none; }
+
+/* ===================================================================================
+   Modern layer for the posts screen. One system, last in the file on purpose.
+   Type: Inter (text) and Inter Tight (headings), the fonts voxel1.com itself uses.
+   Colour: neutral zinc greys, near-black ink, black for the main action, hairlines.
+   =================================================================================== */
+@font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url(/fonts/inter-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 500; font-display: swap; src: url(/fonts/inter-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: url(/fonts/inter-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Inter Tight"; font-weight: 600; font-display: swap; src: url(/fonts/inter-tight-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Inter Tight"; font-weight: 700; font-display: swap; src: url(/fonts/inter-tight-latin-700-normal.woff2) format("woff2"); }
+:root {
+  --m-ink: #09090b; --m-ink-2: #3f3f46; --m-muted: #71717a; --m-faint: #a1a1aa;
+  --m-line: #e4e4e7; --m-soft: #f4f4f5; --m-red: #dc2626;
+  --m-text: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --m-head: "Inter Tight", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+body:has(.rf), body:has(.rf) .topbar, body:has(.rf) .rf, body:has(.rf) .rf *, aside.drawer, aside.drawer *, .own-dock, .own-dock * { font-family: var(--m-text) !important; -webkit-font-smoothing: antialiased; }
+body:has(.rf) { background: var(--m-soft) !important; }
+
+/* Top bar */
+body:has(.rf) .topbar { background: rgba(255,255,255,.9) !important; backdrop-filter: saturate(180%) blur(16px); border-bottom: 1px solid var(--m-line) !important; }
+body:has(.rf) .topbar .tb { min-height: 60px; padding: env(safe-area-inset-top, 0px) 12px 0 6px !important; }
+body:has(.rf) .topbar .hamb { color: var(--m-ink); }
+body:has(.rf) .topbar .tb-title { font-family: var(--m-head) !important; font-size: 24px !important; font-weight: 700 !important; letter-spacing: -.03em !important; color: var(--m-ink) !important; }
+body:has(.rf) .topbar .tb-add { width: 36px !important; height: 36px !important; margin: 0 !important; background: var(--m-ink) !important; box-shadow: 0 2px 8px rgba(9,9,11,.18); transition: transform .12s ease; }
+body:has(.rf) .topbar .tb-add:active { transform: scale(.94); }
+body:has(.rf) .topbar .tb-add svg { width: 16px; height: 16px; }
+
+/* Status: chips; the current one is a black pill, the count rides inside it */
+.rf .rf-top { padding: 12px 16px !important; background: #fff !important; border-bottom: 1px solid var(--m-line) !important; }
+.own-seg { gap: 8px; padding: 0 !important; background: none !important; border-radius: 0 !important; overflow-x: auto; scrollbar-width: none; }
+.own-seg button { flex: none !important; height: 36px !important; padding: 0 16px !important; border-radius: 999px !important; background: var(--m-soft) !important; box-shadow: none !important; font-size: 14px !important; font-weight: 500 !important; color: var(--m-ink-2) !important; gap: 8px !important; transition: background .15s ease, color .15s ease; }
+.own-seg button:hover { background: #ebebed !important; }
+.own-seg button[aria-pressed="true"] { background: var(--m-ink) !important; color: #fff !important; font-weight: 600 !important; }
+.own-seg button span, .own-seg button span.hot { min-width: 0 !important; height: auto !important; padding: 0 !important; background: none !important; border-radius: 0 !important; color: inherit !important; opacity: .55; font-size: 13px !important; font-weight: 600 !important; line-height: 1 !important; }
+.own-seg button[aria-pressed="true"] span { opacity: .7; }
+.own-note { padding: 12px 16px !important; background: #fffbeb !important; color: #92400e !important; border-bottom: 1px solid #fde68a; font-size: 13px !important; }
+
+/* Post */
+.rf .own-main { background: #fff !important; }
+.rf .own-card .ig-head { min-height: 56px !important; }
+.rf .own-card .ig-head > b { font-family: var(--m-head) !important; font-size: 16px !important; font-weight: 600 !important; letter-spacing: -.01em; color: var(--m-ink) !important; }
+.own-ratios { gap: 2px !important; }
+.own-ratios button { height: 32px !important; padding: 0 10px !important; border-radius: 999px !important; font-size: 12px !important; font-weight: 600 !important; color: var(--m-muted) !important; }
+.own-ratios button[aria-pressed="true"] { background: var(--m-soft) !important; color: var(--m-ink) !important; }
+.own-ratios button:disabled { color: #d4d4d8 !important; }
+.rf .own-pics { background: var(--m-soft) !important; }
+
+/* Captions: no boxes; platform mark and name, the text, a hairline between */
+.rf .own-card .own-caphead { margin: 24px 16px 4px !important; }
+.rf .own-card .own-caphead span { font-size: 12px !important; font-weight: 600 !important; letter-spacing: .08em !important; color: var(--m-muted) !important; }
+.rf .own-card .ig-text { padding: 0 16px !important; }
+.rf .own-card .own-capline { padding: 14px 0 !important; border-radius: 0 !important; background: none !important; border-bottom: 1px solid var(--m-line); }
+.rf .own-card .own-capline + .own-capline { margin-top: 0 !important; }
+.rf .own-card .own-capline:last-child { border-bottom: 0; }
+.rf .own-card .own-capline small { margin-bottom: 8px !important; font-size: 13px !important; font-weight: 600 !important; color: var(--m-ink) !important; }
+.rf .own-card .own-capline .plat-ic { width: 18px !important; height: 18px !important; }
+.rf .own-card .own-capline .ig-cap { font-size: 15px !important; line-height: 23px !important; color: var(--m-ink-2) !important; }
+.rf .own-card .own-caps-edit textarea, .rf .own-card .own-rewrite input { background: var(--m-soft) !important; border-radius: 14px !important; color: var(--m-ink) !important; }
+.rf .own-card .own-caps-edit .rf-btn, .rf .own-card .own-rewrite .rf-btn { border-radius: 999px !important; background: var(--m-soft) !important; color: var(--m-ink) !important; }
+.rf .own-card .own-caps-edit .rf-btn.dark { background: var(--m-ink) !important; color: #fff !important; }
+
+/* Date: a light row with a hairline border */
+.rf .own-card .own-sum { margin-top: 20px !important; }
+.rf .own-card .own-when-row { min-height: 64px !important; padding: 12px 14px !important; border: 1px solid var(--m-line) !important; border-radius: 16px !important; background: #fff !important; gap: 14px !important; }
+.rf .own-card .own-when-row > svg:first-child { box-sizing: content-box; width: 20px; height: 20px; padding: 9px; border-radius: 12px; background: var(--m-soft); color: var(--m-ink) !important; }
+.rf .own-card .own-when-row b { font-family: var(--m-head) !important; font-size: 16px !important; font-weight: 600 !important; letter-spacing: -.01em; color: var(--m-ink) !important; }
+.rf .own-card .own-when-row small { font-size: 13px !important; color: var(--m-muted) !important; }
+.rf .own-card .own-when-row .own-chev { color: var(--m-faint) !important; }
+.rf .own-card .own-when-row:hover:not(:disabled) { background: #fafafa !important; }
+.rf .own-card .own-when-form input { background: var(--m-soft) !important; border-radius: 14px !important; }
+.rf .own-card .own-when-btns .rf-btn { border-radius: 999px !important; background: var(--m-soft) !important; color: var(--m-ink) !important; }
+.rf .own-card .own-when-btns .rf-btn.dark { background: var(--m-ink) !important; color: #fff !important; }
+.rf .own-card .own-actions .rf-btn { border-radius: 999px !important; background: var(--m-soft) !important; color: var(--m-ink) !important; }
+.rf .own-card .own-actions .rf-btn.dark { background: var(--m-ink) !important; color: #fff !important; }
+
+/* Decision bar: a floating pill with three equal buttons */
+.own-dock { left: 50% !important; right: auto !important; bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important; transform: translateX(-50%); width: min(520px, calc(100% - 24px)) !important; max-width: none !important; margin: 0 !important; padding: 8px !important; border: 1px solid var(--m-line) !important; border-radius: 22px !important; background: rgba(255,255,255,.86) !important; backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); box-shadow: 0 12px 32px rgba(9,9,11,.14), 0 2px 6px rgba(9,9,11,.06); }
+.own-dock-count { position: absolute; left: 50%; top: -30px; transform: translateX(-50%); margin: 0 !important; padding: 4px 10px; border-radius: 999px; background: rgba(9,9,11,.78); color: #fff !important; font-size: 12px !important; font-weight: 600 !important; white-space: nowrap; }
+.own-dock-btns { grid-template-columns: repeat(3, 1fr) !important; gap: 8px !important; }
+.own-dock-btn { display: inline-flex !important; align-items: center; justify-content: center; gap: 8px; height: 50px !important; padding: 0 !important; border-radius: 16px !important; background: var(--m-soft) !important; color: var(--m-ink) !important; font-size: 15px !important; font-weight: 600 !important; transition: transform .12s ease, background .15s ease; }
+.own-dock-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.own-dock-btn:hover:not(:disabled) { background: #ebebed !important; }
+.own-dock-btn:active:not(:disabled) { transform: scale(.97); filter: none !important; }
+.own-dock-btn.reject { color: var(--m-ink) !important; }
+.own-dock-btn.reject svg { color: var(--m-red); }
+.own-dock-btn.reject.confirm { background: var(--m-red) !important; color: #fff !important; }
+.own-dock-btn.reject.confirm svg { color: #fff; }
+.own-dock-btn.edit.on { background: var(--m-ink-2) !important; color: #fff !important; }
+.own-dock-btn.approve { background: var(--m-ink) !important; color: #fff !important; }
+.own-dock-btn.approve:hover:not(:disabled) { background: #27272a !important; }
+.own-dock-btn:disabled { opacity: .35 !important; }
+.rf .own-main:has(.own-dock) { padding-bottom: calc(130px + env(safe-area-inset-bottom, 0px)) !important; }
+.rf .own-main:has(.own-dock) .own-big img, .rf .own-main:has(.own-dock) .own-slides img { max-height: calc(100dvh - 330px) !important; }
+
+/* Menu drawer and empty state in the same type */
+aside.drawer .drawer-head b { font-family: var(--m-head) !important; letter-spacing: -.03em !important; }
+aside.drawer .secnav .sec svg { color: var(--m-ink) !important; }
+aside.drawer .drawer-link { color: var(--m-ink) !important; font-weight: 500 !important; }
+.rf .rf-empty b { font-family: var(--m-head) !important; font-size: 18px !important; color: var(--m-ink) !important; }
+.rf .rf-empty span { color: var(--m-muted) !important; }

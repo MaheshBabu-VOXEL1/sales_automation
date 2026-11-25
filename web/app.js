@@ -1515,9 +1515,9 @@ function ownReview(list) {
     <div class="own-dock" role="toolbar" aria-label="Decide on this post">
       <span class="own-dock-count">${at + 1} of ${list.length}</span>
       <div class="own-dock-btns">
-        <button type="button" class="own-dock-btn reject${S.ownDeleting === p.id ? " confirm" : ""}" data-act="own-delete" data-id="${p.id}" data-busy="Rejecting…">${S.ownDeleting === p.id ? "Tap again" : "Reject"}</button>
-        <button type="button" class="own-dock-btn" data-act="${missing && !editing ? "own-captions" : "own-caps-toggle"}" data-id="${p.id}" data-busy="Writing…">${missing && !editing ? "Write captions" : editing ? "Cancel" : "Edit"}</button>
-        <button type="button" class="own-dock-btn approve" data-act="own-approve" data-id="${p.id}" data-busy="Approving…" ${editing ? "disabled" : ""}>Approve</button>
+        <button type="button" class="own-dock-btn reject${S.ownDeleting === p.id ? " confirm" : ""}" data-act="own-delete" data-id="${p.id}" data-busy="Rejecting…"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg><span>${S.ownDeleting === p.id ? "Confirm" : "Reject"}</span></button>
+        <button type="button" class="own-dock-btn edit${editing ? " on" : ""}" data-act="${missing && !editing ? "own-captions" : "own-caps-toggle"}" data-id="${p.id}" data-busy="Writing…"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4"/></svg><span>${missing && !editing ? "Write" : editing ? "Cancel" : "Edit"}</span></button>
+        <button type="button" class="own-dock-btn approve" data-act="own-approve" data-id="${p.id}" data-busy="Approving…" ${editing ? "disabled" : ""}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Approve</span></button>
       </div>
     </div>`;
 }

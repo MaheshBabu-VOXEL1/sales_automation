@@ -896,6 +896,18 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if path.startswith("/fonts/") and path[7:].replace("-", "").replace(".", "").isalnum() and path.endswith(".woff2"):
+            # The site's own typefaces (Inter, Inter Tight; SIL Open Font License, see web/fonts/*-OFL.txt).
+            font = ROOT / "web" / "fonts" / path[7:]
+            if font.is_file():
+                body = font.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "font/woff2")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+                self.end_headers()
+                self.wfile.write(body)
+                return
         parts = path.strip("/").split("/")
         if len(parts) == 5 and parts[:3] == ["api", "growth", "own-posts"] and parts[4].endswith(".img"):
             try:
