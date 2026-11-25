@@ -203,13 +203,12 @@ function topbar() {
   $("approvals").innerHTML = `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${need ? `<b>${need > 99 ? "99+" : need}</b>` : ""}`;
   $("approvals").setAttribute("aria-label", `Waiting for you: ${need}`);
   $("secnav").innerHTML = SECTIONS.map(([id, label]) => `<button type="button" class="sec" data-view="${id}" aria-current="${S.page === "service" && section() === id ? "page" : "false"}">${label}</button>`).join("");
-  const sec = section(), target = sec === "content" ? S.feedTarget || "all" : S.sel;
-  const offerName = (id) => esc(AGENTS[id]?.[2]?.replace(/^Voxel1 /, "") || svc(id)?.name || id);
-  $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : sec === "content" ? (target === "all" ? "Content" : offerName(target)) : sec === "emails" ? `Emails · ${offerName(S.sel)}` : "Leads";
+  const sec = section();
+  S.feedTarget = "all";  // the menu has no offering picker; every post shows its offering
+  $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : SECTIONS.find(([id]) => id === sec)[1];
   $("drawer").hidden = !S.menu;
-  $("tb-add").hidden = $("drawer-add").hidden = !(S.page === "service" && sec === "content");
+  $("tb-add").hidden = !(S.page === "service" && sec === "content");
   $("hamb").setAttribute("aria-expanded", String(Boolean(S.menu)));
-  $("drawer-offers").innerHTML = sec === "leads" ? "" : `<span class="drawer-lbl">Offering</span>${(sec === "content" ? [["all", "All offerings"]] : []).concat(SERVICES.map((x) => [x.id, offerName(x.id)])).map(([id, label]) => `<button type="button" class="drawer-item" data-act="menu-offer" data-offer="${id}" aria-current="${target === id ? "true" : "false"}">${label}</button>`).join("")}`;
   $("approvals").className = "apbtn" + (need ? " warn" : "") + (S.page === "approvals" ? " on" : "");
   $("approvals").setAttribute("aria-pressed", String(S.page === "approvals"));
   const active = SERVICES.filter((s) => !paused(s.id)).length;
@@ -2377,7 +2376,6 @@ async function act(el) {
     case "post": { const id = Number(d.post); S.openPost = S.openPost === id ? null : id; render(); return; }
     case "feed-nav": S.feedNav = !S.feedNav; render(); return;
     case "menu": S.menu = !S.menu; render(); return;
-    case "menu-offer": if (section() === "content") { S.feedTarget = d.offer; S.feedOpen = null; S.feedCur = null; S.feedIdx = 0; } else { S.sel = d.offer; S.lead = null; } S.menu = false; render(); return;
     case "ag-open": S.menu = false; openAgent(S.feedTarget && S.feedTarget !== "all" ? S.feedTarget : SERVICES[0].id); return;
     case "feed-tab": S.feedTab = d.tab; S.feedOpen = null; S.feedCur = null; S.feedIdx = 0; render(); return;
     case "feed-changes": S.feedOpen = Number(d.post); S.feedPick = null; S.feedDraft = ""; clearSamples(); render(); $(`rf-note-${d.post}`)?.focus(); return;
