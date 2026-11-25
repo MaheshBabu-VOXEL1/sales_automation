@@ -1468,7 +1468,7 @@ function ownWhen(p) {
   const shown = esc(p.scheduled_at ? contentTime(p.scheduled_at) : p.state === "draft" ? "Gemini is choosing the day…" : "No time set");
   const movable = p.state === "draft" || (p.state === "approved" && !OWN_PLATFORMS.some(([id]) => p.results[id]?.state));
   if (!movable || S.ownWhenOpen !== p.id) {
-    return `<span class="own-when-line"><b>${shown}</b>${movable ? `<button type="button" class="own-edit" data-act="own-when-edit" data-id="${p.id}" aria-label="Edit date and time">✎ Edit</button>` : ""}</span>`;
+    return `<span class="own-when-line"><b>${shown}</b>${movable ? `<button type="button" class="own-edit" data-act="own-when-edit" data-id="${p.id}" aria-label="Change date and time">Change</button>` : ""}</span>`;
   }
   const [d, t] = istParts(p.scheduled_at);
   return `<div class="own-when-form"><label>Post on<input type="date" data-when-date="${p.id}" value="${esc(d)}"></label><label>Time (IST)<input type="time" data-when-time="${p.id}" value="${esc(t)}"></label>
