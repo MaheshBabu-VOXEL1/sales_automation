@@ -439,10 +439,10 @@ function leadFilter(l) {
   return !unchecked(l) && fitsOf(l).length > 0;
 }
 
-// The leads waiting in To review, in the list's order, with the filters that are on.
-function reviewQueue() {
+// The leads in a section (To review by default), in the list's order, with the filters that are on.
+function reviewQueue(section = "active") {
   const SZ = { s: [1, 50], m: [51, 200], l: [201, 1000], xl: [1001, Infinity] }, prev = S.lf;
-  S.lf = "active";
+  S.lf = section;
   const list = mergedLeads().filter((l) => leadFilter(l) && (!S.lcountry || (l.country || "") === S.lcountry)
     && (!S.lsize || (Number(l.company_size) >= SZ[S.lsize][0] && Number(l.company_size) <= SZ[S.lsize][1]))
     && (!S.lphone || Boolean(l.contact_phone || l.phone)));
@@ -1859,7 +1859,7 @@ async function ownAct(d) {
       return;
     }
     case "own-ad-stop": await run(() => api(`/api/growth/own-posts/${p.id}/ad/stop`, { method: "POST" }), "Ad stopped.").catch(() => {}); return;
-    case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It's in Approved and goes out at its time.").then(() => window.scrollTo({ top: 0 })).catch(() => {}); return;
+    case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), null).then(() => window.scrollTo({ top: 0 })).catch(() => {}); return;
     case "own-unapprove": await run(() => api(`/api/growth/own-posts/${p.id}/unapprove`, { method: "POST", body: body() }), "Moved back to To review. It won't be posted.").catch(() => {}); return;
     case "own-reject-cancel": S.ownDeleting = null; render(); return;
     case "own-sort": S.ownSort = d.sort; render(); return;
@@ -1875,7 +1875,7 @@ async function ownAct(d) {
       if (S.ownDeleting !== p.id) { S.ownDeleting = p.id; render(); setTimeout(() => document.querySelector(`[data-reject-note="${p.id}"]`)?.focus(), 0); return; }
       const note = document.querySelector(`[data-reject-note="${p.id}"]`)?.value.trim() || "";
       S.ownDeleting = null;
-      await run(() => api(`/api/growth/own-posts/${p.id}/reject`, { method: "POST", body: body({ note }) }), "Rejected. It's in Rejected, and the later posts moved up to fill its day.").then(() => window.scrollTo({ top: 0 })).catch(() => {});
+      await run(() => api(`/api/growth/own-posts/${p.id}/reject`, { method: "POST", body: body({ note }) }), null).then(() => window.scrollTo({ top: 0 })).catch(() => {});
       return;
     }
     case "own-retry": {
@@ -2338,7 +2338,9 @@ async function itemAction(action, id, data = {}) {
     reopen: i.kind === "content" ? "Back in To review." : "Reopened.",
   };
   if (action === "complete" && i.kind !== "task" && !confirm(`Record “${i.title}” as ${i.kind === "content" ? "posted" : "sent"}? Only do this after you have actually ${i.kind === "content" ? "posted" : "sent"} it yourself.`)) return;
-  await run(() => api(`/api/growth/items/${id}`, { method: "PATCH", body: JSON.stringify({ action, revision: i.revision }) }), messages[action]).catch(() => {});
+  // An email decided in the Emails review screen: the next one simply appears, no message (sir, 26 Nov).
+  const quiet = i.kind === "outreach" && ["approve", "reject"].includes(action) && section() === "emails";
+  await run(() => api(`/api/growth/items/${id}`, { method: "PATCH", body: JSON.stringify({ action, revision: i.revision }) }), quiet ? null : messages[action]).catch(() => {});
 }
 
 async function openLead(serviceId, leadId) {
@@ -2475,17 +2477,24 @@ async function act(el) {
   if (d.email) {
     // "Add to email list": Approve or Reject; tapping the chosen one again takes it back to undecided.
     const l = mergedLeads().find((x) => x.person === d.person), next = l && emailDecision(l) === d.email ? "" : d.email;
-    // Deciding inside a profile moves on to the next lead to review (like Content's next post); none left: the list.
-    const inProfile = Boolean(S.leadOpen) && Boolean(next), queue = inProfile ? reviewQueue() : [];
+    // Deciding inside a profile shows the next lead of the same section at once (sir, 26 Nov: no status message);
+    // the decision is saved in the background and only a failure is shown.
+    const section = S.lf || "active", inProfile = Boolean(S.leadOpen);
+    const queue = inProfile ? reviewQueue(section) : [];
     const after = queue.slice(queue.findIndex((x) => x.person === d.person) + 1).find((x) => x.person !== d.person);
-    let ok = true;
-    await run(() => api("/api/growth/lead-email", { method: "PUT", body: JSON.stringify({ person: d.person, decision: next }) }),
-      next === "approved" ? "Approved. It's in Approved." : next === "rejected" ? "Rejected. It's in Rejected." : "Decision taken back.").catch(() => { ok = false; });
-    if (ok && inProfile) {
-      const nextLead = after && reviewQueue().find((x) => x.person === after.person);
-      S.leadOpen = nextLead ? nextLead.id : null; S.leadMore = null; render();
-      window.scrollTo({ top: nextLead ? 0 : S.listY || 0 });
+    for (const sv of SERVICES) for (const x of allLeads(sv.id)) if (x.person === d.person) {
+      x.email_list = next;
+      if (next === "approved" && x.review_reason !== "no_contact") x.review_decision = "active";
     }
+    if (inProfile) {
+      S.leadOpen = after ? after.id : null; S.leadMore = null;
+      if (after?.new) { for (const sv of SERVICES) for (const x of allLeads(sv.id)) if (x.person === after.person) x.new = false;
+        api("/api/growth/lead-seen", { method: "PUT", body: JSON.stringify({ person: after.person }) }).catch(() => {}); }
+    }
+    render();
+    if (inProfile) window.scrollTo({ top: after ? 0 : S.listY || 0 });
+    api("/api/growth/lead-email", { method: "PUT", body: JSON.stringify({ person: d.person, decision: next }) })
+      .catch(async (error) => { notice(`Couldn't save the decision for ${l?.contact_name || "this lead"}: ${error.message}`, true); await load().catch(() => {}); render(); });
     return;
   }
   if (d.act === "lead-tools") { S.leadTools = true; S.leadOpen = null; render(); window.scrollTo({ top: 0 }); return; }
