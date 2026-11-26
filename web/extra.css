@@ -1731,3 +1731,24 @@ html body .topbar .hamb.hamb.hamb { margin: 0 !important; }
 .own-readmore { display: inline-flex; align-items: center; min-height: 44px; padding: 0 !important; border: 0 !important; background: none !important; font-size: 14px; font-weight: 700; cursor: pointer; }
 .lead-list .lead-q-row { padding: 0 16px !important; }
 .lead-rows .lr-main b { font-weight: 700 !important; }
+
+/* Content > Approved: the posts in order, by day; thumbnail, title, product, platforms, time */
+.pub.appr .pub-row.appr-row { grid-template-columns: 56px minmax(0, 1fr) auto; }
+.appr-time { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
+.appr-time b { font-size: 15px; font-weight: 700; color: #000; font-variant-numeric: tabular-nums; }
+.appr-time small { font-size: 12px; color: var(--v-muted); }
+.pub.appr .pub-title:first-child { margin-top: 16px; }
+.appr-detail { padding: 0 0 14px 68px; }
+.appr-detail .own-sum { margin: 0 !important; }
+.appr-detail .own-actions { display: grid !important; grid-template-columns: 1fr; margin-top: 10px; }
+@media (max-width: 420px) { .appr-detail { padding-left: 0; } }
+/* buttons inside Content pages follow the standard too (beats the older body:has(.rf) layer) */
+html body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn { border: 0 !important; background: var(--u-fill) !important; color: #000 !important; }
+html body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn:hover:not(:disabled) { background: var(--u-fill-2) !important; }
+html body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn.dark { background: var(--v-navy) !important; color: #fff !important; }
+html body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn[data-act="own-delete"] { color: var(--v-red) !important; }
+.pub .appr-detail.own-card { margin: 0 !important; padding: 0 0 14px 68px !important; border: 0 !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; }
+@media (max-width: 420px) { .pub .appr-detail.own-card { padding-left: 0 !important; } }
+.pub .appr-detail .own-sum, .pub .appr-detail .own-actions { margin-left: 0 !important; margin-right: 0 !important; padding-left: 0 !important; padding-right: 0 !important; }
+html body .rf .pub .appr-detail.own-card .own-sum.own-sum, html body .rf .pub .appr-detail.own-card .own-actions.own-actions { margin: 0 0 0 0 !important; padding-left: 0 !important; padding-right: 0 !important; }
+html body .rf .pub .appr-detail.own-card .own-actions.own-actions { margin-top: 10px !important; }
