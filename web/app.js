@@ -432,8 +432,6 @@ function leadFilter(l) {
   const rejected = emailDecision(l) === "rejected" || (!active && emailDecision(l) !== "approved");
   if (S.lf === "rejected") return rejected;
   if (rejected) return false;
-  if (S.lf === "contacted") return contacted(l);
-  if (contacted(l)) return false;
   if (S.lf === "approved") return emailDecision(l) === "approved";
   if (emailDecision(l) === "approved") return false;
   return !unchecked(l) && fitsOf(l).length > 0;
@@ -524,8 +522,9 @@ function leadList() {
   // Offering filter as a dropdown; each choice shows how many leads it has under the status picked below.
   const offer = `<select id="lead-svc" class="lead-svc" aria-label="Filter by offering">${[["all", "All offerings"], ...SERVICES.map((s) => [s.id, s.name])]
     .map(([v, label]) => `<option value="${v}" ${S.lsvc === v ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
-  if (!["active", "approved", "contacted", "rejected"].includes(S.lf)) S.lf = "active";
-  const status = [["active", "To review"], ["approved", "Approved"], ["contacted", "Contacted"], ["rejected", "Rejected"]]
+  // Leads is only the decision (sir, 26 Nov): To review, Approved, Rejected. Who was emailed is in Emails > Sent.
+  if (!["active", "approved", "rejected"].includes(S.lf)) S.lf = "active";
+  const status = [["active", "To review"], ["approved", "Approved"], ["rejected", "Rejected"]]
     .map(([v, label]) => { const n = count(shown, v); return `<button type="button" data-lf="${v}" aria-pressed="${S.lf === v}">${label}${n ? `<span>${n}</span>` : ""}</button>`; }).join("");
   // The team's search tools live on their own page, out of sir's way (sir, 21 Nov: no dashboard, no Find companies).
   if (S.leadTools) return leadTools(all);
@@ -547,7 +546,7 @@ function leadList() {
   <section class="panel lead-list">
     ${filters}
     ${list.length || S.lf === "active" ? grouped
-      : `<p class="empty-cell">${!all.length ? "No leads yet." : { active: "Nothing to review.", approved: "No approved leads waiting for an email.", contacted: "No one contacted yet.", rejected: "Nothing rejected." }[S.lf]}</p>`}
+      : `<p class="empty-cell">${!all.length ? "No leads yet." : { active: "Nothing to review.", approved: "No approved leads waiting for an email.", rejected: "Nothing rejected." }[S.lf]}</p>`}
   </section>
   <p class="lead-tools-link"><button class="linkish" type="button" data-act="lead-tools">Team tools</button></p>`;
 }
