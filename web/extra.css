@@ -1906,3 +1906,9 @@ html body .std-top .own-seg.own-seg { padding: 0 8px !important; }
 .lead-list .lr-fpanel small { width: 64px; }
 .lead-list .lr-fpanel button { padding: 0 8px; }
 .lead-list .lr-fpanel span { gap: 2px; }
+
+/* Lead rows: offerings as quiet grey text after the contact icons (no coloured badges); no status badge (the tab says it) */
+.lead-rows .lr-reach { flex-wrap: nowrap !important; min-width: 0; }
+.lead-rows .lr-offers { display: inline-flex !important; align-items: center; gap: 5px !important; margin-left: 6px !important; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 12px; font-weight: 500; letter-spacing: .02em; color: var(--v-muted); }
+.lead-rows .lr-offers i { font-style: normal; color: var(--v-faint); }
+.lead-rows .lr-tags:empty { display: none; }

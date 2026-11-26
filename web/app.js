@@ -588,11 +588,11 @@ function leadRow(l) {
   const ways = [["email", "Email", Boolean(l.email), '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="m3 7 9 6 9-6"/>'],
     ["phone", "Phone", Boolean(phone), '<path d="M6.6 3.5h2.7l1.4 4-2 1.3a11 11 0 0 0 6.5 6.5l1.3-2 4 1.4v2.7a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z"/>'],
     ["linkedin", "LinkedIn", Boolean(l.contact_linkedin), '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10.5v6M8 7.6v.1M11.5 16.5v-3.4a2.4 2.4 0 0 1 4.8 0v3.4M11.5 10.5v6"/>']];
-  const reach = `<span class="lr-reach">${ways.map(([k, label, has, d]) => `<span class="lr-way ${k}${has ? " has" : ""}" title="${label}${has ? "" : ": not found"}" aria-label="${label}${has ? "" : " not found"}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`).join("")}<span class="lr-offers">${tags}</span></span>`;
+  const reach = `<span class="lr-reach">${ways.map(([k, label, has, d]) => `<span class="lr-way ${k}${has ? " has" : ""}" title="${label}${has ? "" : ": not found"}" aria-label="${label}${has ? "" : " not found"}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`).join("")}<span class="lr-offers">${ids.map((id) => svc(id)?.code).filter(Boolean).map(esc).join('<i aria-hidden="true">·</i>')}</span></span>`;
   const quick = "";  // decisions are made inside the profile (sir, 26 Nov), not from the list
   // A new lead nobody has opened yet: bold name and a green dot, like an unread chat.
   return `<div class="lr-wrap${quick ? " has-quick" : ""}"><button type="button" class="lead-row${l.new ? " is-new" : ""}" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}${l.new ? ", new" : ""}">${leadAvatar(l)}
-    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small>${reach}</span><span class="lr-tags">${emailDecision(l) === "approved" ? '<span class="lr-ok">✓ Approved</span>' : emailDecision(l) === "rejected" ? '<span class="lr-no">Rejected</span>' : ""}</span><span class="lr-go" aria-hidden="true">›</span></button>${quick}</div>`;
+    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small>${reach}</span><span class="lr-tags">${""}</span><span class="lr-go" aria-hidden="true">›</span></button>${quick}</div>`;
 }
 // Page numbers: first, last, and the pages around the current one.
 function leadPager(pages) {
