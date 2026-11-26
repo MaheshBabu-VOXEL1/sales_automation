@@ -1886,3 +1886,23 @@ html body .std-top .own-seg.own-seg { padding: 0 8px !important; }
 .lead-rows .lr-wrap.has-quick .lr-tags { display: none; }
 .lead-list .lr-filters { flex-wrap: nowrap; }
 .lead-list .lr-filters select { max-width: 40%; text-overflow: ellipsis; }
+
+/* Leads filter: one quiet line (what is filtered · a filter icon); the choices open underneath as plain text options */
+.lead-list .lr-filters { display: none !important; }
+.lead-list .lr-fbar { display: flex; align-items: center; gap: 10px; padding: 10px 16px 0 16px; min-height: 40px; }
+.lead-list .lr-fsum { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--v-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lead-list .lr-fclear { border: 0; background: none; padding: 0; font: inherit; font-size: 13px; font-weight: 500; color: var(--v-navy); cursor: pointer; }
+.lead-list .lr-fbtn { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--v-ink-2); cursor: pointer; }
+.lead-list .lr-fbtn svg { width: 20px; height: 20px; }
+.lead-list .lr-fbtn:hover, .lead-list .lr-fbtn[aria-expanded="true"] { background: var(--u-fill); }
+.lead-list .lr-fbtn.on { color: var(--v-navy); }
+.lead-list .lr-fpanel { margin: 6px 16px 4px; padding: 4px 0 8px; border-bottom: 1px solid var(--v-line); }
+.lead-list .lr-fpanel > div { display: flex; align-items: baseline; gap: 12px; padding: 6px 0; }
+.lead-list .lr-fpanel small { flex: none; width: 76px; font-size: 12px; color: var(--v-faint); }
+.lead-list .lr-fpanel span { display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.lead-list .lr-fpanel button { height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--v-muted); cursor: pointer; }
+.lead-list .lr-fpanel button[aria-pressed="true"] { background: var(--u-fill); color: var(--v-ink); }
+.lead-list .lr-fpanel button:hover { color: var(--v-ink); }
+.lead-list .lr-fpanel small { width: 64px; }
+.lead-list .lr-fpanel button { padding: 0 8px; }
+.lead-list .lr-fpanel span { gap: 2px; }

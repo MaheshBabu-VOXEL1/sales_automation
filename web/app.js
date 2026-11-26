@@ -486,7 +486,7 @@ function leadDayBar(days, n) {
 function leadList() {
   const all = mergedLeads();
   // Filters by what we know about a lead (sir, 26 Nov: every lead can buy every offering, so no offering filter).
-  const SIZES = [["s", "1–50", 1, 50], ["m", "51–200", 51, 200], ["l", "201–1,000", 201, 1000], ["xl", "1,000+", 1001, Infinity]];
+  const SIZES = [["s", "1–50", 1, 50], ["m", "51–200", 51, 200], ["l", "201–1k", 201, 1000], ["xl", "1k+", 1001, Infinity]];
   const size = (l) => Number(l.company_size) || 0, phoneOf = (l) => l.contact_phone || l.phone;
   const inFilters = (l) => (!S.lcountry || (l.country || "") === S.lcountry)
     && (!S.lsize || SIZES.some(([k, , lo, hi]) => k === S.lsize && size(l) >= lo && size(l) <= hi))
@@ -494,10 +494,16 @@ function leadList() {
   const shown = all.filter(inFilters);
   const matching = shown.filter(leadFilter);
   const countries = [...new Set(all.map((l) => l.country).filter(Boolean))].sort();
-  const filters = `<div class="lr-filters" role="group" aria-label="Filter leads">
-    <select id="lf-country" aria-label="Country"><option value="">Country</option>${countries.map((c) => `<option ${S.lcountry === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
-    ${all.some((l) => size(l)) ? `<select id="lf-size" aria-label="Team size"><option value="">Team size</option>${SIZES.map(([k, label]) => `<option value="${k}" ${S.lsize === k ? "selected" : ""}>${label} people</option>`).join("")}</select>` : ""}
-    <button type="button" data-act="lf-phone" aria-pressed="${Boolean(S.lphone)}">Phone</button></div>`;
+  const on = [S.lcountry, SIZES.find(([k]) => k === S.lsize)?.[1] && `${SIZES.find(([k]) => k === S.lsize)[1]} people`, S.lphone && "With phone"].filter(Boolean);
+  const opt = (act, value, label, pressed) => `<button type="button" data-act="${act}" data-v="${esc(value)}" aria-pressed="${pressed}">${esc(label)}</button>`;
+  const filters = `<div class="lr-fbar"><span class="lr-fsum">${on.length ? esc(on.join(" · ")) : "All leads"}</span>
+      ${on.length ? `<button type="button" class="lr-fclear" data-act="lf-clear">Clear</button>` : ""}
+      <button type="button" class="lr-fbtn${on.length ? " on" : ""}" data-act="lf-open" aria-expanded="${Boolean(S.lfOpen)}" aria-label="Filter leads"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M7 12h10M10 17h4"/></svg></button></div>
+    ${S.lfOpen ? `<div class="lr-fpanel">
+      <div><small>Country</small><span>${opt("lf-country", "", "Any", !S.lcountry)}${countries.map((c) => opt("lf-country", c, c, S.lcountry === c)).join("")}</span></div>
+      ${all.some((l) => size(l)) ? `<div><small>Team size</small><span>${opt("lf-size", "", "Any", !S.lsize)}${SIZES.map(([k, label]) => opt("lf-size", k, label, S.lsize === k)).join("")}</span></div>` : ""}
+      <div><small>Contact</small><span>${opt("lf-phone", "", "Any", !S.lphone)}${opt("lf-phone", "1", "Has a phone number", Boolean(S.lphone))}</span></div>
+    </div>` : ""}`;
   // Newest first. In To review, today's leads come first (proof that today's search ran); the earlier ones wait
   // behind "Show earlier" (sir, 26 Nov: 5 a day, building up a list of people to reach out to).
   const list = matching.sort((a, b) => (leadDayOf(b) || "").localeCompare(leadDayOf(a) || "") || b.id - a.id);
@@ -571,9 +577,7 @@ function leadRow(l) {
     ["phone", "Phone", Boolean(phone), '<path d="M6.6 3.5h2.7l1.4 4-2 1.3a11 11 0 0 0 6.5 6.5l1.3-2 4 1.4v2.7a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z"/>'],
     ["linkedin", "LinkedIn", Boolean(l.contact_linkedin), '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10.5v6M8 7.6v.1M11.5 16.5v-3.4a2.4 2.4 0 0 1 4.8 0v3.4M11.5 10.5v6"/>']];
   const reach = `<span class="lr-reach">${ways.map(([k, label, has, d]) => `<span class="lr-way ${k}${has ? " has" : ""}" title="${label}${has ? "" : ": not found"}" aria-label="${label}${has ? "" : " not found"}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`).join("")}<span class="lr-offers">${tags}</span></span>`;
-  const quick = S.lf === "active" && emailDecision(l) === "" ? `<span class="lr-quick">
-      <button type="button" class="lr-q no" data-email="rejected" data-person="${esc(l.person)}" aria-label="Reject ${esc(l.contact_name || l.company)}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-      <button type="button" class="lr-q yes" data-email="approved" data-person="${esc(l.person)}" aria-label="Approve ${esc(l.contact_name || l.company)}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></span>` : "";
+  const quick = "";  // decisions are made inside the profile (sir, 26 Nov), not from the list
   // A new lead nobody has opened yet: bold name and a green dot, like an unread chat.
   return `<div class="lr-wrap${quick ? " has-quick" : ""}"><button type="button" class="lead-row${l.new ? " is-new" : ""}" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}${l.new ? ", new" : ""}">${leadAvatar(l)}
     <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small>${reach}</span><span class="lr-tags">${emailDecision(l) === "approved" ? '<span class="lr-ok">✓ Approved</span>' : emailDecision(l) === "rejected" ? '<span class="lr-no">Rejected</span>' : ""}</span><span class="lr-go" aria-hidden="true">›</span></button>${quick}</div>`;
@@ -2611,7 +2615,11 @@ async function act(el) {
     case "em-open": S.emOpen = S.emOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "em-more": S.emFull = S.emFull === Number(d.id) ? null : Number(d.id); render(); return;
     case "leads-earlier": S.leadsEarlier = true; render(); return;
-    case "lf-phone": S.lphone = !S.lphone; render(); return;
+    case "lf-open": S.lfOpen = !S.lfOpen; render(); return;
+    case "lf-clear": S.lcountry = ""; S.lsize = ""; S.lphone = false; render(); return;
+    case "lf-country": S.lcountry = d.v || ""; render(); return;
+    case "lf-size": S.lsize = d.v || ""; render(); return;
+    case "lf-phone": S.lphone = d.v === "1"; render(); return;
     case "tb-add": {
       // The + on every page: add posts (Content), add a company by hand (Leads), write an email (Emails).
       S.menu = false;
