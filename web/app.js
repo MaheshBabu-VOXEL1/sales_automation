@@ -1519,7 +1519,7 @@ function ownReview(list) {
         <button type="button" class="own-dock-btn approve" data-act="own-when-save" data-id="${p.id}" data-busy="Saving…"><span>Save date</span></button>` : editing ? `
         <button type="button" class="own-dock-btn" data-act="own-caps-toggle" data-id="${p.id}"><span>Cancel</span></button>
         <button type="button" class="own-dock-btn approve" data-act="own-cap-save" data-id="${p.id}" data-busy="Saving…"><span>Save captions</span></button>` : `
-        <button type="button" class="own-dock-btn reject${S.ownDeleting === p.id ? " confirm" : ""}" data-act="own-delete" data-id="${p.id}" data-busy="Rejecting…"><span>${S.ownDeleting === p.id ? "Confirm" : "Reject"}</span></button>
+        <button type="button" class="own-dock-btn reject${S.ownDeleting === p.id ? " confirm" : ""}" data-act="own-delete" data-id="${p.id}" data-busy="Rejecting…"><span>${S.ownDeleting === p.id ? "Yes, reject" : "Reject"}</span></button>
         <button type="button" class="own-dock-btn edit" data-act="${missing ? "own-captions" : "own-caps-toggle"}" data-id="${p.id}" data-busy="Writing…"><span>${missing ? "Write" : "Edit"}</span></button>
         <button type="button" class="own-dock-btn approve" data-act="own-approve" data-id="${p.id}" data-busy="Approving…"><span>Approve</span></button>`}
       </div>
