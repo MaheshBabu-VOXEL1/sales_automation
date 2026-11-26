@@ -1752,3 +1752,71 @@ html body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn[data-act="own-delete"] { 
 .pub .appr-detail .own-sum, .pub .appr-detail .own-actions { margin-left: 0 !important; margin-right: 0 !important; padding-left: 0 !important; padding-right: 0 !important; }
 html body .rf .pub .appr-detail.own-card .own-sum.own-sum, html body .rf .pub .appr-detail.own-card .own-actions.own-actions { margin: 0 0 0 0 !important; padding-left: 0 !important; padding-right: 0 !important; }
 html body .rf .pub .appr-detail.own-card .own-actions.own-actions { margin-top: 10px !important; }
+
+/* ===================================================================================
+   Slicker type (sir, 26 Nov: "the dark black font … still looks very dated").
+   Inter everywhere; nothing heavier than 600; near-black ink instead of pure black; greys for the rest; a cleaner blue.
+   =================================================================================== */
+:root {
+  --v-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --v-ink: #18181b; --v-ink-2: #3f3f46; --v-muted: #71717a; --v-faint: #a1a1aa;
+  --v-line: #ececef; --v-navy: #2563eb; --v-navy-soft: #eef3fe; --b-navy: #2563eb; --b-ink: #18181b;
+  --u-fill: #f4f4f5; --u-fill-2: #ebebee;
+}
+body, .topbar, .topbar *, .main, .main *, aside.drawer, aside.drawer *, .own-dock, .own-dock * { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+body, .main { color: var(--v-ink) !important; }
+html body .topbar .tb-title.tb-title { font-weight: 600 !important; letter-spacing: -.015em !important; color: var(--v-ink) !important; }
+/* nothing heavier than 600, and no pure black */
+.main b, .main strong, .main h1, .main h2, .main h3, aside.drawer b,
+.rf .own-card .ig-head > b, .pub .n, .appr-time b, .em-to b, .em-subj, .em-mid b, .em-r b, .em-when b,
+.main .lead-rows .lr-main b, .rf .own-card .own-capline small, .rf .own-card .own-when-row b, .pub-prod b, .pub-main b { font-weight: 600 !important; color: var(--v-ink) !important; }
+.pub .n, .appr-time b { font-weight: 500 !important; }
+.main .lead-rows .lr-main small, .pub-main small, .em-mid small, .em-to small { color: var(--v-muted) !important; font-weight: 400 !important; }
+.rf .own-card .own-capline .ig-cap, .em-text { color: var(--v-ink-2) !important; font-weight: 400 !important; }
+.pub-title, .rf .own-card .own-caphead span { font-size: 12px !important; font-weight: 500 !important; letter-spacing: .06em !important; color: var(--v-faint) !important; }
+aside.drawer .drawer-head b { font-weight: 600 !important; letter-spacing: -.015em !important; }
+aside.drawer .secnav .sec { font-weight: 400 !important; color: var(--v-ink) !important; }
+aside.drawer .secnav .sec[aria-current="page"] { font-weight: 600 !important; color: var(--v-navy) !important; }
+/* tabs and buttons: medium weight, softer */
+.own-seg.own-seg button, .own-ratios.own-ratios button { font-weight: 500 !important; color: var(--v-ink-2) !important; }
+.own-seg.own-seg button[aria-pressed="true"], .own-ratios.own-ratios button[aria-pressed="true"] { font-weight: 600 !important; color: #fff !important; }
+body .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn, html body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn, .own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn, .main .btn.btn.btn { font-weight: 500 !important; color: var(--v-ink) !important; }
+body .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn.dark, html body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn.dark, .own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.approve, .main .btn.btn.btn.pri { color: #fff !important; font-weight: 600 !important; }
+.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.reject { color: #dc2626 !important; }
+.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.reject.confirm { background: #dc2626 !important; color: #fff !important; }
+
+/* four tabs fit a phone */
+.own-seg.own-seg { gap: 6px !important; }
+.own-seg.own-seg button { padding: 0 11px !important; font-size: 14px !important; }
+@media (max-width: 420px) { .own-seg.own-seg button { padding: 0 9px !important; font-size: 13px !important; gap: 4px !important; } }
+
+/* Sort by: Date · Offering */
+.own-sort { display: flex; align-items: center; gap: 4px; margin: 14px 0 0; font-size: 13px; color: var(--v-faint); }
+.own-sort span { margin-right: 4px; }
+.own-sort button { height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--v-muted); cursor: pointer; }
+.own-sort button[aria-pressed="true"] { background: var(--u-fill); color: var(--v-ink); }
+
+/* Reject asks why, in the bottom bar */
+.own-why { display: flex; flex-direction: column; gap: 6px; padding: 4px 4px 10px; }
+.own-why span { font-size: 13px; color: var(--v-muted); }
+.own-why input { box-sizing: border-box; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--u-fill); font: inherit; font-size: 15px; color: var(--v-ink); outline: none; }
+.own-why input:focus { box-shadow: 0 0 0 2px var(--v-navy); background: #fff; }
+
+/* Rejected */
+.rej-why { color: #b45309 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rej-detail { padding: 0 0 14px 68px; }
+.rej-why-full { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: #fffbeb; color: #78350f; font-size: 14px; line-height: 20px; }
+.rej-why-full b { display: block; margin-bottom: 2px; font-size: 12px; font-weight: 600 !important; color: #92400e !important; letter-spacing: .02em; }
+.rej-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 420px) { .rej-detail { padding-left: 0; } }
+
+/* fixes after checking */
+.own-seg.own-seg { display: grid !important; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px !important; overflow: visible !important; }
+.own-seg.own-seg button { width: 100% !important; min-width: 0 !important; padding: 0 6px !important; font-size: 13px !important; gap: 4px !important; white-space: nowrap; }
+@media (min-width: 600px) { .own-seg.own-seg { display: flex !important; } .own-seg.own-seg button { width: auto !important; padding: 0 12px !important; font-size: 14px !important; } }
+.main .pub-title, .main h2.pub-title { color: var(--v-faint) !important; font-weight: 500 !important; }
+.pub-main small.rej-why { color: #b45309 !important; }
+.own-dock .own-why { background: none !important; border: 0 !important; margin: 0 !important; }
+.lead-list .lead-q-row .lead-svc { max-width: 48% !important; padding-right: 26px !important; }
+.lead-tools-link .linkish, .main .linkish { color: var(--v-navy) !important; }
+.lead-list .lead-q-row .lead-svc { max-width: 54% !important; }

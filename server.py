@@ -1378,12 +1378,19 @@ class Handler(BaseHTTPRequestHandler):
                     # Make the post's ad, always paused, or stop it (outside a DB transaction: both wait on the network).
                     ad_step = meta_ads.create_paused if parts[5] == "create" else meta_ads.stop
                     return self.respond(200, own_posts.public(ad_step(sys.modules[__name__], parts[3]))) or True
-                actions = {"approve": own_posts.approve, "unapprove": own_posts.unapprove, "delete": own_posts.delete, "reschedule": own_posts.reschedule}
+                actions = {"approve": own_posts.approve, "unapprove": own_posts.unapprove, "delete": own_posts.delete, "reschedule": own_posts.reschedule,
+                           "restore": own_posts.restore}
                 with closing(connect()) as db, db:
                     if len(parts) == 3 and method == "POST":
                         result = own_posts.create(db, run, payload)
                     elif len(parts) == 4 and method == "PUT":
                         result = own_posts.save(db, run, parts[3], payload)
+                    elif len(parts) == 5 and parts[4] == "reject" and method == "POST":
+                        # Reject keeps the post (in Rejected, with the reason); the later posts move up to fill its day.
+                        import post_schedule
+                        before = own_posts.get(db, run, parts[3])
+                        result = own_posts.reject(db, run, parts[3], payload)
+                        result["moved_up"] = post_schedule.fill_gap(db, run, before)
                     elif len(parts) == 5 and parts[4] == "delete" and method == "POST":
                         # Removing a post ("Not approve"): the later posts move up one place each, so no day is left empty.
                         import post_schedule

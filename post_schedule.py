@@ -125,7 +125,7 @@ def schedule(api, payload):
         raise ValueError("Set GEMINI_API_KEY on the server to schedule with Gemini.")
     now = datetime.now(timezone.utc)
     with closing(api.connect()) as db:
-        rows = [dict(r) for r in api.run(db, "SELECT id, service, title, plan, state, scheduled_at, stats, revision FROM own_posts ORDER BY scheduled_at, created_at")]
+        rows = [dict(r) for r in api.run(db, "SELECT id, service, title, plan, state, scheduled_at, stats, revision FROM own_posts WHERE state<>'rejected' ORDER BY scheduled_at, created_at")]
         usual = {}
         for r in api.run(db, "SELECT service, config FROM content_rhythm_config"):
             agent = content_rhythm.agent_of(json.loads(r["config"])) or {}

@@ -94,6 +94,9 @@ def init(db, run):
     for column in ("stats", "ad", "ad_result"):
         if column not in columns:
             run(db, f"ALTER TABLE own_posts ADD COLUMN {column} TEXT NOT NULL DEFAULT '{{}}'")
+    # reject_note: why a post was rejected (a rejected post is kept, sir 26 Nov, so it can be reworked later).
+    if "reject_note" not in columns:
+        run(db, "ALTER TABLE own_posts ADD COLUMN reject_note TEXT NOT NULL DEFAULT ''")
 
 
 def blank_plan():
@@ -532,6 +535,33 @@ def delete(db, run, post_id, payload):
     run(db, "DELETE FROM own_post_images WHERE post_id=?", (post_id,))
     run(db, "DELETE FROM own_posts WHERE id=?", (post_id,))
     return {"deleted": post_id}
+
+
+def reject(db, run, post_id, payload):
+    """A draft is set aside, not deleted: it keeps its images and captions, with the reason, in Rejected.
+    It loses its time (the later posts move up to fill the day, see post_schedule.fill_gap)."""
+    post = get(db, run, post_id)
+    check_revision(post, payload)
+    if post["state"] != "draft":
+        raise ValueError("Undo the approval before rejecting this post.")
+    note = str(payload.get("note") or "").strip()[:500]
+    changed = run(db, "UPDATE own_posts SET state='rejected', reject_note=?, scheduled_at='', revision=revision+1, updated_at=? WHERE id=? AND revision=?",
+                  (note, growth.stamp(), post_id, post["revision"]))
+    if changed.rowcount != 1:
+        raise growth.Conflict("This post changed. Reload and try again.")
+    growth.event(db, run, post["service"], None, None, "own_post_rejected", {"id": post_id, "title": post["title"], "note": note})
+    return get(db, run, post_id)
+
+
+def restore(db, run, post_id, payload):
+    """Back from Rejected to To review; Gemini gives it a new day like any new draft. The reason stays for reference."""
+    post = get(db, run, post_id)
+    check_revision(post, payload)
+    if post["state"] != "rejected":
+        raise ValueError("Only a rejected post can go back to review.")
+    run(db, "UPDATE own_posts SET state='draft', scheduled_at='', revision=revision+1, updated_at=? WHERE id=?", (growth.stamp(), post_id))
+    growth.event(db, run, post["service"], None, None, "own_post_restored", {"id": post_id})
+    return get(db, run, post_id)
 
 
 def retry(db, run, post_id, platform, payload):

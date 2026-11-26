@@ -1565,14 +1565,17 @@ function ownReview(list) {
   return `${ownCard(p, true)}
     <div class="own-dock" role="toolbar" aria-label="Decide on this post">
       <span class="own-dock-count">${at + 1} of ${list.length}</span>
-      <div class="own-dock-btns${editing || moving ? " two" : ""}">${moving && !editing ? `
+      ${S.ownDeleting === p.id && !editing && !moving ? `<label class="own-why"><span>Why reject it? You can rework it later from Rejected.</span><input type="text" maxlength="500" data-reject-note="${p.id}" placeholder="e.g. Wrong tone, image too busy"></label>` : ""}
+      <div class="own-dock-btns${editing || moving || S.ownDeleting === p.id ? " two" : ""}">${S.ownDeleting === p.id && !editing && !moving ? `
+        <button type="button" class="own-dock-btn" data-act="own-reject-cancel" data-id="${p.id}"><span>Cancel</span></button>
+        <button type="button" class="own-dock-btn reject confirm" data-act="own-delete" data-id="${p.id}" data-busy="Rejecting…"><span>Reject</span></button>` : moving && !editing ? `
         <button type="button" class="own-dock-btn" data-act="own-when-cancel" data-id="${p.id}"><span>Cancel</span></button>
         <button type="button" class="own-dock-btn approve" data-act="own-when-save" data-id="${p.id}" data-busy="Saving…"><span>Save date</span></button>` : editing ? `
         <button type="button" class="own-dock-btn" data-act="own-caps-toggle" data-id="${p.id}"><span>Cancel</span></button>
         <button type="button" class="own-dock-btn approve" data-act="own-cap-save" data-id="${p.id}" data-busy="Saving…"><span>Save captions</span></button>` : `
-        <button type="button" class="own-dock-btn reject${S.ownDeleting === p.id ? " confirm" : ""}" data-act="own-delete" data-id="${p.id}" data-busy="Rejecting…"><span>${S.ownDeleting === p.id ? "Yes, reject" : "Reject"}</span></button>
+        ${S.ownDeleting === p.id ? "" : `<button type="button" class="own-dock-btn reject" data-act="own-delete" data-id="${p.id}"><span>Reject</span></button>
         <button type="button" class="own-dock-btn edit" data-act="${missing ? "own-captions" : "own-caps-toggle"}" data-id="${p.id}" data-busy="Writing…"><span>${missing ? "Write" : "Edit"}</span></button>
-        <button type="button" class="own-dock-btn approve" data-act="own-approve" data-id="${p.id}" data-busy="Approving…"><span>Approve</span></button>`}
+        <button type="button" class="own-dock-btn approve" data-act="own-approve" data-id="${p.id}" data-busy="Approving…"><span>Approve</span></button>`}`}
       </div>
     </div>`;
 }
@@ -1616,7 +1619,7 @@ function ownCard(p, docked = false) {
     ${p.state === "draft" || !started ? "" : OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("") + ownAd(p)}
     ${actions && !docked ? `<div class="own-actions">${actions}</div>` : ""}</section>`;
 }
-const OWN_TABS = [["review", "To review"], ["approved", "Approved"], ["published", "Published"]];
+const OWN_TABS = [["review", "To review"], ["approved", "Approved"], ["published", "Published"], ["rejected", "Rejected"]];
 // The open tab's own posts. One is shown at a time, with left / right arrows, like the agent's posts.
 const ownList = () => { const target = S.feedTarget || "all", tab = OWN_TABS.some(([id]) => id === S.feedTab) ? S.feedTab : "review";
   const list = (S.growth.own_posts || []).filter((p) => (target === "all" || p.service === target) && ownTab(p) === tab);
@@ -1630,7 +1633,7 @@ function ownAt(list) {
   return at;
 }
 const ownStep = (list, at) => list.length < 2 ? "" : feedNav(list, at).replaceAll('data-act="feed-move"', 'data-act="own-move"').replace('class="rf-step"', 'class="rf-step own-step"');
-const ownTab = (p) => p.state === "draft" ? "review" : p.state === "done" ? "published" : "approved";
+const ownTab = (p) => p.state === "draft" ? "review" : p.state === "done" ? "published" : p.state === "rejected" ? "rejected" : "approved";
 // Published is about results, not the post: totals per product, then each post as a small row with its numbers.
 // Reach = people reached (views where a platform gives no reach); interactions = likes, comments, shares, saves, clicks.
 const OWN_ACTS = [["likes", "likes"], ["comments", "comments"], ["shares", "shares"], ["saves", "saves"], ["clicks", "link clicks"], ["replies", "replies"]];
@@ -1653,13 +1656,13 @@ function ownPublished(list) {
   const products = Object.entries(by).sort((a, b) => b[1].reach - a[1].reach);
   const stamps = list.flatMap((p) => Object.values(p.stats || {}).map((n) => n?.at)).filter(Boolean).sort();
   const head = (first) => `<div class="pub-head${first === "Post" ? " posts" : ""}"><span>${first}</span><span>Reach</span><span>Interactions</span></div>`;
-  const posts = [...list].sort((a, b) => (b.scheduled_at || "").localeCompare(a.scheduled_at || ""));
+  const posts = [...list].sort((a, b) => (byOffering() ? productName(a.service).localeCompare(productName(b.service)) : 0) || (b.scheduled_at || "").localeCompare(a.scheduled_at || ""));
   return `<section class="pub">
     <h2 class="pub-title">By product</h2>
     ${head("Product")}
     ${products.map(([sv, b]) => `<div class="pub-prod"><span><b>${esc(productName(sv))}</b><small>${b.posts} ${b.posts === 1 ? "post" : "posts"}</small></span><span class="n">${fmtN(b.reach)}</span><span class="n">${fmtN(b.acts)}</span></div>`).join("")}
     ${stamps.length ? `<p class="pub-note">Numbers updated ${esc(ago(stamps[stamps.length - 1]))}</p>` : ""}
-    <h2 class="pub-title">Posts</h2>
+    <h2 class="pub-title">Posts</h2>${ownSortRow()}
     ${head("Post")}
     ${posts.map(ownPubRow).join("")}
   </section>`;
@@ -1684,13 +1687,41 @@ function ownPubRow(p) {
 }
 // Approved is about what goes out when: the posts in order, grouped by day, each a small row (thumbnail, title,
 // product, platforms, time). Tap one to change its date or take the approval back.
-function ownApproved(list) {
-  const ist = { timeZone: "Asia/Kolkata" }, key = (p) => p.scheduled_at ? new Date(p.scheduled_at).toLocaleDateString("en-CA", ist) : "";
-  const today = new Date().toLocaleDateString("en-CA", ist), tomorrow = new Date(Date.now() + 86400000).toLocaleDateString("en-CA", ist);
-  const dayLabel = (k) => { if (!k) return "No time set"; const d = new Date(`${k}T12:00:00+05:30`).toLocaleDateString("en-GB", { ...ist, weekday: "long", day: "numeric", month: "long" });
-    return k === today ? `Today · ${d}` : k === tomorrow ? `Tomorrow · ${d}` : d; };
+// Approved, Published and Rejected can be sorted by date or by offering (sir, 26 Nov).
+const ownSortRow = () => `<div class="own-sort" role="group" aria-label="Sort"><span>Sort by</span>${[["date", "Date"], ["offering", "Offering"]].map(([v, l]) =>
+  `<button type="button" data-act="own-sort" data-sort="${v}" aria-pressed="${(S.ownSort || "date") === v}">${l}</button>`).join("")}</div>`;
+const byOffering = () => S.ownSort === "offering";
+function ownGrouped(list, dayOf, row, newestFirst = false) {
+  const ist = { timeZone: "Asia/Kolkata" };
+  const today = new Date().toLocaleDateString("en-CA", ist), tomorrow = new Date(Date.now() + 86400000).toLocaleDateString("en-CA", ist), yesterday = new Date(Date.now() - 86400000).toLocaleDateString("en-CA", ist);
+  const dayKey = (p) => dayOf(p) ? new Date(dayOf(p)).toLocaleDateString("en-CA", ist) : "";
+  const dayLabel = (k) => { if (!k) return "No date"; const d = new Date(`${k}T12:00:00+05:30`).toLocaleDateString("en-GB", { ...ist, weekday: "long", day: "numeric", month: "long" });
+    return k === today ? `Today · ${d}` : k === tomorrow ? `Tomorrow · ${d}` : k === yesterday ? `Yesterday · ${d}` : d; };
+  const t = (p) => dayOf(p) || "9999";
+  const sorted = [...list].sort((a, b) => (byOffering() ? productName(a.service).localeCompare(productName(b.service)) : 0) || (newestFirst ? t(b).localeCompare(t(a)) : t(a).localeCompare(t(b))));
   let last = null;
-  return `<section class="pub appr">${list.map((p) => { const k = key(p), head = k !== last ? `<h2 class="pub-title">${esc(dayLabel(k))}</h2>` : ""; last = k; return head + ownApprRow(p); }).join("")}</section>`;
+  return sorted.map((p) => { const k = byOffering() ? productName(p.service) : dayLabel(dayKey(p)); const head = k !== last ? `<h2 class="pub-title">${esc(k)}</h2>` : ""; last = k; return head + row(p); }).join("");
+}
+function ownRejected(list) {
+  return `<section class="pub appr">${ownSortRow()}${ownGrouped(list, (p) => p.updated_at, ownRejRow, true)}</section>`;
+}
+function ownRejRow(p) {
+  const slot = ["square", "portrait", "slide1", "landscape", "story"].find((x) => p.images[x]);
+  const plats = Object.keys(PUB_NAME).filter((id) => p.plan[id]?.on), open = S.ownRejOpen === p.id;
+  const why = (p.reject_note || "").trim();
+  const detail = !open ? "" : `<div class="rej-detail">
+      <p class="rej-why-full"><b>Why it was rejected</b>${why ? esc(why) : "No reason was given."}</p>
+      <div class="rej-btns"><button type="button" class="rf-btn" data-act="own-purge" data-id="${p.id}" data-busy="Deleting…">${S.ownPurge === p.id ? "Yes, delete it" : "Delete for good"}</button>
+      <button type="button" class="rf-btn dark" data-act="own-restore" data-id="${p.id}" data-busy="Moving…">Back to To review</button></div>
+    </div>`;
+  return `<div class="pub-item${open ? " open" : ""}"><button type="button" class="pub-row appr-row" data-act="own-rej-open" data-id="${p.id}" aria-expanded="${open}">
+      ${slot ? `<img src="${ownImg(p, slot)}" alt="" loading="lazy">` : `<i class="pub-noimg"></i>`}
+      <span class="pub-main"><b>${esc(p.title || "Post")}</b><small>${esc(productName(p.service))}</small><small class="rej-why">${why ? esc(why) : "No reason given"}</small></span>
+      <span class="appr-time"><span class="pub-icons">${plats.map((id) => PLAT_ICON[id] || "").join("")}</span></span>
+    </button>${detail}</div>`;
+}
+function ownApproved(list) {
+  return `<section class="pub appr">${ownSortRow()}${ownGrouped(list, (p) => p.scheduled_at, ownApprRow)}</section>`;
 }
 function ownApprRow(p) {
   const slot = ["square", "portrait", "slide1", "landscape", "story"].find((x) => p.images[x]);
@@ -1721,7 +1752,7 @@ function ownFeed() {
       return `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n ? `<span class="${id === "review" ? "hot" : ""}">${n}</span>` : ""}</button>`; }).join("")}</nav></header>
     ${tab === "approved" && approved.length && !on.length ? `<p class="own-note">Auto-publish is off, so these won't go out on their own. Switch it on in Agent settings (☰ menu).</p>` : ""}
     <div class="rf-main own-main">${linkedinSoon()}
-      ${list.length ? (tab === "review" ? ownReview(list) : tab === "published" ? ownPublished(list) : ownApproved(list)) : `<div class="rf-empty"><b>${{ review: "Nothing to review", approved: "Nothing approved yet", published: "Nothing published yet" }[tab]}</b><span>${tab === "review" ? "Tap + at the top to add a post." : tab === "approved" ? "Approved posts wait here until their date and time." : "Published posts appear here with their links."}</span></div>`}${ownAdPlan()}</div>
+      ${list.length ? (tab === "review" ? ownReview(list) : tab === "published" ? ownPublished(list) : tab === "rejected" ? ownRejected(list) : ownApproved(list)) : `<div class="rf-empty"><b>${{ review: "Nothing to review", approved: "Nothing approved yet", published: "Nothing published yet", rejected: "Nothing rejected" }[tab]}</b><span>${tab === "review" ? "Tap + at the top to add a post." : tab === "approved" ? "Approved posts wait here until their date and time." : tab === "rejected" ? "Posts you reject are kept here, with the reason, so you can rework them." : "Published posts appear here with their links."}</span></div>`}${ownAdPlan()}</div>
     </div>`;
 }
 async function ownAct(d) {
@@ -1793,12 +1824,23 @@ async function ownAct(d) {
     case "own-ad-stop": await run(() => api(`/api/growth/own-posts/${p.id}/ad/stop`, { method: "POST" }), "Ad stopped.").catch(() => {}); return;
     case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It's in Approved and goes out at its time.").then(() => window.scrollTo({ top: 0 })).catch(() => {}); return;
     case "own-unapprove": await run(() => api(`/api/growth/own-posts/${p.id}/unapprove`, { method: "POST", body: body() }), "Moved back to To review. It won't be posted.").catch(() => {}); return;
-    case "own-delete":
-      // Two taps instead of confirm(): some browsers (the in-app pane) block confirm popups.
-      if (S.ownDeleting !== p.id) { S.ownDeleting = p.id; render(); return; }
-      S.ownDeleting = null;
-      await run(() => api(`/api/growth/own-posts/${p.id}/delete`, { method: "POST", body: body() }), "Rejected. It won't be posted, and the later posts moved up to fill its day.").then(() => window.scrollTo({ top: 0 })).catch(() => {});
+    case "own-reject-cancel": S.ownDeleting = null; render(); return;
+    case "own-sort": S.ownSort = d.sort; render(); return;
+    case "own-rej-open": S.ownRejOpen = S.ownRejOpen === p.id ? null : p.id; S.ownPurge = null; render(); return;
+    case "own-restore": await run(() => api(`/api/growth/own-posts/${p.id}/restore`, { method: "POST", body: body() }), "Back in To review. Edit it there, then approve.").catch(() => {}); return;
+    case "own-purge":
+      if (S.ownPurge !== p.id) { S.ownPurge = p.id; render(); return; }
+      S.ownPurge = null;
+      await run(() => api(`/api/growth/own-posts/${p.id}/delete`, { method: "POST", body: body() }), "Deleted for good.").catch(() => {});
       return;
+    case "own-delete": {
+      // First tap asks why; the second rejects. The post is kept in Rejected with the reason.
+      if (S.ownDeleting !== p.id) { S.ownDeleting = p.id; render(); setTimeout(() => document.querySelector(`[data-reject-note="${p.id}"]`)?.focus(), 0); return; }
+      const note = document.querySelector(`[data-reject-note="${p.id}"]`)?.value.trim() || "";
+      S.ownDeleting = null;
+      await run(() => api(`/api/growth/own-posts/${p.id}/reject`, { method: "POST", body: body({ note }) }), "Rejected. It's in Rejected, and the later posts moved up to fill its day.").then(() => window.scrollTo({ top: 0 })).catch(() => {});
+      return;
+    }
     case "own-retry": {
       const unsure = p.results[d.platform]?.state === "uncertain";
       if (unsure && !confirm("The last attempt may have posted. Check the account first. Is the post NOT there?")) return;
