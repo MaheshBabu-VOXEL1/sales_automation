@@ -1631,3 +1631,9 @@ body:has(.rf) .topbar .tb-add.tb-add svg { width: 18px !important; height: 18px 
   .pub .n { font-size: 15px; }
   .pub .pub-detail { padding-left: 0 !important; }
 }
+
+/* Captions closed by default: the first one, three lines, then Read more */
+.rf .own-card .own-capline.short .ig-cap { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.rf .own-card .own-capline.short { border-bottom: 0 !important; padding-bottom: 0 !important; }
+.rf .own-card .own-readmore { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; font-family: var(--v-font); font-size: 14px; font-weight: 700; color: var(--v-navy); cursor: pointer; }
+.rf .own-card .own-capline.short .ig-cap { display: -webkit-box !important; -webkit-line-clamp: 3 !important; -webkit-box-orient: vertical !important; overflow: hidden !important; white-space: normal !important; max-height: none !important; }

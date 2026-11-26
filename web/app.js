@@ -1550,7 +1550,11 @@ function ownCard(p, docked = false) {
   const plats = [["instagram", "Instagram"], ["facebook", "Facebook"], ["linkedin", "LinkedIn"], ["x", "X (Twitter)"]].filter(([id]) => p.plan[id]?.on);
   const same = [];
   plats.forEach(([id, l]) => { const text = (p.plan[id].caption || "").trim(), b = same.find((c) => c.text === text); b ? b.plats.push([id, l]) : same.push({ text, plats: [[id, l]] }); });
-  const cap = same.map((c) => `<div class="own-capline" style="--plat:${c.plats.length > 1 ? "#000" : PLAT_COLOR[c.plats[0][0]]}"><small>${c.plats.map(([id]) => PLAT_ICON[id]).join("")}<span>${c.plats.map(([, l]) => l).join(" · ")}</span></small>${c.text ? `<p class="ig-cap">${esc(c.text)}</p>` : `<p class="ig-cap ig-story">No caption yet.</p>`}</div>`).join("");
+  // Closed (the default): the first caption, three lines, and Read more; open: every caption in full.
+  const full = Boolean((S.ownFull || {})[p.id]), first = same[0]?.text || "";
+  const more = same.length > 1 || first.length > 160 || first.split("\n").length > 3;
+  const shown = full || !more ? same : same.slice(0, 1);
+  const cap = shown.map((c, i) => `<div class="own-capline${!full && more && i === 0 ? " short" : ""}" style="--plat:${c.plats.length > 1 ? "#000" : PLAT_COLOR[c.plats[0][0]]}"><small>${c.plats.map(([id]) => PLAT_ICON[id]).join("")}<span>${c.plats.map(([, l]) => l).join(" · ")}</span></small>${c.text ? `<p class="ig-cap">${esc(!full && more && i === 0 ? c.text.replace(/\s*\n\s*/g, " ") : c.text)}</p>` : `<p class="ig-cap ig-story">No caption yet.</p>`}</div>`).join("") + (more ? `<button type="button" class="own-readmore" data-act="own-more" data-id="${p.id}" aria-expanded="${full}">${full ? "Show less" : same.length > 1 ? `Read more · ${same.length} captions` : "Read more"}</button>` : "");
   return `<section class="ag-card own-card"><header class="ig-head"><b>${esc(who)}</b>${tabs}</header>
     <div class="own-pics${carouselHere ? " is-carousel" : ""}">${media || `<span class="own-noimg">No image</span>`}</div>
     <div class="own-caphead"><span>Captions</span>${p.state === "draft" ? `<button type="button" class="own-capedit" data-act="own-caps-toggle" data-id="${p.id}">${S.ownCapsOpen === p.id ? "Cancel" : "Edit"}</button>` : ""}</div>
