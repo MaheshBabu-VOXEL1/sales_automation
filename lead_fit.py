@@ -133,8 +133,14 @@ def decide(db, run, payload):
         raise ValueError("Choose a lead.")
     if decision not in (*EMAIL_DECISIONS, ""):
         raise ValueError("Choose Approve or Reject.")
-    if not any(person_key(r["company"], r["contact_name"]) == person for r in run(db, "SELECT company, contact_name FROM leads")):
+    ids = [r["id"] for r in run(db, "SELECT id, company, contact_name FROM leads") if person_key(r["company"], r["contact_name"]) == person]
+    if not ids:
         raise LookupError("Lead not found.")
+    if decision == "approved":
+        # The latest decision wins: a lead rejected earlier in the old review step comes back when you approve it
+        # (one hidden for having no email stays hidden).
+        for lead_id in ids:
+            run(db, "UPDATE leads SET review_decision='active' WHERE id=? AND review_decision<>'active' AND review_reason<>'no_contact'", (lead_id,))
     if decision:
         run(db, """INSERT INTO lead_email_list (person, decision, decided_at) VALUES (?, ?, ?)
                    ON CONFLICT(person) DO UPDATE SET decision=excluded.decision, decided_at=excluded.decided_at""", (person, decision, now()))

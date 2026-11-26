@@ -427,8 +427,10 @@ const contacted = (l) => S.growth.items.some((i) => i.lead_id === l.id && i.kind
 function leadFilter(l) {
   const active = (l.review_decision || "active") === "active";
   if (!String(l.email || "").includes("@")) return false;
-  const rejected = !active || emailDecision(l) === "rejected";
-  if (S.lf === "rejected") return rejected && l.review_reason !== "no_contact";
+  // The latest decision wins: approving a lead rejected the old way (review step) brings it back.
+  if (l.review_reason === "no_contact") return false;
+  const rejected = emailDecision(l) === "rejected" || (!active && emailDecision(l) !== "approved");
+  if (S.lf === "rejected") return rejected;
   if (rejected) return false;
   if (S.lf === "contacted") return contacted(l);
   if (contacted(l)) return false;
@@ -437,6 +439,16 @@ function leadFilter(l) {
   return !unchecked(l) && fitsOf(l).length > 0;
 }
 
+// The leads waiting in To review, in the list's order, with the filters that are on.
+function reviewQueue() {
+  const SZ = { s: [1, 50], m: [51, 200], l: [201, 1000], xl: [1001, Infinity] }, prev = S.lf;
+  S.lf = "active";
+  const list = mergedLeads().filter((l) => leadFilter(l) && (!S.lcountry || (l.country || "") === S.lcountry)
+    && (!S.lsize || (Number(l.company_size) >= SZ[S.lsize][0] && Number(l.company_size) <= SZ[S.lsize][1]))
+    && (!S.lphone || Boolean(l.contact_phone || l.phone)));
+  S.lf = prev;
+  return list.sort((a, b) => (leadDayOf(b) || "").localeCompare(leadDayOf(a) || "") || b.id - a.id);
+}
 function nextStep(l) {
   return S.growth.items.filter((i) => i.lead_id === l.id && i.state === "pending").sort(byDue)[0];
 }
@@ -2463,8 +2475,17 @@ async function act(el) {
   if (d.email) {
     // "Add to email list": Approve or Reject; tapping the chosen one again takes it back to undecided.
     const l = mergedLeads().find((x) => x.person === d.person), next = l && emailDecision(l) === d.email ? "" : d.email;
+    // Deciding inside a profile moves on to the next lead to review (like Content's next post); none left: the list.
+    const inProfile = Boolean(S.leadOpen) && Boolean(next), queue = inProfile ? reviewQueue() : [];
+    const after = queue.slice(queue.findIndex((x) => x.person === d.person) + 1).find((x) => x.person !== d.person);
+    let ok = true;
     await run(() => api("/api/growth/lead-email", { method: "PUT", body: JSON.stringify({ person: d.person, decision: next }) }),
-      next === "approved" ? "Approved. It's in Approved." : next === "rejected" ? "Rejected. It's in Rejected." : "Decision taken back.").catch(() => {});
+      next === "approved" ? "Approved. It's in Approved." : next === "rejected" ? "Rejected. It's in Rejected." : "Decision taken back.").catch(() => { ok = false; });
+    if (ok && inProfile) {
+      const nextLead = after && reviewQueue().find((x) => x.person === after.person);
+      S.leadOpen = nextLead ? nextLead.id : null; S.leadMore = null; render();
+      window.scrollTo({ top: nextLead ? 0 : S.listY || 0 });
+    }
     return;
   }
   if (d.act === "lead-tools") { S.leadTools = true; S.leadOpen = null; render(); window.scrollTo({ top: 0 }); return; }
