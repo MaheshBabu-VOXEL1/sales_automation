@@ -143,6 +143,28 @@ class PostScheduleTest(unittest.TestCase):
         self.assertEqual(posts["Gemini picked"]["scheduled_at"], "")  # planned again by the worker
         self.assertEqual(posts["By hand"]["scheduled_at"][:10], day(9))  # a time set by hand stays
 
+    def test_posts_spread_out_are_pulled_forward_four_a_day_once(self):
+        titles = [f"P{n}" for n in range(6)]
+        for t in titles:
+            self.draft("xim", t)
+        far = [{"n": n + 1, "date": day(10 + 5 * n), "time": "10:00", "reason": "far"} for n in range(6)]
+        code, result, _ = self.plan(far)
+        self.assertEqual(code, 200, result)
+        posts = self.posts()
+        a = posts["P0"]  # approve one: approved posts move too, and stay approved
+        self.assertEqual(self.request("POST", f"/api/growth/own-posts/{a['id']}/approve", {"revision": a["revision"]})[0] in (200, 400, 409), True)
+        self.draft("xim", "By hand", day(30))
+        with server.connect() as db:
+            self.assertEqual(post_schedule.compact_once(db, server.run), 6)
+            self.assertEqual(post_schedule.compact_once(db, server.run), 0)  # only once
+        posts = self.posts()
+        times = sorted(datetime.fromisoformat(posts[t]["scheduled_at"]).astimezone(growth.IST) for t in titles)
+        self.assertEqual([posts[t]["scheduled_at"] for t in titles], sorted(posts[t]["scheduled_at"] for t in titles))  # order kept
+        self.assertTrue(all(b - a >= timedelta(hours=2) for a, b in zip(times, times[1:])))
+        self.assertTrue(max(sum(t.date() == d.date() for t in times) for d in times) <= 4)
+        self.assertLessEqual((times[-1].date() - datetime.now(growth.IST).date()).days, 3)  # within the next days
+        self.assertEqual(posts["By hand"]["scheduled_at"][:10], day(30))  # a time set by hand stays
+
     def test_the_monthly_gemini_cap_stops_it_before_any_request(self):
         self.draft("xim", "02 XIM")
         with patch.dict(os.environ, {**ENV, "VOXEL1_MONTHLY_GEMINI_REQUESTS": "0"}), patch("urllib.request.urlopen") as opened:

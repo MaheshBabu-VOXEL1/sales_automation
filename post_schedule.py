@@ -24,7 +24,9 @@ DAYS_AHEAD = 90
 EARLIEST_GAP = timedelta(minutes=60)
 PER_DAY = 4  # posts a day at most (sir, 26 Nov)
 MIN_GAP = timedelta(hours=2)  # between two posts
-REPLAN = "_replan_4_a_day"  # marker: the drafts Gemini had spread out one a day were planned again once
+REPLAN = "_replan_4_a_day"
+COMPACT = "_compact_4_a_day"  # marker: every post with a Gemini time was pulled forward once (approved ones too)
+SLOT_HOURS = (9, 12, 15, 18)  # IST, used when posts are pulled forward: 4 a day, 3 hours apart  # marker: the drafts Gemini had spread out one a day were planned again once
 HOURS = (7, 22)
 MAX_DRAFTS = 60
 RETRY_AFTER = timedelta(minutes=30)
@@ -127,10 +129,51 @@ def replan_once(db, run):
     return len(ids)
 
 
+def compact_once(db, run, now=None):
+    """Once (sir, 26 Nov: "they are still showing December, January"): every post not yet posting whose time Gemini
+    picked (drafts and approved posts) moves forward, in its order, into the first free slots: 09:00, 12:00, 15:00
+    and 18:00 IST from the next hour on, at most PER_DAY a day and MIN_GAP from any post that stays where it is
+    (a time set by hand, a post already posting). Approval is kept; nothing is posted here."""
+    if run(db, "SELECT 1 FROM own_post_schedule WHERE post_id=?", (COMPACT,)).fetchone():
+        return 0
+    import growth
+    now = now or datetime.now(timezone.utc)
+    movable = _movable(db, run, now.isoformat(timespec="seconds"))
+    ids = {p["id"] for p in movable}
+    fixed = [datetime.fromisoformat(r["scheduled_at"]).astimezone(growth.IST) for r in run(db,
+             "SELECT id, scheduled_at FROM own_posts WHERE scheduled_at<>'' AND state IN ('draft','approved') AND scheduled_at>?",
+             (now.isoformat(timespec="seconds"),)) if r["id"] not in ids]
+    start, day, used, moved = (now + EARLIEST_GAP).astimezone(growth.IST), now.astimezone(growth.IST).date(), [], 0
+    for post in movable:
+        slot = None
+        while slot is None:
+            for hour in SLOT_HOURS:
+                t = datetime(day.year, day.month, day.day, hour, tzinfo=growth.IST)
+                same_day = [x for x in fixed + used if x.date() == day]
+                if t >= start and len(same_day) < PER_DAY and all(abs(x - t) >= MIN_GAP for x in fixed + used):
+                    slot = t
+                    break
+            if slot is None:
+                day += timedelta(days=1)
+        used.append(slot)
+        when = slot.astimezone(timezone.utc).isoformat(timespec="seconds")
+        if when < post["scheduled_at"]:  # only ever earlier
+            run(db, "UPDATE own_posts SET scheduled_at=?, revision=revision+1, updated_at=? WHERE id=? AND results='{}'", (when, growth.stamp(), post["id"]))
+            run(db, "UPDATE own_post_schedule SET scheduled_at=?, reason=? WHERE post_id=?", (when, "Moved forward: up to 4 posts a day.", post["id"]))
+            moved += 1
+        else:  # already sooner than the slot: it stays, and holds its own time instead
+            used[-1] = datetime.fromisoformat(post["scheduled_at"]).astimezone(growth.IST)
+    run(db, "INSERT INTO own_post_schedule(post_id, scheduled_at, reason, model, at) VALUES (?,'','','',?)", (COMPACT, growth.stamp()))
+    if moved:
+        growth.event(db, run, "global", None, None, "own_posts_moved_up", {"moved": moved, "rule": "4 a day"})
+    return moved
+
+
 def tick(api):
     """Worker step: plan the drafts that have no time yet, unless a try was made in the last 30 minutes."""
     with closing(api.connect()) as db, db:
         replan_once(db, api.run)
+        compact_once(db, api.run)
     with closing(api.connect()) as db:
         if not unplanned(db, api.run):
             return {"scheduled": 0}
