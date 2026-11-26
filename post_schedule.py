@@ -25,7 +25,7 @@ EARLIEST_GAP = timedelta(minutes=60)
 PER_DAY = 4  # posts a day at most (sir, 26 Nov)
 MIN_GAP = timedelta(hours=2)  # between two posts
 REPLAN = "_replan_4_a_day"
-COMPACT = "_compact_4_a_day"  # marker: every post with a Gemini time was pulled forward once (approved ones too)
+COMPACT = "_mix_4_a_day"  # marker: every post with a Gemini time was pulled forward and mixed by offering once (approved ones too)
 SLOT_HOURS = (9, 12, 15, 18)  # IST, used when posts are pulled forward: 4 a day, 3 hours apart  # marker: the drafts Gemini had spread out one a day were planned again once
 HOURS = (7, 22)
 MAX_DRAFTS = 60
@@ -140,6 +140,18 @@ def compact_once(db, run, now=None):
     now = now or datetime.now(timezone.utc)
     movable = _movable(db, run, now.isoformat(timespec="seconds"))
     ids = {p["id"] for p in movable}
+    # Mix the offerings (sir, 26 Nov: not 4 XIM posts one day and 4 Rebar Studio the next): take the offerings in
+    # turn, each one's posts in their own order, so every day carries a mix.
+    service = {r["id"]: r["service"] for r in run(db, "SELECT id, service FROM own_posts")}
+    queues = {}
+    for post in movable:
+        queues.setdefault(service.get(post["id"], ""), []).append(post)
+    mixed = []
+    while any(queues.values()):
+        for key in list(queues):
+            if queues[key]:
+                mixed.append(queues[key].pop(0))
+    movable = mixed
     fixed = [datetime.fromisoformat(r["scheduled_at"]).astimezone(growth.IST) for r in run(db,
              "SELECT id, scheduled_at FROM own_posts WHERE scheduled_at<>'' AND state IN ('draft','approved') AND scheduled_at>?",
              (now.isoformat(timespec="seconds"),)) if r["id"] not in ids]
@@ -157,12 +169,10 @@ def compact_once(db, run, now=None):
                 day += timedelta(days=1)
         used.append(slot)
         when = slot.astimezone(timezone.utc).isoformat(timespec="seconds")
-        if when < post["scheduled_at"]:  # only ever earlier
+        if when != post["scheduled_at"]:
             run(db, "UPDATE own_posts SET scheduled_at=?, revision=revision+1, updated_at=? WHERE id=? AND results='{}'", (when, growth.stamp(), post["id"]))
-            run(db, "UPDATE own_post_schedule SET scheduled_at=?, reason=? WHERE post_id=?", (when, "Moved forward: up to 4 posts a day.", post["id"]))
+            run(db, "UPDATE own_post_schedule SET scheduled_at=?, reason=? WHERE post_id=?", (when, "Up to 4 posts a day, offerings mixed.", post["id"]))
             moved += 1
-        else:  # already sooner than the slot: it stays, and holds its own time instead
-            used[-1] = datetime.fromisoformat(post["scheduled_at"]).astimezone(growth.IST)
     run(db, "INSERT INTO own_post_schedule(post_id, scheduled_at, reason, model, at) VALUES (?,'','','',?)", (COMPACT, growth.stamp()))
     if moved:
         growth.event(db, run, "global", None, None, "own_posts_moved_up", {"moved": moved, "rule": "4 a day"})

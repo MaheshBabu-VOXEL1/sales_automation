@@ -159,11 +159,25 @@ class PostScheduleTest(unittest.TestCase):
             self.assertEqual(post_schedule.compact_once(db, server.run), 0)  # only once
         posts = self.posts()
         times = sorted(datetime.fromisoformat(posts[t]["scheduled_at"]).astimezone(growth.IST) for t in titles)
-        self.assertEqual([posts[t]["scheduled_at"] for t in titles], sorted(posts[t]["scheduled_at"] for t in titles))  # order kept
+        self.assertEqual([posts[t]["scheduled_at"] for t in titles], sorted(posts[t]["scheduled_at"] for t in titles))  # one offering keeps its order
         self.assertTrue(all(b - a >= timedelta(hours=2) for a, b in zip(times, times[1:])))
         self.assertTrue(max(sum(t.date() == d.date() for t in times) for d in times) <= 4)
         self.assertLessEqual((times[-1].date() - datetime.now(growth.IST).date()).days, 3)  # within the next days
         self.assertEqual(posts["By hand"]["scheduled_at"][:10], day(30))  # a time set by hand stays
+
+    def test_pulling_forward_mixes_the_offerings_within_a_day(self):
+        for n in range(4):
+            self.draft("xim", f"X{n}")
+        for n in range(4):
+            self.draft("rebar", f"R{n}")
+        code, result, _ = self.plan([{"n": n + 1, "date": day(10 + n), "time": "10:00", "reason": "x"} for n in range(8)])
+        self.assertEqual(code, 200, result)
+        with server.connect() as db:
+            post_schedule.compact_once(db, server.run)
+        posts = sorted(self.posts().values(), key=lambda p: p["scheduled_at"])
+        order = [p["service"] for p in posts]
+        self.assertTrue(all(a != b for a, b in zip(order, order[1:])), order)  # never two of the same offering in a row
+        self.assertEqual([p["title"] for p in posts if p["service"] == "xim"], ["X0", "X1", "X2", "X3"])
 
     def test_the_monthly_gemini_cap_stops_it_before_any_request(self):
         self.draft("xim", "02 XIM")
