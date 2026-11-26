@@ -1709,7 +1709,7 @@ function ownPubRow(p) {
   const plats = Object.keys(PUB_NAME).filter((id) => p.plan[id]?.on);
   const trouble = OWN_PLATFORMS.some(([id]) => p.plan[id]?.on && ["failed", "uncertain"].includes(p.results[id]?.state));
   const day = p.scheduled_at ? new Date(p.scheduled_at).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" }) : "";
-  const detail = !open ? "" : `<div class="pub-detail">${plats.map((id) => {
+  const detail = !open ? "" : `<div class="pub-post done">${ownCard(p)}</div><div class="pub-detail">${plats.map((id) => {
       const r = p.results[id] || {}, st = p.stats?.[id], x = ownNums(st);
       const parts = OWN_ACTS.filter(([k]) => int(st?.[k]) && st[k]).map(([k, l]) => `${fmtN(st[k])} ${st[k] === 1 ? l.replace(/ies$/, "y").replace(/s$/, "") : l}`).join(" · ");
       const name = r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${PUB_NAME[id]} ↗</a>` : PUB_NAME[id];
@@ -1745,7 +1745,7 @@ function ownRejRow(p) {
   const slot = ["square", "portrait", "slide1", "landscape", "story"].find((x) => p.images[x]);
   const plats = Object.keys(PUB_NAME).filter((id) => p.plan[id]?.on), open = S.ownRejOpen === p.id;
   const why = (p.reject_note || "").trim();
-  const detail = !open ? "" : `<div class="rej-detail">
+  const detail = !open ? "" : `<div class="pub-post rej">${ownCard(p)}</div><div class="rej-detail">
       <p class="rej-why-full"><b>Why it was rejected</b>${why ? esc(why) : "No reason was given."}</p>
       <div class="rej-btns"><button type="button" class="rf-btn" data-act="own-purge" data-id="${p.id}" data-busy="Deleting…">${S.ownPurge === p.id ? "Yes, delete it" : "Delete for good"}</button>
       <button type="button" class="rf-btn dark" data-act="own-restore" data-id="${p.id}" data-busy="Moving…">Back to To review</button></div>
@@ -1765,11 +1765,8 @@ function ownApprRow(p) {
   const [label, cls] = ownState(p), started = OWN_PLATFORMS.some(([id]) => p.results[id]?.state);
   const time = p.scheduled_at ? new Date(p.scheduled_at).toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }) : "–";
   const note = cls === "failed" ? `<em>Needs attention</em>` : label === "Publishing…" ? "Publishing…" : "";
-  const detail = !open ? "" : `<div class="own-card appr-detail">
-      <div class="own-sum${S.ownWhenOpen === p.id ? " editing" : ""}">${ownWhen(p)}</div>
-      ${OWN_PLATFORMS.filter(([id]) => ["failed", "uncertain"].includes(p.results[id]?.state)).map(([id, l]) => ownResult(p, id, l)).join("")}
-      ${started ? "" : `<div class="own-actions"><button type="button" class="rf-btn" data-act="own-unapprove" data-id="${p.id}" data-busy="Undoing…">Undo approval</button></div>`}
-    </div>`;
+  // Tapping the row opens the whole post: big image (tap for full screen), shapes, captions, date, Undo approval.
+  const detail = !open ? "" : `<div class="pub-post">${ownCard(p)}</div>`;
   return `<div class="pub-item${open ? " open" : ""}"><button type="button" class="pub-row appr-row" data-act="own-appr-open" data-id="${p.id}" aria-expanded="${open}">
       ${slot ? `<img src="${ownImg(p, slot)}" alt="" loading="lazy">` : `<i class="pub-noimg"></i>`}
       <span class="pub-main"><b>${esc(p.title || "Post")}</b><small>${esc(productName(p.service))}</small><small class="pub-meta"><span class="pub-icons">${plats.map((id) => PLAT_ICON[id] || "").join("")}</span>${note}</small></span>

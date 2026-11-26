@@ -1912,3 +1912,11 @@ html body .std-top .own-seg.own-seg { padding: 0 8px !important; }
 .lead-rows .lr-offers { display: inline-flex !important; align-items: center; gap: 5px !important; margin-left: 6px !important; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 12px; font-weight: 500; letter-spacing: .02em; color: var(--v-muted); }
 .lead-rows .lr-offers i { font-style: normal; color: var(--v-faint); }
 .lead-rows .lr-tags:empty { display: none; }
+
+/* A tapped row in Approved / Published / Rejected opens the whole post under it */
+.pub .pub-post { margin: 0 -16px; border-top: 1px solid var(--v-line); }
+.pub .pub-post .own-card { margin: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+.pub .pub-post .own-card .ig-head > b { visibility: hidden; }  /* the row above already names it */
+.pub .pub-post.rej .own-sum, .pub .pub-post.rej .own-actions { display: none !important; }  /* Rejected has its own buttons below */
+.pub .pub-post.done .ag-row { display: none !important; }  /* Published shows the numbers below */
+.pub .pub-post + .rej-detail, .pub .pub-post + .pub-detail { padding-top: 12px !important; }
