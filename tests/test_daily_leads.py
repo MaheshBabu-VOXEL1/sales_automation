@@ -24,6 +24,17 @@ def company(n):
             "match_reason": "daily", "ai_reason": "fits", "ai_model": "m"}
 
 
+def with_email(url, params, has_email=lambda org_id: True):
+    """Apollo's person at each company and, when has_email says so, their verified work email."""
+    if url.endswith("mixed_people/api_search"):
+        org_id = params["organization_ids[]"][0]
+        return {"people": [{"id": "person-" + org_id, "first_name": "Pat", "title": "Design Director"}]}
+    if url.endswith("people/match"):
+        org_id = params["id"].split("-", 1)[1]
+        return {"person": {"email": f"pat@o{org_id}.test", "email_status": "verified"}} if has_email(org_id) else {"person": {}}
+    return {}
+
+
 class DailyLeadsTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -129,7 +140,7 @@ class DailyLeadsTest(unittest.TestCase):
                 brave.append(params["q"])
                 host = params["q"].split()[0][5:]
                 return {"web": {"results": [{"url": f"https://{host}/", "title": "BIM construction"}]}}
-            return {"people": []}
+            return with_email(url, params)
         reply = io.BytesIO(json.dumps({"candidates": [{"content": {"parts": [{"text": '{"qualified": true, "reason": "ok"}'}]}}]}).encode())
         with patch.dict(os.environ, {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}), \
                 patch.object(provider_search, "request_json", side_effect=fake), \
@@ -150,7 +161,7 @@ class DailyLeadsTest(unittest.TestCase):
             if url == provider_search.BRAVE:
                 host = params["q"].split()[0][5:]
                 return {"web": {"results": [{"url": f"https://{host}/", "title": "BIM construction"}]}}
-            return {"people": []}
+            return with_email(url, params)
 
         def judge(org, service, hits, key, details=None):
             checked.append(org["name"])
@@ -166,6 +177,42 @@ class DailyLeadsTest(unittest.TestCase):
         self.assertEqual(len(checked), 17)
         self.assertEqual({c["country"] for c in result["companies"]}, {"UAE"})  # Gemini's country when Apollo gives none
         self.assertEqual(result["next_page"], 3)
+
+    def test_discover_goes_past_companies_without_email_until_five_have_one_and_stops_at_the_lookup_cap(self):
+        def run(has_email):
+            pages, lookups = [], []
+
+            def fake(url, _header, _key, params):
+                if url.endswith("mixed_companies/search"):
+                    pages.append(params["page"])
+                    base = (params["page"] - 1) * 10
+                    return {"organizations": [{"id": str(base + n), "name": f"Org {base + n}", "website_url": f"https://o{base + n}.test"} for n in range(10)]}
+                if url == provider_search.BRAVE:
+                    host = params["q"].split()[0][5:]
+                    return {"web": {"results": [{"url": f"https://{host}/", "title": "BIM construction"}]}}
+                if url.endswith("mixed_people/api_search"):
+                    lookups.append(params["organization_ids[]"][0])
+                return with_email(url, params, has_email)
+            with patch.dict(os.environ, {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}),                     patch.object(provider_search, "request_json", side_effect=fake),                     patch.object(provider_search, "gemini_buyer_candidate", return_value=(True, "ok")):
+                meter = provider_search.Meter(provider_search.estimate_requests(want=5))
+                result = provider_search.discover(daily_leads.PROFILE, "icp", meter, want=5, save_as="bim")
+            self.assertLessEqual(meter.used("apollo"), provider_search.estimate_requests(want=5)["apollo"])
+            return result, pages, lookups
+
+        # Every other company has no email: the search keeps going until five have one.
+        result, pages, lookups = run(lambda org_id: int(org_id) % 2 == 1)
+        with_mail = [c["company"] for c in result["companies"] if c["email"]]
+        self.assertEqual(with_mail, ["Org 1", "Org 3", "Org 5", "Org 7", "Org 9"])
+        self.assertEqual([c["company"] for c in result["companies"] if c.get("no_contact")], ["Org 0", "Org 2", "Org 4", "Org 6", "Org 8"])
+        self.assertEqual(len(lookups), 10)
+        self.assertEqual(pages, [1])
+        # No company has an email: it stops after DAILY_LOOKUPS_PER_LEAD * 5 lookups, part way through the second page.
+        cap = provider_search.DAILY_LOOKUPS_PER_LEAD * 5
+        result, pages, lookups = run(lambda org_id: False)
+        self.assertEqual(len(lookups), cap)
+        self.assertEqual(len(result["companies"]), cap)
+        self.assertTrue(all(c.get("no_contact") and not c["email"] for c in result["companies"]))
+        self.assertEqual(pages, [1, 2])
 
     def test_gemini_country_is_kept_only_when_it_looks_like_a_name(self):
         def reply(text):

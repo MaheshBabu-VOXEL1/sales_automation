@@ -147,12 +147,12 @@ class ProviderSearchTest(unittest.TestCase):
         self.assertEqual([item["contact_name"] for item in result["companies"]], ["Alex", "Blair"])
         self.assertEqual(request.call_count, 5)
 
-    def test_opt_in_enrichment_is_capped_and_excludes_personal_email_and_mobile(self):
+    def test_every_company_gets_an_email_match_and_enrichment_is_capped_to_leads_with_email(self):
         calls = []
         def fake(url, _header, _key, params):
             calls.append((url, params))
             if url.endswith("mixed_companies/search"):
-                return {"organizations": [{"id": str(i), "name": f"Firm {i}", "website_url": f"https://firm{i}.test"} for i in range(4)]}
+                return {"organizations": [{"id": str(i), "name": f"Firm {i}", "website_url": f"https://firm{i}.test"} for i in range(5)]}
             if url == provider_search.BRAVE:
                 domain = params["q"].split("site:", 1)[1].split(" ", 1)[0]
                 return {"web": {"results": [{"url": f"https://{domain}/bim", "title": "BIM projects"}]}}
@@ -161,17 +161,39 @@ class ProviderSearchTest(unittest.TestCase):
             if url.endswith("people/match"):
                 self.assertEqual(params["reveal_personal_emails"], "false")
                 self.assertEqual(params["reveal_phone_number"], "false")
+                if params["id"] == "person-1":  # Apollo has no verified email for Firm 1
+                    return {"person": {"name": "Pat Example", "email": "guess@firm1.test", "email_status": "unavailable"}}
                 return {"person": {"name": "Pat Example", "email": "pat@example.com", "email_status": "verified"}}
             return {"organization": {"city": "Mumbai", "country": "India", "industry": "architecture", "phone": "+91 12345"}}
         env = {"APOLLO_API_KEY": "secret", "BRAVE_SEARCH_API_KEY": "secret", "APOLLO_ENRICH_DETAILS": "1"}
         with patch.dict(os.environ, env), patch.object(provider_search, "request_json", side_effect=fake):
             result = provider_search.discover({"countries": ["India"]}, "bim")
-        self.assertEqual(sum(url.endswith("people/match") for url, _ in calls), 3)
-        self.assertEqual(sum(url.endswith("organizations/enrich") for url, _ in calls), 3)
-        self.assertEqual(result["companies"][0]["email"], "pat@example.com")
-        self.assertEqual(result["companies"][0]["city"], "Mumbai")
-        self.assertIsNone(result["companies"][3]["email"])
-        self.assertEqual(result["companies"][3]["city"], "")
+        companies = result["companies"]
+        self.assertEqual(sum(url.endswith("people/match") for url, _ in calls), 5)  # every approved company, enrichment or not
+        enriched = [params["domain"] for url, params in calls if url.endswith("organizations/enrich")]
+        self.assertEqual(enriched, ["firm0.test", "firm2.test", "firm3.test"])  # only leads with an email, capped at ENRICH_LIMIT
+        self.assertEqual((companies[0]["email"], companies[0]["city"]), ("pat@example.com", "Mumbai"))
+        self.assertIsNone(companies[1]["email"])  # an unverified email is not kept
+        self.assertTrue(companies[1].get("no_contact"))
+        self.assertEqual(companies[1]["city"], "")
+        self.assertEqual((companies[4]["email"], companies[4]["city"]), ("pat@example.com", ""))  # over the cap: email, no details
+        self.assertFalse(companies[4].get("no_contact"))
+
+    def test_email_match_does_not_need_the_enrich_setting(self):
+        def fake(url, _header, _key, params):
+            if url.endswith("mixed_companies/search"):
+                return {"organizations": [{"id": "a", "name": "Firm", "website_url": "https://firm.test"}]}
+            if url == provider_search.BRAVE:
+                return {"web": {"results": [{"url": "https://firm.test/bim", "title": "BIM projects"}]}}
+            if url.endswith("mixed_people/api_search"):
+                return {"people": [{"id": "p", "first_name": "Pat", "title": "BIM Manager"}]}
+            if url.endswith("people/match"):
+                return {"person": {"email": "pat@firm.test", "email_status": "verified"}}
+            self.fail("Without APOLLO_ENRICH_DETAILS no organization enrich request is made")
+        with patch.dict(os.environ, {"APOLLO_API_KEY": "secret", "BRAVE_SEARCH_API_KEY": "secret"}),                 patch.object(provider_search, "request_json", side_effect=fake) as request:
+            lead = provider_search.discover({"countries": ["India"]}, "bim")["companies"][0]
+        self.assertEqual(request.call_count, 4)  # company page, Brave, people search, email match
+        self.assertEqual(lead["email"], "pat@firm.test")
 
     def test_social_links_apollo_sends_are_kept_and_checked(self):
         def fake(url, _header, _key, params):
@@ -184,12 +206,12 @@ class ProviderSearchTest(unittest.TestCase):
             if url.endswith("mixed_people/api_search"):
                 return {"people": [{"id": "p", "first_name": "Alex", "title": "BIM Manager", "linkedin_url": "http://www.linkedin.com/in/alex-a"}]}
             if url.endswith("people/match"):
-                return {"person": {"name": "Alex Alpha"}}
+                return {"person": {"name": "Alex Alpha", "email": "alex@alpha.test", "email_status": "verified"}}
             return {"organization": {"twitter_url": "https://x.com/alpha_arch"}}
         env = {"APOLLO_API_KEY": "secret", "BRAVE_SEARCH_API_KEY": "secret", "APOLLO_ENRICH_DETAILS": "1"}
         with patch.dict(os.environ, env), patch.object(provider_search, "request_json", side_effect=fake) as request:
             lead = provider_search.discover({"countries": ["India"]}, "bim")["companies"][0]
-        self.assertEqual(request.call_count, 5)  # the same calls as before: the links come with them
+        self.assertEqual(request.call_count, 5)  # page, Brave, people, match, enrich: the links come with them
         self.assertEqual(lead["contact_linkedin"], "https://www.linkedin.com/in/alex-a")
         self.assertEqual(lead["company_linkedin"], "https://www.linkedin.com/company/alpha")
         self.assertEqual(lead["company_facebook"], "https://facebook.com/alphaarch")
@@ -211,12 +233,12 @@ class ProviderSearchTest(unittest.TestCase):
             meter = provider_search.Meter(provider_search.estimate_requests({}))
             result = provider_search.discover({"countries": ["India"]}, "bim", meter, seen, start_page=2)
         self.assertEqual(pages, [2, 3, 4])  # starts where the last search stopped
-        # 3 pages read leave room for 8 companies (3 + 8 = 11 Apollo requests, the confirmed estimate).
+        # 3 pages read leave room for 8 companies (3 pages + 2 requests per lookup stays within the confirmed estimate).
         self.assertEqual([c["company"] for c in result["companies"]], [f"Firm {i}" for i in range(25, 33)])
         self.assertTrue(all(c["source_id"].split("/")[1] not in seen for c in result["companies"]))
         self.assertEqual(result["skipped_reviewed"], 15)
         self.assertEqual(result["next_page"], 5)
-        self.assertLessEqual(meter.used("apollo"), 11)  # never more than the estimate the person confirmed
+        self.assertLessEqual(meter.used("apollo"), provider_search.estimate_requests({})["apollo"])  # never more than the estimate the person confirmed
 
     def test_the_end_of_results_starts_the_next_search_from_the_first_page(self):
         def fake(url, _header, _key, params):

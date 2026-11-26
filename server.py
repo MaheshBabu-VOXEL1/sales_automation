@@ -121,6 +121,7 @@ REVIEW_REASONS = {
     "wrong_size": "Outside the target company size",
     "duplicate": "Duplicate of another company",
     "no_current_need": "No current need; revisit later",
+    "no_contact": "No email found",
     "other": "Other (see note)",
 }
 BUDGET_LOCK_ID = 4207001  # PostgreSQL advisory lock serializing reservations.
@@ -527,6 +528,7 @@ def persist_discovery(service, discovery, cursor=None):
     inserted = 0
     lead_ids = []
     skipped = discovery.get("skipped_reviewed", 0)
+    no_email = 0
     with connect() as db:
         for company in companies:
             existing = run(db, "SELECT id, review_decision FROM leads WHERE service=? AND source_id=?", (service, company["source_id"])).fetchone()
@@ -565,11 +567,17 @@ def persist_discovery(service, discovery, cursor=None):
                  company.get("match_reason", ""), company.get("ai_reason", "") if screened else "", company.get("ai_model", "") if screened else "", now() if screened else "", now(), now(),
                  *(company.get(field, "") for field in provider_search.LEAD_EXTRA_FIELDS)))
             lead_id = existing["id"] if existing else run(db, "SELECT id FROM leads WHERE service=? AND source_id=?", (service, company["source_id"])).fetchone()["id"]
+            if company.get("no_contact") and not company.get("email"):
+                # No verified email: kept hidden so the company is never shown and never looked up (paid) again.
+                run(db, "UPDATE leads SET review_decision='archived', review_reason='no_contact', reviewed_at=?, updated_at=? WHERE id=? AND email IS NULL",
+                    (now(), now(), lead_id))
+                no_email += 1
+                continue
             lead_ids.append(lead_id)
             log_event(db, lead_id, service, "found_again" if existing else "discovered",
                       {"source": discovery.get("source", "OpenStreetMap"), "match_reason": company.get("match_reason", ""), "ai_screened": screened})
             inserted += int(existing is None and cur.rowcount > 0)
-    return {"found": len(companies), "added": inserted, "source": discovery.get("source", "OpenStreetMap"), "coverage": discovery["coverage"], "warnings": discovery.get("warnings", []), "usage": discovery.get("usage"), "skipped_reviewed": skipped, "lead_ids": lead_ids}
+    return {"found": len(companies) - no_email, "no_email": no_email, "added": inserted, "source": discovery.get("source", "OpenStreetMap"), "coverage": discovery["coverage"], "warnings": discovery.get("warnings", []), "usage": discovery.get("usage"), "skipped_reviewed": skipped, "lead_ids": lead_ids}
 
 
 def log_event(db, lead_id: int, service: str, event: str, detail: dict) -> None:
@@ -893,6 +901,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/voxel1-icon.png":
+            # The Voxel1 mark, top left of every page.
+            body = (ROOT / "web" / "voxel1-icon.png").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=86400")
             self.end_headers()
             self.wfile.write(body)
             return

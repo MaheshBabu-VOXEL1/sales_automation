@@ -17,6 +17,11 @@ MAX_PAGES = 3  # Apollo result pages read per search to find companies not saved
 DAILY_ROUNDS = 3  # the daily search reads up to this many rounds of 10 companies to reach its 5 approved leads
 ENRICH_LIMIT = 3  # Paid enrichment never exceeds three companies and three people per click.
 REVEAL_LIMIT = 5  # Mobile + email reveals (the paid account) never exceed five people per click.
+# Every approved company gets a contact lookup (people search + email match, sir 26 Nov 2026: "if it has no contact
+# information, what is the point of having it in our leads?"). A lead counts only with a verified email; these caps keep
+# the Apollo credits of one search bounded when many companies have no email on record.
+CONTACT_LOOKUPS = LIMIT  # per search by hand
+DAILY_LOOKUPS_PER_LEAD = 3  # the daily search may look up 3 companies for each lead it wants (15 for 5)
 DEFAULT_PUBLIC_URL = "https://voxel1-growthengine.vercel.app"
 # Sir's ICP by offering (docs/ICP-by-offering.md): the people to look for at each company (used when a Sales Goal has no roles).
 DEFAULT_TITLES = {
@@ -206,11 +211,12 @@ def estimate_requests(env=None, want=None):
     search: up to DAILY_ROUNDS rounds of company pages, Brave and Gemini checks, and people searches for `want` companies."""
     env = os.environ if env is None else env
     enrich = env.get("APOLLO_ENRICH_DETAILS") == "1"
+    # Each contact lookup is a people search and an email match (2 requests); company details stay optional.
     if want:
-        return {"apollo": DAILY_ROUNDS * MAX_PAGES + want + (2 * ENRICH_LIMIT if enrich else 0) + (REVEAL_LIMIT if reveal_settings(env) else 0),
+        return {"apollo": DAILY_ROUNDS * MAX_PAGES + 2 * DAILY_LOOKUPS_PER_LEAD * want + (ENRICH_LIMIT if enrich else 0),
                 "brave": DAILY_ROUNDS * LIMIT,
                 "gemini": DAILY_ROUNDS * LIMIT if env.get("GEMINI_API_KEY") else 0}
-    return {"apollo": 1 + LIMIT + (2 * ENRICH_LIMIT if enrich else 0) + (REVEAL_LIMIT if reveal_settings(env) else 0),
+    return {"apollo": 1 + 2 * CONTACT_LOOKUPS + (ENRICH_LIMIT if enrich else 0),
             "brave": LIMIT,
             "gemini": LIMIT if env.get("GEMINI_API_KEY") else 0}
 
@@ -394,9 +400,65 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
     found = []
     warnings = []
     enrich = os.environ.get("APOLLO_ENRICH_DETAILS") == "1"
-    reveal, revealed = reveal_settings(), 0
+    reveal, revealed = reveal_settings(), [0]
+    lookups, max_lookups = [0], (DAILY_LOOKUPS_PER_LEAD * want if want else CONTACT_LOOKUPS)
     gemini_key = os.environ.get("GEMINI_API_KEY", "")
     gemini_model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+    def reachable():
+        return sum(1 for lead in found if lead.get("email"))
+
+    def contact(lead):
+        """The company's person (people search) and their verified work email (people match). No email: the lead is
+        saved hidden as "No email found", so it is never shown and never paid for again."""
+        lookups[0] += 1
+        failed = False
+        try:
+            meter.charge("apollo", "people_search")
+            people = request_json(APOLLO + "/mixed_people/api_search", "x-api-key", apollo_key,
+                                  {"organization_ids[]": [lead["source_id"].split("/", 1)[1]],
+                                   "person_titles[]": titles[:8], "per_page": 3, "page": 1})
+            matches = people.get("people", [])
+            if matches:
+                person = matches[0]
+                first = str(person.get("first_name") or "").strip()
+                last = str(person.get("last_name") or person.get("last_name_obfuscated") or "").strip()
+                lead["contact_name"] = str(person.get("name") or " ".join(part for part in (first, last) if part))[:200]
+                lead["contact_title"] = str(person.get("title") or "")[:200]
+                lead["contact_linkedin"] = social_url(person.get("linkedin_url"), "linkedin")
+                lead["contact_photo"] = picture_url(person.get("photo_url"))
+                reveal_now = bool(reveal) and revealed[0] < REVEAL_LIMIT
+                if person.get("id"):
+                    try:
+                        meter.charge("apollo", "people_match")
+                        match_key = apollo_key
+                        match = {"id": person["id"], "reveal_personal_emails": "false", "reveal_phone_number": "false"}
+                        if reveal_now:
+                            # The paid account reveals this one person's mobile; Apollo posts it to our webhook a few seconds later.
+                            revealed[0] += 1
+                            match_key = reveal[0]
+                            match["reveal_phone_number"] = "true"
+                            match["webhook_url"] = phone_webhook(save_as or service, lead["source_id"], reveal[1])
+                        detail = request_json(APOLLO + "/people/match", "x-api-key", match_key, match)
+                        enriched = detail.get("person") or {}
+                        if enriched.get("name"):
+                            lead["contact_name"] = str(enriched["name"])[:200]
+                        lead["contact_linkedin"] = social_url(enriched.get("linkedin_url"), "linkedin") or lead["contact_linkedin"]
+                        lead["contact_photo"] = picture_url(enriched.get("photo_url")) or lead["contact_photo"]
+                        if enriched.get("email_status") == "verified" and enriched.get("email"):
+                            email = str(enriched["email"]).strip()
+                            if "@" in email and " " not in email:
+                                lead["email"] = email[:254]
+                    except ProviderError as exc:
+                        failed = True
+                        warnings.append(str(exc))
+        except ProviderError as exc:
+            failed = True
+            warnings.append(str(exc))
+        # Hidden for good only when Apollo answered and had no verified email; a failed lookup is simply not saved,
+        # so the company comes up again in a later search.
+        if not lead.get("email"):
+            lead["no_contact" if not failed else "lookup_failed"] = True
+
     searched = "Apollo company search in " + ", ".join(countries[:5]) + (f" for {', '.join(keywords[:5])}" if keywords else "")
     # The daily search (want) goes on to the next page of results until enough companies are approved, at most
     # DAILY_ROUNDS pages' worth; a search by hand reads one round, as before.
@@ -423,8 +485,10 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
                 break
             page = next_page
         for org in fresh:
-            if want and len(found) >= want:
-                break  # enough approved companies: the rest are not checked (no Brave or Gemini request spent on them)
+            if want and reachable() >= want:
+                break  # enough leads with an email: the rest are not checked (no Brave or Gemini request spent on them)
+            if lookups[0] >= max_lookups:
+                break  # this search's contact lookups are used up
             if not org.get("name") or obvious_non_buyer(org):
                 continue
             website = website_of(org)
@@ -466,50 +530,11 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
                           "evidence_url": "", "ai_screened": bool(gemini_key),
                           "match_reason": f"{searched} returned it. Brave found a page on {domain} mentioning {' or '.join(SERVICE_TERMS[service])}; the page itself is not stored.",
                           "ai_reason": ai_reason, "ai_model": gemini_model if gemini_key else ""})
-        if not want or len(found) >= want or next_page == 1:
+            contact(found[-1])
+        if not want or reachable() >= want or next_page == 1 or lookups[0] >= max_lookups:
             break
         page = next_page
-    for index, lead in enumerate(found):
-        try:
-            meter.charge("apollo", "people_search")
-            people = request_json(APOLLO + "/mixed_people/api_search", "x-api-key", apollo_key,
-                                  {"organization_ids[]": [lead["source_id"].split("/", 1)[1]],
-                                   "person_titles[]": titles[:8], "per_page": 3, "page": 1})
-            matches = people.get("people", [])
-            if matches:
-                person = matches[0]
-                first = str(person.get("first_name") or "").strip()
-                last = str(person.get("last_name") or person.get("last_name_obfuscated") or "").strip()
-                lead["contact_name"] = str(person.get("name") or " ".join(part for part in (first, last) if part))[:200]
-                lead["contact_title"] = str(person.get("title") or "")[:200]
-                lead["contact_linkedin"] = social_url(person.get("linkedin_url"), "linkedin")
-                lead["contact_photo"] = picture_url(person.get("photo_url"))
-                reveal_now = bool(reveal) and revealed < REVEAL_LIMIT
-                if (reveal_now or (enrich and index < ENRICH_LIMIT)) and person.get("id"):
-                    try:
-                        meter.charge("apollo", "people_match")
-                        match_key = apollo_key
-                        match = {"id": person["id"], "reveal_personal_emails": "false", "reveal_phone_number": "false"}
-                        if reveal_now:
-                            # The paid account reveals this one person's mobile; Apollo posts it to our webhook a few seconds later.
-                            revealed += 1
-                            match_key = reveal[0]
-                            match["reveal_phone_number"] = "true"
-                            match["webhook_url"] = phone_webhook(save_as or service, lead["source_id"], reveal[1])
-                        detail = request_json(APOLLO + "/people/match", "x-api-key", match_key, match)
-                        enriched = detail.get("person") or {}
-                        if enriched.get("name"):
-                            lead["contact_name"] = str(enriched["name"])[:200]
-                        lead["contact_linkedin"] = social_url(enriched.get("linkedin_url"), "linkedin") or lead["contact_linkedin"]
-                        lead["contact_photo"] = picture_url(enriched.get("photo_url")) or lead["contact_photo"]
-                        if enriched.get("email_status") == "verified" and enriched.get("email"):
-                            email = str(enriched["email"]).strip()
-                            if "@" in email and " " not in email:
-                                lead["email"] = email[:254]
-                    except ProviderError as exc:
-                        warnings.append(str(exc))
-        except ProviderError as exc:
-            warnings.append(str(exc))
+    for index, lead in enumerate(lead for lead in found if lead.get("email")):
         if enrich and index < ENRICH_LIMIT:
             try:
                 meter.charge("apollo", "organization_enrich")
@@ -527,5 +552,6 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
                     lead[key] = lead[key] or url
             except ProviderError as exc:
                 warnings.append(str(exc))
+    found = [lead for lead in found if not lead.get("lookup_failed")]
     return {"companies": found, "coverage": [{"country": name, "city": None, "found": sum(c["country"].casefold() == name.casefold() for c in found)} for name in countries],
             "warnings": list(dict.fromkeys(warnings)), "source": "Apollo + Brave", "skipped_reviewed": skipped_reviewed, "next_page": next_page}

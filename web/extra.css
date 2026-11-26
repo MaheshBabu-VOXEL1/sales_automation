@@ -1637,3 +1637,97 @@ body:has(.rf) .topbar .tb-add.tb-add svg { width: 18px !important; height: 18px 
 .rf .own-card .own-capline.short { border-bottom: 0 !important; padding-bottom: 0 !important; }
 .rf .own-card .own-readmore { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; font-family: var(--v-font); font-size: 14px; font-weight: 700; color: var(--v-navy); cursor: pointer; }
 .rf .own-card .own-capline.short .ig-cap { display: -webkit-box !important; -webkit-line-clamp: 3 !important; -webkit-box-orient: vertical !important; overflow: hidden !important; white-space: normal !important; max-height: none !important; }
+
+/* ===================================================================================
+   ONE standard for Leads, Emails and Content (sir, 26 Nov): the Leads page's type and colours.
+   System font; 20px bold page title; black text; one blue (#2f6fd6) for the main action and the chosen tab;
+   grey-filled secondary buttons and tabs; 12px corners. Top bar: Voxel1 mark (opens the menu), title, +.
+   Last in the file, so it wins over every older layer.
+   =================================================================================== */
+:root {
+  --v-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --v-ink: #000; --v-ink-2: #3c3c43; --v-muted: rgba(60,60,67,.6); --v-faint: rgba(60,60,67,.35);
+  --v-line: #e5e5ea; --v-line-2: #e5e5ea; --v-page: #f2f2f5;
+  --v-navy: #2f6fd6; --v-navy-soft: #eaf1fc; --v-red: #d64545;
+  --b-navy: #2f6fd6; --b-line: #e5e5ea; --b-ink: #000; --b-red: #d64545;
+  --u-fill: #f2f2f5; --u-fill-2: #e8e8ed;
+}
+body, .topbar, .topbar *, .main, .main *, aside.drawer, aside.drawer *, .own-dock, .own-dock *, .lightbox * { font-family: var(--v-font) !important; }
+body, body:has(.rf) { background: #fff !important; }
+
+/* Top bar, the same on every page */
+html body .topbar { background: #fff !important; border-bottom: 1px solid var(--v-line) !important; }
+html body .topbar .tb { min-height: 60px !important; padding: env(safe-area-inset-top, 0px) 16px 0 12px !important; gap: 10px !important; }
+html body .topbar .hamb.hamb { width: 40px !important; height: 40px !important; padding: 0 !important; border-radius: 12px !important; background: none !important; }
+html body .topbar .hamb.hamb img { display: block; width: 28px; height: auto; }
+html body .topbar .tb-title.tb-title { font-size: 20px !important; font-weight: 700 !important; letter-spacing: 0 !important; color: #000 !important; }
+html body .topbar .tb-add.tb-add { width: 40px !important; height: 40px !important; border: 0 !important; border-radius: 12px !important; background: var(--v-navy) !important; color: #fff !important; box-shadow: none !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; margin: 0 0 0 auto !important; cursor: pointer; }
+html body .topbar .tb-add.tb-add[hidden] { display: none !important; }
+
+/* Tabs (To review · Approved · done) and choice chips: grey fill, the chosen one blue */
+.own-seg.own-seg button, .own-ratios.own-ratios button { border: 0 !important; background: var(--u-fill) !important; color: #000 !important; }
+.own-seg.own-seg button:hover, .own-ratios.own-ratios button:hover { background: var(--u-fill-2) !important; }
+.own-seg.own-seg button[aria-pressed="true"], .own-ratios.own-ratios button[aria-pressed="true"] { background: var(--v-navy) !important; color: #fff !important; }
+.own-seg.own-seg button span { opacity: .55 !important; }
+.own-seg.own-seg button[aria-pressed="true"] span { opacity: .8 !important; }
+
+/* Buttons: grey fill; the main one blue; Reject red text, solid red to confirm */
+body .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn, .own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn,
+.main .btn.btn.btn { border: 0 !important; background: var(--u-fill) !important; color: #000 !important; border-radius: 12px !important; font-weight: 600 !important; box-shadow: none !important; }
+body .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn:hover:not(:disabled), .own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn:hover:not(:disabled), .main .btn.btn.btn:hover:not(:disabled) { background: var(--u-fill-2) !important; }
+body .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn.dark, .own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.approve, .main .btn.btn.btn.pri { background: var(--v-navy) !important; color: #fff !important; }
+body .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn.dark:hover:not(:disabled), .own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.approve:hover:not(:disabled), .main .btn.btn.btn.pri:hover:not(:disabled) { background: #2560c0 !important; }
+.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.reject, body .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn[data-act="own-delete"] { color: var(--v-red) !important; }
+.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.reject.confirm { background: var(--v-red) !important; color: #fff !important; }
+.own-dock { border-color: var(--v-line) !important; }
+.rf .own-card .own-when-row.own-when-row { border-color: var(--v-line) !important; }
+.rf .own-card .own-when-row > svg:first-child { background: var(--u-fill) !important; color: #000 !important; }
+.rf .own-card .own-caphead span, .pub-title { color: var(--v-muted) !important; }
+.rf .own-card .own-readmore, .own-readmore { color: var(--v-navy) !important; font-family: var(--v-font) !important; }
+.rf .own-card .own-rewrite input, .rf .own-card .own-when-form input, .rf .own-card .own-caps-edit textarea { border-color: var(--v-line) !important; }
+
+/* Leads: tabs on top like the other pages, then one row: search · offering · ICP */
+.std-top { margin: 0 -16px; padding: 12px 16px; border-bottom: 1px solid var(--v-line); background: #fff; }
+.std-top .own-seg { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.lead-list .lead-q-row { display: flex !important; align-items: center; gap: 8px !important; margin: 12px 0 4px !important; }
+.lead-list .lead-q-row .search { flex: 1 1 auto; min-width: 0; height: 40px !important; padding: 0 14px !important; border: 0 !important; border-radius: 12px !important; background: var(--u-fill) !important; font-size: 15px !important; }
+.lead-list .lead-q-row .lead-svc { flex: 0 1 auto; max-width: 42%; height: 40px !important; padding: 0 28px 0 12px !important; border: 0 !important; border-radius: 12px !important; background-color: var(--u-fill) !important; font-size: 14px !important; font-weight: 600 !important; }
+.lead-list .lead-q-row .icp-btn { flex: none; width: 40px !important; height: 40px !important; padding: 0 !important; border: 0 !important; border-radius: 12px !important; background: var(--u-fill) !important; background-image: none !important; color: #000 !important; box-shadow: none !important; display: inline-flex; align-items: center; justify-content: center; }
+.lead-list .lead-q-row .icp-btn svg { width: 18px; height: 18px; }
+
+/* Emails */
+.em .em-main { padding: 0 16px 140px; }
+.em-to { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--v-line); }
+.em-to > span:nth-child(2) { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.em-to b { font-size: 16px; font-weight: 700; }
+.em-to small { font-size: 13px; color: var(--v-muted); overflow-wrap: anywhere; }
+.em-av { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--u-fill); display: grid; place-items: center; font-size: 15px; font-weight: 700; color: var(--v-ink-2); }
+.em-tag { flex: none; padding: 3px 8px; border-radius: 8px; background: var(--v-navy-soft); color: var(--v-navy); font-size: 12px; font-weight: 700; }
+.em-subj { margin: 16px 0 10px; font-size: 17px; font-weight: 700; line-height: 23px; }
+.em-text { font-size: 15px; line-height: 23px; color: var(--v-ink-2); white-space: pre-line; }
+.em-text.short { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.em-when { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding: 12px 14px; border: 1px solid var(--v-line); border-radius: 12px; }
+.em-when svg { flex: none; box-sizing: content-box; padding: 9px; border-radius: 10px; background: var(--u-fill); }
+.em-when span { display: flex; flex-direction: column; gap: 2px; }
+.em-when b { font-size: 15px; } .em-when small { font-size: 13px; color: var(--v-muted); }
+.em-head { display: flex; justify-content: space-between; padding: 14px 0 8px; border-bottom: 1px solid var(--v-line); font-size: 12px; font-weight: 600; color: var(--v-muted); }
+.em-item { border-bottom: 1px solid var(--v-line); }
+.em .em-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; min-height: 72px; padding: 10px 0; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; }
+.em .em-row:hover { background: #fafafa; }
+.em-mid { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.em-mid b, .em-mid small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.em-mid b { font-size: 15px; font-weight: 700; } .em-mid small { font-size: 13px; color: var(--v-muted); }
+.em-r { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; font-size: 13px; color: var(--v-muted); }
+.em-r b { font-size: 14px; color: #000; }
+.em-open { padding: 0 0 14px; }
+.em-open .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.em .rf-empty { padding: 48px 0; text-align: center; display: flex; flex-direction: column; gap: 6px; }
+/* fixes after checking every page */
+html body .topbar .tb.tb.tb { min-height: 60px !important; padding: env(safe-area-inset-top, 0px) 16px 0 12px !important; gap: 10px !important; }
+html body .topbar .hamb.hamb.hamb { margin: 0 !important; }
+.std-top { margin: 0 !important; }
+.lead-list.panel { padding-top: 4px !important; margin-top: 0 !important; }
+.lead-list .lead-q-row { margin: 8px 0 0 !important; padding: 0 !important; border: 0 !important; }
+.own-readmore { display: inline-flex; align-items: center; min-height: 44px; padding: 0 !important; border: 0 !important; background: none !important; font-size: 14px; font-weight: 700; cursor: pointer; }
+.lead-list .lead-q-row { padding: 0 16px !important; }
+.lead-rows .lr-main b { font-weight: 700 !important; }

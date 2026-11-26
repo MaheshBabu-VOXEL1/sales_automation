@@ -15,11 +15,11 @@ LIMITS = {"VOXEL1_MONTHLY_SEARCH_LIMIT": "10", "VOXEL1_MONTHLY_APOLLO_REQUESTS":
 
 
 def confirm(gemini=False):
-    return {"confirmed": True, "estimate": {"apollo": 11, "brave": 10, "gemini": 10 if gemini else 0}}
+    return {"confirmed": True, "estimate": {"apollo": 21, "brave": 10, "gemini": 10 if gemini else 0}}
 
 
 class FakeProviders:
-    """Two Apollo companies with BIM pages; records every simulated request. No network access."""
+    """Two Apollo companies with BIM pages and a verified email each; records every simulated request. No network access."""
 
     def __init__(self):
         self.calls = []
@@ -34,7 +34,9 @@ class FakeProviders:
         if url == provider_search.BRAVE:
             domain = params["q"].split("site:", 1)[1].split(" ", 1)[0]
             return {"web": {"results": [{"url": f"https://{domain}/bim", "title": "BIM projects"}]}}
-        return {"people": [{"first_name": "Alex", "title": "BIM Manager"}]}
+        if url.endswith("people/match"):
+            return {"person": {"email": f"alex@{params['id']}.test", "email_status": "verified"}}
+        return {"people": [{"id": params["organization_ids[]"][0], "first_name": "Alex", "title": "BIM Manager"}]}
 
     def brave_domains(self):
         return [params["q"].split("site:", 1)[1].split(" ", 1)[0] for url, params in self.calls if url == provider_search.BRAVE]
@@ -136,6 +138,34 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual((after["review_decision"], after["updated_at"]), ("rejected", rejected["updated_at"]))
         _, history = self.request("GET", f"/api/services/training/leads/{lead['id']}/history")
         self.assertNotIn("found_again", [item["event"] for item in history])
+
+    def test_approved_company_without_verified_email_is_archived_and_never_looked_up_again(self):
+        class NoEmailForBeta(FakeProviders):
+            def __call__(self, url, header, key, params):
+                if url.endswith("people/match") and params["id"] == "b":
+                    self.calls.append((url, dict(params)))
+                    return {"person": {"email": "guess@beta.test", "email_status": "unavailable"}}
+                return super().__call__(url, header, key, params)
+
+        result = self.search(NoEmailForBeta(), gemini=lambda *a: (True, "Engineering firm"))
+        self.assertEqual((result["found"], result["added"], result["no_email"]), (1, 1, 1))
+        with server.connect() as db:
+            rows = {row["company"]: row for row in server.run(db, "SELECT id, company, email, review_decision, review_reason FROM leads")}
+        beta = rows["Beta Engineering"]
+        self.assertEqual((beta["review_decision"], beta["review_reason"], beta["email"]), ("archived", "no_contact", None))
+        self.assertEqual(result["lead_ids"], [rows["Alpha Architects"]["id"]])
+        self.assertEqual((rows["Alpha Architects"]["review_decision"], rows["Alpha Architects"]["email"]), ("active", "alex@a.test"))
+        _, history = self.request("GET", f"/api/services/training/leads/{beta['id']}/history")
+        self.assertNotIn("discovered", [item["event"] for item in history])
+        # The next search passes over it: no Brave check, no people search and no email match is paid for again.
+        fake = FakeProviders()
+        again = self.search(fake)
+        self.assertEqual(fake.brave_domains(), [])
+        self.assertFalse(any(url.endswith(("mixed_people/api_search", "people/match")) for url, _ in fake.calls))
+        self.assertEqual((again["found"], again["no_email"], again["lead_ids"]), (0, 0, []))
+        with server.connect() as db:
+            after = server.run(db, "SELECT review_decision, review_reason FROM leads WHERE id=?", (beta["id"],)).fetchone()
+        self.assertEqual((after["review_decision"], after["review_reason"]), ("archived", "no_contact"))
 
     def test_map_mode_leaves_archived_record_unchanged(self):
         source = [{"source_id": "node/1", "company": "Map Firm", "category": "architect", "city": "Dubai", "country": "AE",

@@ -208,7 +208,8 @@ function topbar() {
   S.feedTarget = "all";  // the menu has no offering picker; every post shows its offering
   $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : SECTIONS.find(([id]) => id === sec)[1];
   $("drawer").hidden = $("veil").hidden = !S.menu;
-  $("tb-add").hidden = !(S.page === "service" && sec === "content");
+  $("tb-add").hidden = S.page !== "service";
+  $("tb-add").setAttribute("aria-label", { content: "Add posts", leads: "Add a company", emails: "Write an email" }[sec] || "Add");
   $("hamb").setAttribute("aria-expanded", String(Boolean(S.menu)));
   $("approvals").className = "apbtn" + (need ? " warn" : "") + (S.page === "approvals" ? " on" : "");
   $("approvals").setAttribute("aria-pressed", String(S.page === "approvals"));
@@ -419,19 +420,18 @@ function findPanel(s) {
 
 // "Add to email list" decision on a lead: "approved", "rejected" or "" (not decided yet).
 const emailDecision = (l) => l.email_list || "";
+// The same three steps as Content and Emails: To review, Approved (on the email list), Contacted (an email went out).
+// A lead with no email is never shown (sir, 26 Nov: "if it has no contact information, what is the point?"); nor is a
+// rejected one, or one Gemini has not checked yet or found no offering for.
+const contacted = (l) => S.growth.items.some((i) => i.lead_id === l.id && i.kind === "outreach" && i.state === "done");
 function leadFilter(l) {
   const active = (l.review_decision || "active") === "active";
-  // Rejected: rejected for the email list, or rejected / archived earlier.
-  const rejected = !active || emailDecision(l) === "rejected";
-  if (S.lf === "rejected") return rejected;
-  if (rejected) return false;
+  if (!active || emailDecision(l) === "rejected" || !String(l.email || "").includes("@")) return false;
+  if (S.lf === "contacted") return contacted(l);
+  if (contacted(l)) return false;
   if (S.lf === "approved") return emailDecision(l) === "approved";
   if (emailDecision(l) === "approved") return false;
-  // To decide: leads Gemini has checked that fit at least one offering (sir, 21 Nov); the rest wait in their own filters.
-  if (S.lf === "waiting") return unchecked(l);
-  if (unchecked(l)) return false;
-  if (S.lf === "nofit") return !fitsOf(l).length;
-  return fitsOf(l).length > 0;
+  return !unchecked(l) && fitsOf(l).length > 0;
 }
 
 function nextStep(l) {
@@ -493,11 +493,11 @@ function leadList() {
     .sort((a, b) => STAGES.indexOf(detail(b.id).stage) - STAGES.indexOf(detail(a.id).stage) || b.id - a.id);
   const count = (rows, f) => { const prev = S.lf; S.lf = f; const n = rows.filter(leadFilter).length; S.lf = prev; return n; };
   // Offering filter as a dropdown; each choice shows how many leads it has under the status picked below.
-  const offer = `<select id="lead-svc" class="lead-svc" aria-label="Filter by offering">${[["all", "All offerings", count(all, S.lf)],
-    ...SERVICES.map((s) => [s.id, s.name, count(all.filter((l) => fitsOf(l).includes(s.id)), S.lf)])]
-    .map(([v, label, n]) => `<option value="${v}" ${S.lsvc === v ? "selected" : ""}>${esc(label)} (${n})</option>`).join("")}</select>`;
-  const status = [["active", "To decide"], ["approved", "Email list"], ["rejected", "Rejected"], ["waiting", "Not checked yet"], ["nofit", "No offering fits"]]
-    .map(([v, label]) => `<button class="fchip" type="button" data-lf="${v}" aria-pressed="${S.lf === v}">${label} <span class="num">${count(shown, v)}</span></button>`).join("");
+  const offer = `<select id="lead-svc" class="lead-svc" aria-label="Filter by offering">${[["all", "All offerings"], ...SERVICES.map((s) => [s.id, s.name])]
+    .map(([v, label]) => `<option value="${v}" ${S.lsvc === v ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
+  if (!["active", "approved", "contacted"].includes(S.lf)) S.lf = "active";
+  const status = [["active", "To review"], ["approved", "Approved"], ["contacted", "Contacted"]]
+    .map(([v, label]) => { const n = count(shown, v); return `<button type="button" data-lf="${v}" aria-pressed="${S.lf === v}">${label}${n ? `<span>${n}</span>` : ""}</button>`; }).join("");
   // The team's search tools live on their own page, out of sir's way (sir, 21 Nov: no dashboard, no Find companies).
   if (S.leadTools) return leadTools(all);
   // A tapped line opens that lead's details, like a drawing in the Drawing Register app (sir, 21 Nov).
@@ -510,14 +510,14 @@ function leadList() {
   S.leadPage = Math.min(Math.max(S.leadPage || 1, 1), pages);
   const first = (S.leadPage - 1) * LEAD_PAGE, page = list.slice(first, first + LEAD_PAGE);
   // Just the list: search box, filters, the lines and page numbers (sir, 21 Nov: no heading, dashboard or counters).
-  return `<section class="panel lead-list">
-    <div class="panel-h lead-q-row"><input class="search" type="search" id="lead-q" placeholder="Find a company or person" aria-label="Find a company or person" value="${esc(S.q)}">
-      <button type="button" class="icp-btn" data-act="icp" title="Edit ICP: ${esc(svc(S.lsvc === "all" ? S.sel : S.lsvc).name)}"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Edit ICP</button></div>
-    <div class="filters"><div class="fgroup"><span class="lbl">Offering</span>${offer}</div><div class="fgroup"><span class="lbl">Status</span>${status}</div></div>
+  return `<header class="std-top"><nav class="own-seg" aria-label="Lead status">${status}</nav></header>
+  <section class="panel lead-list">
+    <div class="panel-h lead-q-row"><input class="search" type="search" id="lead-q" placeholder="Search" aria-label="Find a company or person" value="${esc(S.q)}">${offer}
+      <button type="button" class="icp-btn" data-act="icp" title="Edit ICP: ${esc(svc(S.lsvc === "all" ? S.sel : S.lsvc).name)}"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button></div>
     ${leadDayBar(days, list.length)}
     ${list.length ? `<p class="lr-count">Showing ${first + 1}–${first + page.length} of ${list.length}</p>
     <div class="lead-rows">${page.map(leadRow).join("")}</div>${leadPager(pages)}`
-      : `<p class="empty-cell">${!shown.length ? "No leads yet." : S.leadDay && matching.length ? "No leads on this day. Use ‹ › to go to a day with leads." : S.lf === "active" && count(shown, "waiting") ? "No leads ready yet. Gemini checks new leads a few a minute." : "No leads match this filter."}</p>`}
+      : `<p class="empty-cell">${!shown.length ? "No leads yet." : S.leadDay && matching.length ? "No leads on this day. Use ‹ › to go to a day with leads." : { active: "Nothing to review.", approved: "No approved leads waiting for an email.", contacted: "No one contacted yet." }[S.lf]}</p>`}
   </section>
   <p class="lead-tools-link"><button class="linkish" type="button" data-act="lead-tools">Team tools</button></p>`;
 }
@@ -555,7 +555,7 @@ function leadRow(l) {
   const sub = [l.contact_title, l.contact_name ? l.company : ""].filter(Boolean).join(" · ") || [l.city, l.country].filter(Boolean).join(", ");
   // A new lead nobody has opened yet: bold name and a green dot, like an unread chat.
   return `<button type="button" class="lead-row${l.new ? " is-new" : ""}" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}${l.new ? ", new" : ""}">${leadAvatar(l)}
-    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small></span><span class="lr-tags">${emailDecision(l) === "approved" ? '<span class="lr-ok">✓ Email list</span>' : emailDecision(l) === "rejected" ? '<span class="lr-no">Rejected</span>' : tags}</span><span class="lr-go" aria-hidden="true">›</span></button>`;
+    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small></span><span class="lr-tags">${emailDecision(l) === "approved" ? '<span class="lr-ok">✓ Approved</span>' : emailDecision(l) === "rejected" ? '<span class="lr-no">Rejected</span>' : tags}</span><span class="lr-go" aria-hidden="true">›</span></button>`;
 }
 // Page numbers: first, last, and the pages around the current one.
 function leadPager(pages) {
@@ -948,6 +948,57 @@ function postReview(i) {
   const rec = i.state === "done" || i.state === "rejected" ? "" : `<div class="pv-rec"><textarea id="pv-note-${i.id}" rows="2" maxlength="2000" aria-label="Recommendation" placeholder="Recommendation, e.g. shorter, mention Riyadh" ${off}></textarea>
     <div class="pv-side"><button class="btn" type="button" data-item="send-note" data-id="${i.id}" ${off}>Regen</button>${approve ? `<button class="btn pri" type="button" data-item="${approve}" data-id="${i.id}" ${off}>Approve</button><button class="linkish pv-reject" type="button" data-item="reject" data-id="${i.id}" ${off}>Reject</button>` : ""}</div></div>`;
   return `<div class="pv">${preview}${rec}${r.error ? `<p class="note warn-note">${esc(r.error)}</p>` : ""}</div>`;
+}
+// Emails, the same way as Content and Leads: To review (one email per screen, Reject · Edit · Approve at the bottom),
+// Approved (waiting to go out) and Sent; every offering together.
+const EM_TABS = [["review", "To review"], ["approved", "Approved"], ["sent", "Sent"]];
+const emInitials = (name) => (name || "?").replace(/\*+/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+const emWhen = (i) => { if (!i.due) return "No time set"; const d = new Date(`${i.due}T${i.due_time || "10:00"}:00+05:30`);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  return `${i.due === today ? "Today" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}`; };
+function emailsPage() {
+  const all = SERVICES.flatMap((x) => items(x.id, "outreach"));
+  const tab = EM_TABS.some(([id]) => id === S.emTab) ? S.emTab : "review";
+  const pick = { review: (i) => i.state === "pending", approved: (i) => i.state === "approved", sent: (i) => i.state === "done" };
+  const list = all.filter(pick[tab]).sort(byDue);
+  if (tab === "sent") list.reverse();
+  const chips = EM_TABS.map(([id, label]) => { const n = all.filter(pick[id]).length;
+    return `<button type="button" data-act="em-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n ? `<span>${n}</span>` : ""}</button>`; }).join("");
+  const empty = { review: ["Nothing to review", "New emails to approved leads appear here."], approved: ["Nothing waiting to go out", "Emails you approve wait here until their time."], sent: ["Nothing sent yet", "Sent emails are listed here."] }[tab];
+  const body = !list.length ? `<div class="rf-empty"><b>${empty[0]}</b><span>${empty[1]}</span></div>`
+    : tab === "review" ? emReview(list) : `<div class="em-head"><span>Email</span><span>${tab === "sent" ? "Sent" : "Sends"}</span></div>${list.map(emRow).join("")}`;
+  return `<div class="rf em"><header class="rf-top"><nav class="own-seg" aria-label="Email status">${chips}</nav></header><div class="em-main">${body}</div></div>`;
+}
+function emWho(i) {
+  const l = i.lead_id ? lead(i.lead_id) : null, s = svc(i.service);
+  const name = l?.contact_name || l?.company || "No lead linked";
+  const sub = [l?.contact_title, l?.contact_name ? l?.company : "", l?.email].filter(Boolean).map(esc).join(" · ");
+  return `<div class="em-to"><span class="em-av">${esc(emInitials(name))}</span><span><b>${esc(name)}</b><small>${sub || "No email address"}</small></span><span class="em-tag">${esc(s.code)}</span></div>`;
+}
+function emReview(list) {
+  let at = list.findIndex((i) => i.id === S.emCur);
+  if (at < 0) at = 0;
+  const i = list[at]; S.emCur = i.id;
+  const text = (i.body || "").trim(), full = S.emFull === i.id, long = text.length > 260 || text.split("\n").length > 6;
+  return `<article class="em-card">${emWho(i)}
+      <h2 class="em-subj">${esc(i.title)}</h2>
+      <div class="em-text${full || !long ? "" : " short"}">${text ? esc(text) : "<i>No text yet.</i>"}</div>
+      ${long ? `<button type="button" class="own-readmore" data-act="em-more" data-id="${i.id}">${full ? "Show less" : "Read more"}</button>` : ""}
+      <div class="em-when"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M16 3v3M8 3v3M3 10h18"/></svg><span><b>${esc(i.label || "Email")} · ${esc(emWhen(i))}</b><small>${esc(i.channel || "Email")}${i.owner ? " · " + esc(i.owner) : ""}</small></span></div>
+    </article>
+    <div class="own-dock" role="toolbar" aria-label="Decide on this email"><div class="own-dock-btns">
+      <button type="button" class="own-dock-btn reject" data-item="reject" data-id="${i.id}" data-busy="Rejecting…"><span>Reject</span></button>
+      <button type="button" class="own-dock-btn edit" data-item="edit" data-id="${i.id}"><span>Edit</span></button>
+      <button type="button" class="own-dock-btn approve" data-item="approve" data-id="${i.id}" data-busy="Approving…"><span>Approve</span></button>
+    </div></div>`;
+}
+function emRow(i) {
+  const l = i.lead_id ? lead(i.lead_id) : null, open = S.emOpen === i.id;
+  const name = l?.contact_name || l?.company || "No lead linked";
+  const right = i.state === "done" ? `<b>${esc(i.updated_at ? new Date(i.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "Sent")}</b>` : `<b>${esc(emWhen(i).split(" · ")[0])}</b><small>${esc(emWhen(i).split(" · ")[1] || "")}</small>`;
+  return `<div class="em-item${open ? " open" : ""}"><button type="button" class="em-row" data-act="em-open" data-id="${i.id}" aria-expanded="${open}">
+      <span class="em-av">${esc(emInitials(name))}</span><span class="em-mid"><b>${esc(name)}${l?.contact_name && l?.company ? " · " + esc(l.company) : ""}</b><small>${esc(i.title)}</small></span><span class="em-r">${right}</span></button>
+    ${open ? `<div class="em-open">${emWho(i)}<div class="em-text">${esc((i.body || "").trim())}</div>${itemButtons(i)}</div>` : ""}</div>`;
 }
 function emails(s) {
   const all = items(s.id, "outreach").sort(byDue);
@@ -1565,7 +1616,7 @@ function ownCard(p, docked = false) {
     ${p.state === "draft" || !started ? "" : OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("") + ownAd(p)}
     ${actions && !docked ? `<div class="own-actions">${actions}</div>` : ""}</section>`;
 }
-const OWN_TABS = [["review", "To review"], ["approved", "Scheduled"], ["published", "Published"]];
+const OWN_TABS = [["review", "To review"], ["approved", "Approved"], ["published", "Published"]];
 // The open tab's own posts. One is shown at a time, with left / right arrows, like the agent's posts.
 const ownList = () => { const target = S.feedTarget || "all", tab = OWN_TABS.some(([id]) => id === S.feedTab) ? S.feedTab : "review";
   const list = (S.growth.own_posts || []).filter((p) => (target === "all" || p.service === target) && ownTab(p) === tab);
@@ -1643,7 +1694,7 @@ function ownFeed() {
       return `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n ? `<span class="${id === "review" ? "hot" : ""}">${n}</span>` : ""}</button>`; }).join("")}</nav></header>
     ${tab === "approved" && approved.length && !on.length ? `<p class="own-note">Auto-publish is off, so these won't go out on their own. Switch it on in Agent settings (☰ menu).</p>` : ""}
     <div class="rf-main own-main">${linkedinSoon()}
-      ${list.length ? (tab === "review" ? ownReview(list) : tab === "published" ? ownPublished(list) : list.map(ownCard).join("")) : `<div class="rf-empty"><b>${{ review: "Nothing to review", approved: "Nothing scheduled", published: "Nothing published yet" }[tab]}</b><span>${tab === "review" ? "Tap + at the top to add a post." : tab === "approved" ? "Approved posts wait here until their date and time." : "Published posts appear here with their links."}</span></div>`}${ownAdPlan()}</div>
+      ${list.length ? (tab === "review" ? ownReview(list) : tab === "published" ? ownPublished(list) : list.map(ownCard).join("")) : `<div class="rf-empty"><b>${{ review: "Nothing to review", approved: "Nothing approved yet", published: "Nothing published yet" }[tab]}</b><span>${tab === "review" ? "Tap + at the top to add a post." : tab === "approved" ? "Approved posts wait here until their date and time." : "Published posts appear here with their links."}</span></div>`}${ownAdPlan()}</div>
     </div>`;
 }
 async function ownAct(d) {
@@ -1712,7 +1763,7 @@ async function ownAct(d) {
       return;
     }
     case "own-ad-stop": await run(() => api(`/api/growth/own-posts/${p.id}/ad/stop`, { method: "POST" }), "Ad stopped.").catch(() => {}); return;
-    case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It's in Scheduled.").then(() => window.scrollTo({ top: 0 })).catch(() => {}); return;
+    case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), "Approved. It's in Approved and goes out at its time.").then(() => window.scrollTo({ top: 0 })).catch(() => {}); return;
     case "own-unapprove": await run(() => api(`/api/growth/own-posts/${p.id}/unapprove`, { method: "POST", body: body() }), "Moved back to To review. It won't be posted.").catch(() => {}); return;
     case "own-delete":
       // Two taps instead of confirm(): some browsers (the in-app pane) block confirm popups.
@@ -1892,6 +1943,7 @@ function main() {
   if (l) { $("main").innerHTML = h + room(s, l); return; }
   if (section() === "content") { $("main").innerHTML = feed(); return; }
   if (section() === "leads") { $("main").innerHTML = leadList(); return; }
+  if (section() === "emails") { $("main").innerHTML = emailsPage(); return; }
   h += section() === "emails" ? emails(s) : content(s);
   $("main").innerHTML = h;
 }
@@ -2464,6 +2516,18 @@ async function act(el) {
     case "post": { const id = Number(d.post); S.openPost = S.openPost === id ? null : id; render(); return; }
     case "feed-nav": S.feedNav = !S.feedNav; render(); return;
     case "menu": S.menu = !S.menu; render(); return;
+    case "em-tab": S.emTab = d.tab; S.emOpen = null; S.emCur = null; window.scrollTo({ top: 0 }); render(); return;
+    case "em-open": S.emOpen = S.emOpen === Number(d.id) ? null : Number(d.id); render(); return;
+    case "em-more": S.emFull = S.emFull === Number(d.id) ? null : Number(d.id); render(); return;
+    case "tb-add": {
+      // The + on every page: add posts (Content), add a company by hand (Leads), write an email (Emails).
+      S.menu = false;
+      const sec = section();
+      if (sec === "content") $("own-files").click();
+      else if (sec === "leads") addCompany();
+      else itemEditor("outreach", S.sel || SERVICES[0].id);
+      return;
+    }
     case "ag-open": S.menu = false; openAgent(S.feedTarget && S.feedTarget !== "all" ? S.feedTarget : SERVICES[0].id); return;
     case "feed-tab": S.feedTab = d.tab; S.feedOpen = null; S.feedCur = null; S.feedIdx = 0; render(); return;
     case "feed-changes": S.feedOpen = Number(d.post); S.feedPick = null; S.feedDraft = ""; clearSamples(); render(); $(`rf-note-${d.post}`)?.focus(); return;

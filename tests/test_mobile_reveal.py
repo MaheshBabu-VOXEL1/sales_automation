@@ -41,8 +41,12 @@ class MobileRevealSearchTest(unittest.TestCase):
     def test_mobile_is_requested_for_five_people_with_the_paid_key_and_a_webhook(self):
         result, calls = self.run_search(REVEAL_ENV)
         matches = [call for call in calls if call[0].endswith("people/match")]
-        self.assertEqual(len(matches), 5)
-        for _url, key, params in matches:
+        self.assertEqual(len(matches), 7)  # every company gets its email match; only the first five reveal a mobile
+        for _url, key, params in matches[5:]:
+            self.assertEqual(key, "free-key")
+            self.assertEqual(params["reveal_phone_number"], "false")
+            self.assertNotIn("webhook_url", params)
+        for _url, key, params in matches[:5]:
             self.assertEqual(key, "paid-key")
             self.assertEqual(params["reveal_phone_number"], "true")
             self.assertEqual(params["reveal_personal_emails"], "false")
@@ -54,15 +58,21 @@ class MobileRevealSearchTest(unittest.TestCase):
         self.assertTrue(all(key == "free-key" for _url, key, _params in searches))  # searching stays on the free account
         self.assertEqual(result["companies"][0]["email"], "pat@example.com")
         self.assertEqual(result["companies"][0]["contact_phone"], "")  # the number arrives later, by webhook
-        self.assertIsNone(result["companies"][5]["email"])
+        self.assertEqual(result["companies"][5]["email"], "pat@example.com")  # the sixth still gets its email, on the free key
 
     def test_without_the_paid_key_nothing_is_revealed(self):
-        _result, calls = self.run_search({k: v for k, v in REVEAL_ENV.items() if not k.startswith("APOLLO_REVEAL")})
-        self.assertFalse(any(url.endswith("people/match") for url, _key, _params in calls))
+        result, calls = self.run_search({k: v for k, v in REVEAL_ENV.items() if not k.startswith("APOLLO_REVEAL")})
+        matches = [(key, params) for url, key, params in calls if url.endswith("people/match")]
+        self.assertEqual(len(matches), 7)  # the email match still happens for everyone, on the free key
+        for key, params in matches:
+            self.assertEqual((key, params["reveal_phone_number"]), ("free-key", "false"))
+            self.assertNotIn("webhook_url", params)
+        self.assertEqual(result["companies"][0]["email"], "pat@example.com")
 
-    def test_budget_estimate_counts_the_reveals_only_when_set_up(self):
-        self.assertEqual(provider_search.estimate_requests({})["apollo"], 11)
-        self.assertEqual(provider_search.estimate_requests(REVEAL_ENV)["apollo"], 16)
+    def test_budget_estimate_does_not_add_the_reveals(self):
+        # Every lookup already makes its people/match request; the reveal only changes which key it uses.
+        self.assertEqual(provider_search.estimate_requests({})["apollo"], 21)
+        self.assertEqual(provider_search.estimate_requests(REVEAL_ENV)["apollo"], 21)
 
     def test_best_mobile_prefers_a_mobile_and_ignores_junk(self):
         self.assertEqual(provider_search.best_mobile(PAYLOAD), "+919500374004")

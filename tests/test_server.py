@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 import server
 
 LIMITS = {"VOXEL1_MONTHLY_SEARCH_LIMIT": "10", "VOXEL1_MONTHLY_APOLLO_REQUESTS": "200", "VOXEL1_MONTHLY_BRAVE_REQUESTS": "200"}
-CONFIRM = {"confirmed": True, "estimate": {"apollo": 11, "brave": 10, "gemini": 0}}
+CONFIRM = {"confirmed": True, "estimate": {"apollo": 21, "brave": 10, "gemini": 0}}
 
 
 class AppTest(unittest.TestCase):
