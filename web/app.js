@@ -1510,14 +1510,18 @@ const OWN_RATIOS = [["portrait", "4:5", 4, 5], ["square", "1:1", 1, 1], ["landsc
 // After a decision the post leaves the list and the next one waiting takes its place.
 function ownReview(list) {
   const at = ownAt(list), p = list[at], missing = OWN_PLATFORMS.some(([id]) => p.plan[id]?.on && "caption" in p.plan[id] && !p.plan[id].caption.trim());
-  const editing = S.ownCapsOpen === p.id;
+  const editing = S.ownCapsOpen === p.id, moving = S.ownWhenOpen === p.id;
   return `${ownCard(p, true)}
     <div class="own-dock" role="toolbar" aria-label="Decide on this post">
       <span class="own-dock-count">${at + 1} of ${list.length}</span>
-      <div class="own-dock-btns">
-        <button type="button" class="own-dock-btn reject${S.ownDeleting === p.id ? " confirm" : ""}" data-act="own-delete" data-id="${p.id}" data-busy="Rejecting…"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg><span>${S.ownDeleting === p.id ? "Confirm" : "Reject"}</span></button>
-        <button type="button" class="own-dock-btn edit${editing ? " on" : ""}" data-act="${missing && !editing ? "own-captions" : "own-caps-toggle"}" data-id="${p.id}" data-busy="Writing…"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4"/></svg><span>${missing && !editing ? "Write" : editing ? "Cancel" : "Edit"}</span></button>
-        <button type="button" class="own-dock-btn approve" data-act="own-approve" data-id="${p.id}" data-busy="Approving…" ${editing ? "disabled" : ""}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Approve</span></button>
+      <div class="own-dock-btns${editing || moving ? " two" : ""}">${moving && !editing ? `
+        <button type="button" class="own-dock-btn" data-act="own-when-cancel" data-id="${p.id}"><span>Cancel</span></button>
+        <button type="button" class="own-dock-btn approve" data-act="own-when-save" data-id="${p.id}" data-busy="Saving…"><span>Save date</span></button>` : editing ? `
+        <button type="button" class="own-dock-btn" data-act="own-caps-toggle" data-id="${p.id}"><span>Cancel</span></button>
+        <button type="button" class="own-dock-btn approve" data-act="own-cap-save" data-id="${p.id}" data-busy="Saving…"><span>Save captions</span></button>` : `
+        <button type="button" class="own-dock-btn reject${S.ownDeleting === p.id ? " confirm" : ""}" data-act="own-delete" data-id="${p.id}" data-busy="Rejecting…"><span>${S.ownDeleting === p.id ? "Confirm" : "Reject"}</span></button>
+        <button type="button" class="own-dock-btn edit" data-act="${missing ? "own-captions" : "own-caps-toggle"}" data-id="${p.id}" data-busy="Writing…"><span>${missing ? "Write" : "Edit"}</span></button>
+        <button type="button" class="own-dock-btn approve" data-act="own-approve" data-id="${p.id}" data-busy="Approving…"><span>Approve</span></button>`}
       </div>
     </div>`;
 }
@@ -1591,7 +1595,7 @@ async function ownAct(d) {
   const p = d.id ? ownPost(d.id) : null, body = (extra = {}) => JSON.stringify({ revision: p.revision, ...extra });
   switch (d.act) {
     case "own-plat": S.ownPlat = { ...(S.ownPlat || {}), [p.id]: d.plat }; render(); return;
-    case "own-caps-toggle": S.ownCapsOpen = S.ownCapsOpen === p.id ? null : p.id; render(); return;
+    case "own-caps-toggle": S.ownCapsOpen = S.ownCapsOpen === p.id ? null : p.id; S.ownWhenOpen = null; render(); return;
     case "own-more": S.ownFull = { ...(S.ownFull || {}), [p.id]: !(S.ownFull || {})[p.id] }; render(); return;
     case "own-view": S.ownView = { ...(S.ownView || {}), [p.id]: d.slot }; render(); return;
     case "own-ad-see": {
@@ -1631,7 +1635,7 @@ async function ownAct(d) {
       await run(() => api(`/api/growth/own-posts/${p.id}/captions`, { method: "POST", body: body({ note }) }), "New captions written.").catch(() => {});
       return;
     }
-    case "own-when-edit": S.ownWhenOpen = p.id; render(); return;
+    case "own-when-edit": S.ownWhenOpen = p.id; S.ownCapsOpen = null; render(); return;
     case "own-when-cancel": S.ownWhenOpen = null; render(); return;
     case "own-when-save": {
       // Move a draft or an approved post to another date and time (IST); approval, captions, images and platforms stay as they are.

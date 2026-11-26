@@ -1504,3 +1504,81 @@ aside.drawer .secnav .sec[aria-current="page"] { color: var(--v-navy) !important
 aside.drawer .secnav .sec svg { color: var(--v-navy) !important; }
 aside.drawer .drawer-link { color: var(--v-navy) !important; font-weight: 600 !important; }
 .own-dock-count { display: none !important; }  /* the To review chip already shows how many are left */
+
+/* ===================================================================================
+   Buttons: ONE system for the posts screen. Last in the file, so it wins.
+   Every control has the same 12px corners, the same 1px border, the same type.
+   - Action button: 48px tall, 15px/600. White with a grey border; the main one is navy.
+     Reject is the same button with red text, and turns solid red on "Confirm".
+     Text only: no icons inside action buttons.
+   - Choice chip (status tabs, image shape): 36px tall, 14px/600. Same look as an
+     action button; the chosen one is navy, exactly like the main action.
+   - Icon button (menu, +): 40 x 40, same corners.
+   (The repeated class only raises priority over the older layers above.)
+   =================================================================================== */
+:root { --b-r: 12px; --b-line: #cbd5e1; --b-ink: #0f172a; --b-navy: #1e4f86; --b-red: #b91c1c; }
+
+/* Action buttons */
+body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn,
+.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn {
+  box-sizing: border-box !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 0 !important;
+  height: 48px !important; min-height: 48px !important; padding: 0 16px !important;
+  border: 1px solid var(--b-line) !important; border-radius: var(--b-r) !important;
+  background: #fff !important; color: var(--b-ink) !important; box-shadow: none !important; filter: none !important;
+  font-family: var(--v-font) !important; font-size: 15px !important; font-weight: 600 !important; letter-spacing: 0 !important; line-height: 1 !important;
+  transition: background .15s ease, transform .1s ease !important;
+}
+body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn svg, .own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn svg { display: none !important; }
+body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn:hover:not(:disabled), .own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn:hover:not(:disabled) { background: #f8fafc !important; }
+body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn:active:not(:disabled), .own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn:active:not(:disabled) { transform: scale(.98) !important; }
+/* main action: navy */
+body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn.dark,
+.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.approve { border-color: var(--b-navy) !important; background: var(--b-navy) !important; color: #fff !important; }
+body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn.dark:hover:not(:disabled),
+.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.approve:hover:not(:disabled) { background: #183f6c !important; }
+/* reject: same button, red text; solid red when it asks to confirm */
+.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.reject,
+body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn[data-act="own-delete"] { color: var(--b-red) !important; }
+.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.reject.confirm { border-color: var(--b-red) !important; background: var(--b-red) !important; color: #fff !important; }
+/* edit while open reads "Cancel": a plain button, nothing special */
+.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.edit.on { border-color: var(--b-line) !important; background: #fff !important; color: var(--b-ink) !important; }
+body:has(.rf) .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn:disabled, .own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn.own-dock-btn:disabled { opacity: .4 !important; cursor: default !important; }
+
+/* Rows of buttons share the width equally */
+.own-dock-btns { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 8px !important; }
+.rf .own-card .own-actions, .rf .own-card .own-when-btns { display: grid !important; grid-auto-flow: column !important; grid-auto-columns: minmax(0, 1fr) !important; gap: 8px !important; }
+.rf .own-card .own-actions .rf-btn, .rf .own-card .own-when-btns .rf-btn { width: 100% !important; }
+/* inputs next to buttons: same height, corners and border */
+.rf .own-card .own-rewrite span { display: flex !important; gap: 8px !important; align-items: stretch !important; }
+.rf .own-card .own-rewrite input, .rf .own-card .own-when-form input { box-sizing: border-box !important; height: 48px !important; border: 1px solid var(--b-line) !important; border-radius: var(--b-r) !important; }
+.rf .own-card .own-caps-edit textarea { border: 1px solid var(--b-line) !important; border-radius: var(--b-r) !important; }
+
+/* Choice chips: status tabs and image shape */
+.own-seg.own-seg button, .own-ratios.own-ratios button {
+  box-sizing: border-box !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 6px !important; flex: none !important;
+  height: 36px !important; padding: 0 12px !important;
+  border: 1px solid var(--b-line) !important; border-radius: var(--b-r) !important;
+  background: #fff !important; color: var(--b-ink) !important; box-shadow: none !important;
+  font-family: var(--v-font) !important; font-size: 14px !important; font-weight: 600 !important; line-height: 1 !important;
+}
+.own-seg.own-seg button[aria-pressed="true"], .own-ratios.own-ratios button[aria-pressed="true"] { border-color: var(--b-navy) !important; background: var(--b-navy) !important; color: #fff !important; }
+.own-seg.own-seg button span, .own-seg.own-seg button span.hot { min-width: 0 !important; height: auto !important; padding: 0 !important; background: none !important; color: inherit !important; opacity: .6 !important; font-size: 14px !important; font-weight: 600 !important; }
+.own-seg.own-seg { gap: 8px !important; }
+.own-ratios.own-ratios { gap: 6px !important; }
+.own-ratios.own-ratios button i { border-width: 1.6px !important; }
+.own-ratios.own-ratios button:disabled { opacity: .4 !important; color: var(--b-ink) !important; cursor: default !important; }
+
+/* Icon buttons in the top bar */
+body:has(.rf) .topbar .hamb.hamb, body:has(.rf) .topbar .tb-add.tb-add { box-sizing: border-box !important; width: 40px !important; height: 40px !important; min-width: 40px !important; padding: 0 !important; border-radius: var(--b-r) !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; }
+body:has(.rf) .topbar .tb-add.tb-add { background: var(--b-navy) !important; color: #fff !important; box-shadow: none !important; }
+body:has(.rf) .topbar .tb-add.tb-add[hidden] { display: none !important; }
+body:has(.rf) .topbar .tb-add.tb-add svg { width: 18px !important; height: 18px !important; }
+
+/* The date row is a tappable card: same corners and border as the buttons */
+.rf .own-card .own-when-row.own-when-row { border: 1px solid var(--b-line) !important; border-radius: var(--b-r) !important; box-shadow: none !important; }
+.rf .own-card .own-when-row.own-when-row > svg:first-child { border-radius: 8px !important; }
+
+/* While editing, the bar holds Cancel and Save captions, so the same pair is not repeated in the post */
+.own-dock-btns.two { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+.rf .own-main:has(.own-dock) .own-caps-edit > .own-actions { display: none !important; }
+.rf .own-main:has(.own-dock) .own-when-form .own-when-btns { display: none !important; }
