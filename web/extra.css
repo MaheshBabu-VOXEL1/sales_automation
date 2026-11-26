@@ -1838,3 +1838,20 @@ html body .own-seg.own-seg button[aria-pressed="true"] span { color: var(--v-nav
 html body .own-seg.own-seg button { align-items: baseline !important; line-height: 48px !important; }
 html body .own-seg.own-seg button span, html body .own-seg.own-seg button span.hot { line-height: 48px !important; font-size: 13px !important; }
 html body .std-top .own-seg.own-seg { padding: 0 8px !important; }
+
+/* Leads: Today first, earlier behind a button; how each person can be reached, under the name */
+.lead-list .lr-group { margin: 18px 16px 6px !important; }
+.lead-list .lr-none { margin: 4px 16px 12px; font-size: 14px; color: var(--v-muted); }
+.lead-list .lr-more { display: block; width: calc(100% - 32px); margin: 16px 16px 0; height: 48px; border: 0; border-radius: 12px; background: var(--u-fill); font: inherit; font-size: 15px; font-weight: 500; color: var(--v-ink); cursor: pointer; }
+.lead-list .lr-more:hover { background: var(--u-fill-2); }
+.lead-rows .lr-main .lr-reach { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.lead-rows .lr-way { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: #d4d4d8; }
+.lead-rows .lr-way svg { width: 14px; height: 14px; flex: none; }
+.lead-rows .lr-way.has { color: var(--v-ink-2); }
+.lead-rows .lr-way.has.email svg { color: var(--v-navy); }
+.lead-rows .lr-way.has.phone svg { color: #16a34a; }
+.lead-rows .lr-way.has.linkedin svg { color: #0a66c2; }
+/* the "new, not opened yet" dot: blue, like an unread message (green read as "online") */
+.lead-rows .lr-dot { background: var(--v-navy) !important; box-shadow: none !important; width: 8px !important; height: 8px !important; }
+.lead-list .lead-q-row .lead-svc { flex: 0 0 auto !important; max-width: none !important; }
+.lead-list .lead-q-row .search { min-width: 90px !important; }

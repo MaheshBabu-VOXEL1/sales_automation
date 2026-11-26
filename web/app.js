@@ -486,11 +486,10 @@ function leadList() {
   const shown = all.filter(inSvc);
   const q = S.q.trim().toLowerCase();
   const matching = shown.filter((l) => leadFilter(l) && `${l.company} ${l.contact_name || ""}`.toLowerCase().includes(q));
-  // Leads by day (newest day first); the list opens on the latest day, "All days" shows everything.
-  const days = [...new Set(matching.map(leadDayOf).filter(Boolean))].sort().reverse();
-  if (S.leadDay === undefined) S.leadDay = days[0] || "";
-  const list = matching.filter((l) => !S.leadDay || leadDayOf(l) === S.leadDay)
-    .sort((a, b) => STAGES.indexOf(detail(b.id).stage) - STAGES.indexOf(detail(a.id).stage) || b.id - a.id);
+  // Newest first. In To review, today's leads come first (proof that today's search ran); the earlier ones wait
+  // behind "Show earlier" (sir, 26 Nov: 5 a day, building up a list of people to reach out to).
+  const list = matching.sort((a, b) => (leadDayOf(b) || "").localeCompare(leadDayOf(a) || "") || b.id - a.id);
+  const todayIST = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   const count = (rows, f) => { const prev = S.lf; S.lf = f; const n = rows.filter(leadFilter).length; S.lf = prev; return n; };
   // Offering filter as a dropdown; each choice shows how many leads it has under the status picked below.
   const offer = `<select id="lead-svc" class="lead-svc" aria-label="Filter by offering">${[["all", "All offerings"], ...SERVICES.map((s) => [s.id, s.name])]
@@ -505,19 +504,21 @@ function leadList() {
   if (open) return `<button type="button" class="btn lead-back" data-act="lead-close">‹ Back to the list</button>
   <div class="lead-cards">${leadCard(open)}</div>`;
   S.leadOpen = null;
-  // A plain list like a CRM: one line per person, 20 per page, page numbers below (sir, 21 Nov).
-  const pages = Math.max(1, Math.ceil(list.length / LEAD_PAGE));
-  S.leadPage = Math.min(Math.max(S.leadPage || 1, 1), pages);
-  const first = (S.leadPage - 1) * LEAD_PAGE, page = list.slice(first, first + LEAD_PAGE);
+  const today = list.filter((l) => leadDayOf(l) === todayIST), earlier = list.filter((l) => leadDayOf(l) !== todayIST);
+  const rows = (ls) => `<div class="lead-rows">${ls.map(leadRow).join("")}</div>`;
+  const grouped = S.lf !== "active" || S.q.trim() ? (list.length ? rows(list) : "")
+    : `<h2 class="pub-title lr-group">Today${today.length ? ` · ${today.length}` : ""}</h2>
+      ${today.length ? rows(today) : `<p class="lr-none">No new leads yet today. The daily search adds up to 5 leads with an email.</p>`}
+      ${earlier.length ? (S.leadsEarlier || !today.length
+        ? `<h2 class="pub-title lr-group">Earlier · ${earlier.length}</h2>${rows(earlier)}`
+        : `<button type="button" class="lr-more" data-act="leads-earlier">Show ${earlier.length} earlier ${earlier.length === 1 ? "lead" : "leads"} to review</button>`) : ""}`;
   // Just the list: search box, filters, the lines and page numbers (sir, 21 Nov: no heading, dashboard or counters).
   return `<header class="std-top"><nav class="own-seg" aria-label="Lead status">${status}</nav></header>
   <section class="panel lead-list">
     <div class="panel-h lead-q-row"><input class="search" type="search" id="lead-q" placeholder="Search" aria-label="Find a company or person" value="${esc(S.q)}">${offer}
       <button type="button" class="icp-btn" data-act="icp" title="Edit ICP: ${esc(svc(S.lsvc === "all" ? S.sel : S.lsvc).name)}"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button></div>
-    ${leadDayBar(days, list.length)}
-    ${list.length ? `<p class="lr-count">Showing ${first + 1}–${first + page.length} of ${list.length}</p>
-    <div class="lead-rows">${page.map(leadRow).join("")}</div>${leadPager(pages)}`
-      : `<p class="empty-cell">${!shown.length ? "No leads yet." : S.leadDay && matching.length ? "No leads on this day. Use ‹ › to go to a day with leads." : { active: "Nothing to review.", approved: "No approved leads waiting for an email.", contacted: "No one contacted yet." }[S.lf]}</p>`}
+    ${list.length || S.lf === "active" ? grouped
+      : `<p class="empty-cell">${!shown.length ? "No leads yet." : { active: "Nothing to review.", approved: "No approved leads waiting for an email.", contacted: "No one contacted yet." }[S.lf]}</p>`}
   </section>
   <p class="lead-tools-link"><button class="linkish" type="button" data-act="lead-tools">Team tools</button></p>`;
 }
@@ -553,9 +554,15 @@ function leadRow(l) {
   const ids = fitsOf(l).sort((a, b) => (b === main) - (a === main));
   const tags = ids.map((id) => svc(id)).filter(Boolean).map((s) => `<span class="lc-svc lr-tag lc-svc-${s.id}${s.id === main ? " lr-main-tag" : ""}" title="${esc(s.id === main ? `Main offering: ${l.lead_type.main}` : s.name)}">${s.code}</span>`).join("");
   const sub = [l.contact_title, l.contact_name ? l.company : ""].filter(Boolean).join(" · ") || [l.city, l.country].filter(Boolean).join(", ");
+  // How this person can be reached, at a glance: the ones we have in colour, the ones we don't faded.
+  const phone = l.contact_phone || l.phone;
+  const ways = [["email", "Email", Boolean(l.email), '<path d="M3 6.5h18v11H3z"/><path d="m3.5 7 8.5 6.5L20.5 7"/>'],
+    ["phone", "Phone", Boolean(phone), '<path d="M6.6 3.5h2.7l1.4 4-2 1.3a11 11 0 0 0 6.5 6.5l1.3-2 4 1.4v2.7a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z"/>'],
+    ["linkedin", "LinkedIn", Boolean(l.contact_linkedin), '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10.5v6M8 7.6v.1M11.5 16.5v-3.4a2.4 2.4 0 0 1 4.8 0v3.4M11.5 10.5v6"/>']];
+  const reach = `<span class="lr-reach">${ways.map(([k, label, has, d]) => `<span class="lr-way ${k}${has ? " has" : ""}" title="${label}${has ? "" : ": not found"}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>${label}</span>`).join("")}</span>`;
   // A new lead nobody has opened yet: bold name and a green dot, like an unread chat.
   return `<button type="button" class="lead-row${l.new ? " is-new" : ""}" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}${l.new ? ", new" : ""}">${leadAvatar(l)}
-    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small></span><span class="lr-tags">${emailDecision(l) === "approved" ? '<span class="lr-ok">✓ Approved</span>' : emailDecision(l) === "rejected" ? '<span class="lr-no">Rejected</span>' : tags}</span><span class="lr-go" aria-hidden="true">›</span></button>`;
+    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small>${reach}</span><span class="lr-tags">${emailDecision(l) === "approved" ? '<span class="lr-ok">✓ Approved</span>' : emailDecision(l) === "rejected" ? '<span class="lr-no">Rejected</span>' : tags}</span><span class="lr-go" aria-hidden="true">›</span></button>`;
 }
 // Page numbers: first, last, and the pages around the current one.
 function leadPager(pages) {
@@ -2589,6 +2596,7 @@ async function act(el) {
     case "em-tab": S.emTab = d.tab; S.emOpen = null; S.emCur = null; window.scrollTo({ top: 0 }); render(); return;
     case "em-open": S.emOpen = S.emOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "em-more": S.emFull = S.emFull === Number(d.id) ? null : Number(d.id); render(); return;
+    case "leads-earlier": S.leadsEarlier = true; render(); return;
     case "tb-add": {
       // The + on every page: add posts (Content), add a company by hand (Leads), write an email (Emails).
       S.menu = false;
