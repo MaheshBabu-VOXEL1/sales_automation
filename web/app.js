@@ -1576,6 +1576,57 @@ function ownAt(list) {
 }
 const ownStep = (list, at) => list.length < 2 ? "" : feedNav(list, at).replaceAll('data-act="feed-move"', 'data-act="own-move"').replace('class="rf-step"', 'class="rf-step own-step"');
 const ownTab = (p) => p.state === "draft" ? "review" : p.state === "done" ? "published" : "approved";
+// Published is about results, not the post: totals per product, then each post as a small row with its numbers.
+// Reach = people reached (views where a platform gives no reach); interactions = likes, comments, shares, saves, clicks.
+const OWN_ACTS = [["likes", "likes"], ["comments", "comments"], ["shares", "shares"], ["saves", "saves"], ["clicks", "link clicks"], ["replies", "replies"]];
+const PUB_NAME = { instagram: "Instagram", facebook: "Facebook", linkedin: "LinkedIn", x: "X" };
+const int = (v) => Number.isInteger(v);
+function ownNums(n) {
+  if (!n || !Object.keys(n).some((k) => k === "reached" || k === "views" || OWN_ACTS.some(([a]) => a === k))) return null;
+  return { reach: int(n.reached) ? n.reached : int(n.views) ? n.views : 0, acts: OWN_ACTS.reduce((t, [k]) => t + (int(n[k]) ? n[k] : 0), 0) };
+}
+function ownPostNums(p) {
+  let out = null;
+  Object.keys(PUB_NAME).forEach((id) => { const x = ownNums(p.stats?.[id]); if (x) out = { reach: (out?.reach || 0) + x.reach, acts: (out?.acts || 0) + x.acts }; });
+  return out;
+}
+const fmtN = (n) => n == null ? "–" : n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1).replace(/\.0$/, "")}k` : n.toLocaleString("en-US");
+const productName = (s) => (AGENTS[s]?.[2] || "Voxel1").replace(/^Voxel1 /, "");
+function ownPublished(list) {
+  const by = {};
+  list.forEach((p) => { const b = by[p.service] ||= { posts: 0, reach: 0, acts: 0 }, n = ownPostNums(p); b.posts++; if (n) { b.reach += n.reach; b.acts += n.acts; } });
+  const products = Object.entries(by).sort((a, b) => b[1].reach - a[1].reach);
+  const stamps = list.flatMap((p) => Object.values(p.stats || {}).map((n) => n?.at)).filter(Boolean).sort();
+  const head = (first) => `<div class="pub-head${first === "Post" ? " posts" : ""}"><span>${first}</span><span>Reach</span><span>Interactions</span></div>`;
+  const posts = [...list].sort((a, b) => (b.scheduled_at || "").localeCompare(a.scheduled_at || ""));
+  return `<section class="pub">
+    <h2 class="pub-title">By product</h2>
+    ${head("Product")}
+    ${products.map(([sv, b]) => `<div class="pub-prod"><span><b>${esc(productName(sv))}</b><small>${b.posts} ${b.posts === 1 ? "post" : "posts"}</small></span><span class="n">${fmtN(b.reach)}</span><span class="n">${fmtN(b.acts)}</span></div>`).join("")}
+    ${stamps.length ? `<p class="pub-note">Numbers updated ${esc(ago(stamps[stamps.length - 1]))}</p>` : ""}
+    <h2 class="pub-title">Posts</h2>
+    ${head("Post")}
+    ${posts.map(ownPubRow).join("")}
+  </section>`;
+}
+function ownPubRow(p) {
+  const slot = ["square", "portrait", "slide1", "landscape", "story"].find((x) => p.images[x]);
+  const n = ownPostNums(p), open = S.ownPubOpen === p.id;
+  const plats = Object.keys(PUB_NAME).filter((id) => p.plan[id]?.on);
+  const trouble = OWN_PLATFORMS.some(([id]) => p.plan[id]?.on && ["failed", "uncertain"].includes(p.results[id]?.state));
+  const day = p.scheduled_at ? new Date(p.scheduled_at).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" }) : "";
+  const detail = !open ? "" : `<div class="pub-detail">${plats.map((id) => {
+      const r = p.results[id] || {}, st = p.stats?.[id], x = ownNums(st);
+      const parts = OWN_ACTS.filter(([k]) => int(st?.[k]) && st[k]).map(([k, l]) => `${fmtN(st[k])} ${st[k] === 1 ? l.replace(/ies$/, "y").replace(/s$/, "") : l}`).join(" · ");
+      const name = r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${PUB_NAME[id]} ↗</a>` : PUB_NAME[id];
+      return `<div class="pub-plat"><span>${PLAT_ICON[id] || ""}<span><b>${name}</b><small>${["failed", "uncertain"].includes(r.state) ? `<em>${esc(r.error || "Not posted")}</em>` : parts || (st?.error ? `<em>Last check failed</em>` : "No numbers yet")}</small></span></span><span class="n">${x ? fmtN(x.reach) : "–"}</span><span class="n">${x ? fmtN(x.acts) : "–"}</span></div>`;
+    }).join("")}${OWN_PLATFORMS.filter(([id]) => ["failed", "uncertain"].includes(p.results[id]?.state)).map(([id, l]) => ownResult(p, id, l)).join("")}</div>`;
+  return `<div class="pub-item${open ? " open" : ""}"><button type="button" class="pub-row" data-act="own-pub-open" data-id="${p.id}" aria-expanded="${open}">
+      ${slot ? `<img src="${ownImg(p, slot)}" alt="" loading="lazy">` : `<i class="pub-noimg"></i>`}
+      <span class="pub-main"><b>${esc(p.title || "Post")}</b><small>${esc(productName(p.service))}</small><small class="pub-meta"><span class="pub-icons">${plats.map((id) => PLAT_ICON[id] || "").join("")}</span>${esc(day)}${trouble ? ` · <em>Needs attention</em>` : ""}</small></span>
+      <span class="n">${n ? fmtN(n.reach) : "–"}</span><span class="n">${n ? fmtN(n.acts) : "–"}</span>
+    </button>${detail}</div>`;
+}
 function ownFeed() {
   // The original Growth Engine layout (V1 menu, Agent settings, offering, tabs, footer), holding posts made from our own images.
   const target = S.feedTarget || "all", tab = OWN_TABS.some(([id]) => id === S.feedTab) ? S.feedTab : "review";
@@ -1588,12 +1639,13 @@ function ownFeed() {
       return `<button type="button" data-act="feed-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n ? `<span class="${id === "review" ? "hot" : ""}">${n}</span>` : ""}</button>`; }).join("")}</nav></header>
     ${tab === "approved" && approved.length && !on.length ? `<p class="own-note">Auto-publish is off, so these won't go out on their own. Switch it on in Agent settings (☰ menu).</p>` : ""}
     <div class="rf-main own-main">${linkedinSoon()}
-      ${list.length ? (tab === "review" ? ownReview(list) : list.map(ownCard).join("")) : `<div class="rf-empty"><b>${{ review: "Nothing to review", approved: "Nothing scheduled", published: "Nothing published yet" }[tab]}</b><span>${tab === "review" ? "Tap + at the top to add a post." : tab === "approved" ? "Approved posts wait here until their date and time." : "Published posts appear here with their links."}</span></div>`}${ownAdPlan()}</div>
+      ${list.length ? (tab === "review" ? ownReview(list) : tab === "published" ? ownPublished(list) : list.map(ownCard).join("")) : `<div class="rf-empty"><b>${{ review: "Nothing to review", approved: "Nothing scheduled", published: "Nothing published yet" }[tab]}</b><span>${tab === "review" ? "Tap + at the top to add a post." : tab === "approved" ? "Approved posts wait here until their date and time." : "Published posts appear here with their links."}</span></div>`}${ownAdPlan()}</div>
     </div>`;
 }
 async function ownAct(d) {
   const p = d.id ? ownPost(d.id) : null, body = (extra = {}) => JSON.stringify({ revision: p.revision, ...extra });
   switch (d.act) {
+    case "own-pub-open": S.ownPubOpen = S.ownPubOpen === p.id ? null : p.id; render(); return;
     case "own-plat": S.ownPlat = { ...(S.ownPlat || {}), [p.id]: d.plat }; render(); return;
     case "own-caps-toggle": S.ownCapsOpen = S.ownCapsOpen === p.id ? null : p.id; S.ownWhenOpen = null; render(); return;
     case "own-more": S.ownFull = { ...(S.ownFull || {}), [p.id]: !(S.ownFull || {})[p.id] }; render(); return;

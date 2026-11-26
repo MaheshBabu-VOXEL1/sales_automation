@@ -1582,3 +1582,52 @@ body:has(.rf) .topbar .tb-add.tb-add svg { width: 18px !important; height: 18px 
 .own-dock-btns.two { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 .rf .own-main:has(.own-dock) .own-caps-edit > .own-actions { display: none !important; }
 .rf .own-main:has(.own-dock) .own-when-form .own-when-btns { display: none !important; }
+
+/* Published: results first. Every row (product, post, platform) uses the same grid, so the numbers line up:
+   [name] [Reach] [Interactions]; a post row adds a 56px thumbnail in front. */
+.pub { --pub-cols: minmax(0, 1fr) 72px 92px; padding: 8px 16px 40px; font-family: var(--v-font); color: var(--v-ink); }
+.pub-title { margin: 24px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--v-navy); }
+.pub-head, .pub-prod, .pub-plat { display: grid; grid-template-columns: var(--pub-cols); align-items: center; column-gap: 12px; }
+.pub-head { padding: 0 0 8px; border-bottom: 1px solid var(--v-line); font-size: 12px; font-weight: 600; color: var(--v-muted); }
+.pub-head span + span, .pub .n { text-align: right; font-variant-numeric: tabular-nums; }
+.pub .n { font-size: 16px; font-weight: 700; color: var(--v-ink); }
+.pub-prod { min-height: 60px; border-bottom: 1px solid var(--v-line); }
+.pub-prod > span:first-child, .pub-main, .pub-plat > span:first-child > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pub-prod b, .pub-main b { font-size: 15px; font-weight: 700; color: var(--v-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pub-prod small, .pub-main small, .pub-plat small { font-size: 13px; color: var(--v-muted); }
+.pub em { font-style: normal; color: var(--v-red); font-weight: 600; }
+.pub-note { margin: 8px 0 0; font-size: 12px; color: var(--v-faint); }
+
+.pub-item { border-bottom: 1px solid var(--v-line); }
+.pub .pub-row { display: grid; grid-template-columns: 56px var(--pub-cols); align-items: center; column-gap: 12px; width: 100%; min-height: 76px; padding: 10px 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.pub .pub-row:hover { background: var(--v-page); }
+.pub-row img, .pub-noimg { display: block; width: 56px; height: 56px; border-radius: 12px; object-fit: cover; background: var(--v-page); border: 1px solid var(--v-line); box-sizing: border-box; }
+.pub-icons { display: flex; gap: 4px; margin-top: 2px; }
+.pub-icons .plat-ic { width: 14px; height: 14px; }
+
+.pub-detail { margin: 0 0 12px 68px; padding: 4px 12px; border: 1px solid var(--v-line); border-radius: 12px; background: var(--v-page); }
+.pub-plat { min-height: 52px; padding: 8px 0; }
+.pub-plat + .pub-plat { border-top: 1px solid var(--v-line); }
+.pub-plat > span:first-child { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pub-plat .plat-ic { width: 18px; height: 18px; flex: none; }
+.pub-plat b { font-size: 14px; font-weight: 700; }
+.pub-plat a { color: var(--v-navy); text-decoration: none; }
+.pub-plat .n { font-size: 14px; }
+.pub-detail .ag-row { padding: 8px 0; border-top: 1px solid var(--v-line); }
+
+@media (max-width: 420px) { .pub { --pub-cols: minmax(0, 1fr) 60px 84px; } .pub-detail { margin-left: 0; } }
+.pub-head.posts { grid-template-columns: 56px var(--pub-cols); }
+.pub-head.posts span:first-child { grid-column: span 2; }
+/* the platform rows sit under the post text, with their numbers in the same columns as the post's */
+.pub .pub-detail { margin: 0 !important; padding: 0 0 8px 68px !important; border: 0 !important; border-radius: 0 !important; background: none !important; }
+.pub .pub-plat { border-top: 1px solid var(--v-line); }
+.pub .pub-plat small { line-height: 18px; }
+.pub .pub-main b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 20px; }
+.pub .pub-main small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pub .pub-meta { display: flex; align-items: center; gap: 8px; }
+.pub .pub-meta .pub-icons { margin: 0; }
+@media (max-width: 420px) {
+  .pub { --pub-cols: minmax(0, 1fr) 60px 76px; }
+  .pub .n { font-size: 15px; }
+  .pub .pub-detail { padding-left: 0 !important; }
+}
