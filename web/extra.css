@@ -1820,3 +1820,21 @@ body .rf-btn.rf-btn.rf-btn.rf-btn.rf-btn.dark, html body:has(.rf) .rf-btn.rf-btn
 .lead-list .lead-q-row .lead-svc { max-width: 48% !important; padding-right: 26px !important; }
 .lead-tools-link .linkish, .main .linkish { color: var(--v-navy) !important; }
 .lead-list .lead-q-row .lead-svc { max-width: 54% !important; }
+
+/* ===================================================================================
+   Top tabs, all pages: plain text tabs sharing the width, the current one in blue with a line under it
+   (sir, 26 Nov: the four pill buttons looked shoddy). The count sits after the label in small grey.
+   =================================================================================== */
+html body .rf .rf-top, html body .em .rf-top, html body .std-top { padding: 0 !important; border-bottom: 1px solid var(--v-line) !important; background: #fff !important; }
+html body .own-seg.own-seg { display: grid !important; grid-auto-flow: column !important; grid-auto-columns: minmax(0, 1fr) !important; gap: 0 !important; padding: 0 8px !important; margin: 0 !important; background: none !important; border-radius: 0 !important; overflow: visible !important; }
+html body .own-seg.own-seg button { position: relative; display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 5px !important; width: 100% !important; min-width: 0 !important; height: 48px !important; padding: 0 4px !important; border: 0 !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; font-size: 14px !important; font-weight: 500 !important; color: var(--v-muted) !important; white-space: nowrap; cursor: pointer; transition: color .15s ease; }
+html body .own-seg.own-seg button:hover { background: none !important; color: var(--v-ink) !important; }
+html body .own-seg.own-seg button[aria-pressed="true"] { background: none !important; color: var(--v-navy) !important; font-weight: 600 !important; }
+html body .own-seg.own-seg button[aria-pressed="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--v-navy); }
+html body .own-seg.own-seg button span, html body .own-seg.own-seg button span.hot { min-width: 0 !important; height: auto !important; padding: 0 !important; background: none !important; border-radius: 0 !important; opacity: 1 !important; color: var(--v-faint) !important; font-size: 12px !important; font-weight: 500 !important; font-variant-numeric: tabular-nums; }
+html body .own-seg.own-seg button[aria-pressed="true"] span { color: var(--v-navy) !important; opacity: .7 !important; }
+@media (max-width: 420px) { html body .own-seg.own-seg { padding: 0 4px !important; } html body .own-seg.own-seg button { font-size: 13px !important; gap: 4px !important; } }
+@media (min-width: 600px) { html body .own-seg.own-seg { display: flex !important; padding: 0 12px !important; gap: 8px !important; } html body .own-seg.own-seg button { width: auto !important; padding: 0 12px !important; } }
+html body .own-seg.own-seg button { align-items: baseline !important; line-height: 48px !important; }
+html body .own-seg.own-seg button span, html body .own-seg.own-seg button span.hot { line-height: 48px !important; font-size: 13px !important; }
+html body .std-top .own-seg.own-seg { padding: 0 8px !important; }
