@@ -539,8 +539,9 @@ def persist_discovery(service, discovery, cursor=None):
             cur = run(db, """INSERT INTO leads
                 (service, source_id, company, category, city, country, email, phone, website, source_url, contact_name, contact_title, evidence_url, ai_screened,
                  match_reason, ai_reason, ai_model, screened_at, discovered_at, updated_at, contact_linkedin, company_linkedin, company_facebook, company_twitter,
-                 contact_photo, company_logo, contact_phone)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(service, source_id) DO UPDATE SET
+                 contact_photo, company_logo, contact_phone, company_size)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(service, source_id) DO UPDATE SET
+                company_size=CASE WHEN excluded.company_size <> '' THEN excluded.company_size ELSE leads.company_size END,
                 contact_phone=CASE WHEN excluded.contact_phone <> '' THEN excluded.contact_phone ELSE leads.contact_phone END,
                 contact_photo=CASE WHEN excluded.contact_photo <> '' THEN excluded.contact_photo ELSE leads.contact_photo END,
                 company_logo=CASE WHEN excluded.company_logo <> '' THEN excluded.company_logo ELSE leads.company_logo END,

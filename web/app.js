@@ -426,7 +426,10 @@ const emailDecision = (l) => l.email_list || "";
 const contacted = (l) => S.growth.items.some((i) => i.lead_id === l.id && i.kind === "outreach" && i.state === "done");
 function leadFilter(l) {
   const active = (l.review_decision || "active") === "active";
-  if (!active || emailDecision(l) === "rejected" || !String(l.email || "").includes("@")) return false;
+  if (!String(l.email || "").includes("@")) return false;
+  const rejected = !active || emailDecision(l) === "rejected";
+  if (S.lf === "rejected") return rejected && l.review_reason !== "no_contact";
+  if (rejected) return false;
   if (S.lf === "contacted") return contacted(l);
   if (contacted(l)) return false;
   if (S.lf === "approved") return emailDecision(l) === "approved";
@@ -482,10 +485,19 @@ function leadDayBar(days, n) {
 }
 function leadList() {
   const all = mergedLeads();
-  const inSvc = (l) => S.lsvc === "all" || fitsOf(l).includes(S.lsvc);
-  const shown = all.filter(inSvc);
-  const q = S.q.trim().toLowerCase();
-  const matching = shown.filter((l) => leadFilter(l) && `${l.company} ${l.contact_name || ""}`.toLowerCase().includes(q));
+  // Filters by what we know about a lead (sir, 26 Nov: every lead can buy every offering, so no offering filter).
+  const SIZES = [["s", "1–50", 1, 50], ["m", "51–200", 51, 200], ["l", "201–1,000", 201, 1000], ["xl", "1,000+", 1001, Infinity]];
+  const size = (l) => Number(l.company_size) || 0, phoneOf = (l) => l.contact_phone || l.phone;
+  const inFilters = (l) => (!S.lcountry || (l.country || "") === S.lcountry)
+    && (!S.lsize || SIZES.some(([k, , lo, hi]) => k === S.lsize && size(l) >= lo && size(l) <= hi))
+    && (!S.lphone || Boolean(phoneOf(l)));
+  const shown = all.filter(inFilters);
+  const matching = shown.filter(leadFilter);
+  const countries = [...new Set(all.map((l) => l.country).filter(Boolean))].sort();
+  const filters = `<div class="lr-filters" role="group" aria-label="Filter leads">
+    <select id="lf-country" aria-label="Country"><option value="">Country</option>${countries.map((c) => `<option ${S.lcountry === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+    ${all.some((l) => size(l)) ? `<select id="lf-size" aria-label="Team size"><option value="">Team size</option>${SIZES.map(([k, label]) => `<option value="${k}" ${S.lsize === k ? "selected" : ""}>${label} people</option>`).join("")}</select>` : ""}
+    <button type="button" data-act="lf-phone" aria-pressed="${Boolean(S.lphone)}">Phone</button></div>`;
   // Newest first. In To review, today's leads come first (proof that today's search ran); the earlier ones wait
   // behind "Show earlier" (sir, 26 Nov: 5 a day, building up a list of people to reach out to).
   const list = matching.sort((a, b) => (leadDayOf(b) || "").localeCompare(leadDayOf(a) || "") || b.id - a.id);
@@ -494,8 +506,8 @@ function leadList() {
   // Offering filter as a dropdown; each choice shows how many leads it has under the status picked below.
   const offer = `<select id="lead-svc" class="lead-svc" aria-label="Filter by offering">${[["all", "All offerings"], ...SERVICES.map((s) => [s.id, s.name])]
     .map(([v, label]) => `<option value="${v}" ${S.lsvc === v ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
-  if (!["active", "approved", "contacted"].includes(S.lf)) S.lf = "active";
-  const status = [["active", "To review"], ["approved", "Approved"], ["contacted", "Contacted"]]
+  if (!["active", "approved", "contacted", "rejected"].includes(S.lf)) S.lf = "active";
+  const status = [["active", "To review"], ["approved", "Approved"], ["contacted", "Contacted"], ["rejected", "Rejected"]]
     .map(([v, label]) => { const n = count(shown, v); return `<button type="button" data-lf="${v}" aria-pressed="${S.lf === v}">${label}${n ? `<span>${n}</span>` : ""}</button>`; }).join("");
   // The team's search tools live on their own page, out of sir's way (sir, 21 Nov: no dashboard, no Find companies).
   if (S.leadTools) return leadTools(all);
@@ -506,7 +518,7 @@ function leadList() {
   S.leadOpen = null;
   const today = list.filter((l) => leadDayOf(l) === todayIST), earlier = list.filter((l) => leadDayOf(l) !== todayIST);
   const rows = (ls) => `<div class="lead-rows">${ls.map(leadRow).join("")}</div>`;
-  const grouped = S.lf !== "active" || S.q.trim() ? (list.length ? rows(list) : "")
+  const grouped = S.lf !== "active" ? (list.length ? rows(list) : "")
     : `<h2 class="pub-title lr-group">Today${today.length ? ` · ${today.length}` : ""}</h2>
       ${today.length ? rows(today) : `<p class="lr-none">No new leads yet today. The daily search adds up to 5 leads with an email.</p>`}
       ${earlier.length ? (S.leadsEarlier || !today.length
@@ -515,10 +527,9 @@ function leadList() {
   // Just the list: search box, filters, the lines and page numbers (sir, 21 Nov: no heading, dashboard or counters).
   return `<header class="std-top"><nav class="own-seg" aria-label="Lead status">${status}</nav></header>
   <section class="panel lead-list">
-    <div class="panel-h lead-q-row"><input class="search" type="search" id="lead-q" placeholder="Search" aria-label="Find a company or person" value="${esc(S.q)}">${offer}
-      <button type="button" class="icp-btn" data-act="icp" title="Edit ICP: ${esc(svc(S.lsvc === "all" ? S.sel : S.lsvc).name)}"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button></div>
+    ${filters}
     ${list.length || S.lf === "active" ? grouped
-      : `<p class="empty-cell">${!shown.length ? "No leads yet." : { active: "Nothing to review.", approved: "No approved leads waiting for an email.", contacted: "No one contacted yet." }[S.lf]}</p>`}
+      : `<p class="empty-cell">${!all.length ? "No leads yet." : { active: "Nothing to review.", approved: "No approved leads waiting for an email.", contacted: "No one contacted yet.", rejected: "Nothing rejected." }[S.lf]}</p>`}
   </section>
   <p class="lead-tools-link"><button class="linkish" type="button" data-act="lead-tools">Team tools</button></p>`;
 }
@@ -556,13 +567,16 @@ function leadRow(l) {
   const sub = [l.contact_title, l.contact_name ? l.company : ""].filter(Boolean).join(" · ") || [l.city, l.country].filter(Boolean).join(", ");
   // How this person can be reached, at a glance: the ones we have in colour, the ones we don't faded.
   const phone = l.contact_phone || l.phone;
-  const ways = [["email", "Email", Boolean(l.email), '<path d="M3 6.5h18v11H3z"/><path d="m3.5 7 8.5 6.5L20.5 7"/>'],
+  const ways = [["email", "Email", Boolean(l.email), '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="m3 7 9 6 9-6"/>'],
     ["phone", "Phone", Boolean(phone), '<path d="M6.6 3.5h2.7l1.4 4-2 1.3a11 11 0 0 0 6.5 6.5l1.3-2 4 1.4v2.7a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z"/>'],
     ["linkedin", "LinkedIn", Boolean(l.contact_linkedin), '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10.5v6M8 7.6v.1M11.5 16.5v-3.4a2.4 2.4 0 0 1 4.8 0v3.4M11.5 10.5v6"/>']];
-  const reach = `<span class="lr-reach">${ways.map(([k, label, has, d]) => `<span class="lr-way ${k}${has ? " has" : ""}" title="${label}${has ? "" : ": not found"}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>${label}</span>`).join("")}</span>`;
+  const reach = `<span class="lr-reach">${ways.map(([k, label, has, d]) => `<span class="lr-way ${k}${has ? " has" : ""}" title="${label}${has ? "" : ": not found"}" aria-label="${label}${has ? "" : " not found"}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`).join("")}<span class="lr-offers">${tags}</span></span>`;
+  const quick = S.lf === "active" && emailDecision(l) === "" ? `<span class="lr-quick">
+      <button type="button" class="lr-q no" data-email="rejected" data-person="${esc(l.person)}" aria-label="Reject ${esc(l.contact_name || l.company)}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <button type="button" class="lr-q yes" data-email="approved" data-person="${esc(l.person)}" aria-label="Approve ${esc(l.contact_name || l.company)}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></span>` : "";
   // A new lead nobody has opened yet: bold name and a green dot, like an unread chat.
-  return `<button type="button" class="lead-row${l.new ? " is-new" : ""}" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}${l.new ? ", new" : ""}">${leadAvatar(l)}
-    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small>${reach}</span><span class="lr-tags">${emailDecision(l) === "approved" ? '<span class="lr-ok">✓ Approved</span>' : emailDecision(l) === "rejected" ? '<span class="lr-no">Rejected</span>' : tags}</span><span class="lr-go" aria-hidden="true">›</span></button>`;
+  return `<div class="lr-wrap${quick ? " has-quick" : ""}"><button type="button" class="lead-row${l.new ? " is-new" : ""}" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}${l.new ? ", new" : ""}">${leadAvatar(l)}
+    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small>${reach}</span><span class="lr-tags">${emailDecision(l) === "approved" ? '<span class="lr-ok">✓ Approved</span>' : emailDecision(l) === "rejected" ? '<span class="lr-no">Rejected</span>' : ""}</span><span class="lr-go" aria-hidden="true">›</span></button>${quick}</div>`;
 }
 // Page numbers: first, last, and the pages around the current one.
 function leadPager(pages) {
@@ -2446,7 +2460,7 @@ async function act(el) {
     // "Add to email list": Approve or Reject; tapping the chosen one again takes it back to undecided.
     const l = mergedLeads().find((x) => x.person === d.person), next = l && emailDecision(l) === d.email ? "" : d.email;
     await run(() => api("/api/growth/lead-email", { method: "PUT", body: JSON.stringify({ person: d.person, decision: next }) }),
-      next === "approved" ? "Added to the email list." : next === "rejected" ? "Rejected." : "Decision taken back.").catch(() => {});
+      next === "approved" ? "Approved. It's in Approved." : next === "rejected" ? "Rejected. It's in Rejected." : "Decision taken back.").catch(() => {});
     return;
   }
   if (d.act === "lead-tools") { S.leadTools = true; S.leadOpen = null; render(); window.scrollTo({ top: 0 }); return; }
@@ -2597,6 +2611,7 @@ async function act(el) {
     case "em-open": S.emOpen = S.emOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "em-more": S.emFull = S.emFull === Number(d.id) ? null : Number(d.id); render(); return;
     case "leads-earlier": S.leadsEarlier = true; render(); return;
+    case "lf-phone": S.lphone = !S.lphone; render(); return;
     case "tb-add": {
       // The + on every page: add posts (Content), add a company by hand (Leads), write an email (Emails).
       S.menu = false;
@@ -2784,6 +2799,8 @@ document.addEventListener("change", async (e) => {
   if (e.target.id === "show-approved") { S.af.show = e.target.checked; render(); }
   if (e.target.id === "show-done-tasks") { S.showDoneTasks = e.target.checked; render(); }
   if (e.target.id === "lead-day") { S.leadDay = e.target.value || ""; S.leadPage = 1; render(); return; }
+  if (e.target.id === "lf-country") { S.lcountry = e.target.value; render(); return; }
+  if (e.target.id === "lf-size") { S.lsize = e.target.value; render(); return; }
   if (e.target.id === "lead-svc") {
     // Offering dropdown on the Leads list; the chosen offering is also the one Team tools searches for.
     S.lsvc = e.target.value; if (S.lsvc !== "all") S.sel = S.lsvc; S.leadPage = 1; render(); return;

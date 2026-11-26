@@ -113,7 +113,7 @@ SOCIAL_FIELDS = ("contact_linkedin", "company_linkedin", "company_facebook", "co
 # Pictures Apollo sends with the same results: the contact's photo and the company's logo (https links only).
 PICTURE_FIELDS = ("contact_photo", "company_logo")
 # contact_phone: the person's own mobile, which Apollo sends later to our webhook (never the company's main line).
-LEAD_EXTRA_FIELDS = SOCIAL_FIELDS + PICTURE_FIELDS + ("contact_phone",)
+LEAD_EXTRA_FIELDS = SOCIAL_FIELDS + PICTURE_FIELDS + ("contact_phone", "company_size")
 
 
 def reveal_settings(env=None):
@@ -527,6 +527,8 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
                           "website": website, "source_url": website,
                           "contact_name": "", "contact_title": "", "contact_linkedin": "", **company_social(org),
                           "contact_photo": "", "company_logo": picture_url(org.get("logo_url")), "contact_phone": "",
+                          # how many people work there (Apollo's estimate), for the team-size filter
+                          "company_size": str(org.get("estimated_num_employees") or "")[:12] if str(org.get("estimated_num_employees") or "").isdigit() else "",
                           "evidence_url": "", "ai_screened": bool(gemini_key),
                           "match_reason": f"{searched} returned it. Brave found a page on {domain} mentioning {' or '.join(SERVICE_TERMS[service])}; the page itself is not stored.",
                           "ai_reason": ai_reason, "ai_model": gemini_model if gemini_key else ""})
