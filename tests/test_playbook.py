@@ -138,8 +138,8 @@ class RulesAndNotesTests(PlaybookTests):
     def test_steps_only_show_what_runs_and_where(self):
         steps = playbook.snapshot(self.db, run)["steps"]
         where = {st["title"]: st["view"] for ph in steps for st in ph["steps"]}
-        self.assertEqual(where["First email"], "emails")
-        self.assertEqual(where["LinkedIn"], "leads:linkedin")
+        self.assertEqual(where["First email"], "emails:email")
+        self.assertEqual(where["LinkedIn"], "emails:linkedin")
         self.assertNotIn("Warm up with ads", where)
 
 

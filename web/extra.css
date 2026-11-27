@@ -2127,3 +2127,6 @@ a.pb-it { text-decoration: none; color: inherit; } a.pb-it:hover b { text-decora
 .pb-pfun.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 button.pb-sc.go { border: 0; cursor: pointer; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--v-navy); background: var(--v-navy-soft); }
 .pb-accbtn { width: 100%; border: 0; border-bottom: 1px solid var(--v-line); background: none; text-align: left; font: inherit; cursor: pointer; }
+
+/* Outreach: channel tabs, then the email status row (27 Nov 2026) */
+.rf-top .own-seg.out-sub { margin-top: 6px; transform: scale(.94); transform-origin: left center; }

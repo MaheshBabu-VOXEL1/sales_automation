@@ -42,10 +42,10 @@ RULE = {r["key"]: r for r in RULES}
 # The steps every play follows: only what the product does today, each pointing to the screen where it happens.
 STEPS = [
     ("Finding them", [("Daily", "Research", "Leads finds the company, the person who decides and a verified email or phone.", "Agent", "Leads", "leads")]),
-    ("Reaching out", [("Day 1", "First email", "Opens with one fact about their project and offers a free POC. Drafted for your approval.", "Agent drafts · you approve", "Emails", "emails"),
-                      ("Day 4+", "Follow-up email", "Drafted 3 or more days after the first email went out, in the same thread, for your approval.", "Agent drafts · you approve", "Emails", "emails"),
-                      ("No email", "LinkedIn", "A connection note, then a message asking for the best email; only for promising leads.", "Agent drafts · one tap to send", "Leads → LinkedIn", "leads:linkedin"),
-                      ("Phone only", "Call or WhatsApp", "Leads with only a phone number stay in To review for your team to call.", "Your team", "Leads", "leads")]),
+    ("Reaching out", [("Day 1", "First email", "Opens with one fact about their project and offers a free POC. Drafted for your approval.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
+                      ("Day 4+", "Follow-up email", "Drafted 3 or more days after the first email went out, in the same thread, for your approval.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
+                      ("No email", "LinkedIn", "A connection note, then a message asking for the best email; only for promising leads.", "Agent drafts · one tap to send", "Outreach → LinkedIn", "emails:linkedin"),
+                      ("Phone only", "Call or WhatsApp", "Approved leads with only a phone number, one tap to call or WhatsApp.", "Your team", "Outreach → Phone", "emails:phone")]),
     ("When they engage", [("Meeting", "Meeting or visit", "Booked in Events with who goes and the prep; follow-up due within 24 hours.", "You · team", "Events", "events")]),
     ("After they buy", [("Weekly", "Client update", "A Monday update with their numbers, by email, WhatsApp or LinkedIn.", "Agent drafts · you approve", "Clients", "clients")]),
 ]

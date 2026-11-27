@@ -10,7 +10,7 @@ const SERVICES = [
   { id: "training", name: "Academy", code: "ACA" },
 ];
 // Top menu, in the order work flows: find leads, email them, publish content.
-const SECTIONS = [["playbook", "Playbook"], ["leads", "Leads"], ["emails", "Emails"], ["content", "Content"], ["clients", "Clients"], ["visibility", "Visibility"], ["events", "Events"]];
+const SECTIONS = [["playbook", "Playbook"], ["leads", "Leads"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Clients"], ["visibility", "Visibility"], ["events", "Events"]];
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
 const STAGE_NAMES = { new: "New", engaged: "Engaged", meeting: "Meeting", proposal: "Proposal", negotiation: "Negotiation", won: "Won", lost: "Lost" };
 // Times and task rationale from Voxel1 Growth EngineV2.html; sample results are excluded.
@@ -524,12 +524,10 @@ function leadList() {
   // Offering filter as a dropdown; each choice shows how many leads it has under the status picked below.
   const offer = `<select id="lead-svc" class="lead-svc" aria-label="Filter by offering">${[["all", "All offerings"], ...SERVICES.map((s) => [s.id, s.name])]
     .map(([v, label]) => `<option value="${v}" ${S.lsvc === v ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
-  // Leads is only the decision (sir, 26 Nov): To review, Approved, Rejected. Who was emailed is in Emails > Sent.
-  if (!["active", "approved", "rejected", "linkedin"].includes(S.lf)) S.lf = "active";
-  const liCount = (S.pb?.linkedin?.items || []).filter((x) => !["moved", "dropped"].includes(x.stage)).length;
-  const status = [["active", "To review"], ["approved", "Approved"], ["rejected", "Rejected"], ["linkedin", "LinkedIn"]]
-    .map(([v, label]) => { const n = v === "linkedin" ? liCount : count(shown, v); return `<button type="button" data-lf="${v}" aria-pressed="${S.lf === v}">${label}${n ? `<span>${n}</span>` : ""}</button>`; }).join("");
-  if (S.lf === "linkedin") return `<header class="std-top"><nav class="own-seg" aria-label="Lead status">${status}</nav></header><section class="panel lead-list pb">${pbLinkedinList()}</section>`;
+  // Leads is only the decision (sir, 26 Nov): To review, Approved, Rejected. Who was emailed is in Outreach > Email > Sent.
+  if (!["active", "approved", "rejected"].includes(S.lf)) S.lf = "active";
+  const status = [["active", "To review"], ["approved", "Approved"], ["rejected", "Rejected"]]
+    .map(([v, label]) => { const n = count(shown, v); return `<button type="button" data-lf="${v}" aria-pressed="${S.lf === v}">${label}${n ? `<span>${n}</span>` : ""}</button>`; }).join("");
   // The team's search tools live on their own page, out of sir's way (sir, 21 Nov: no dashboard, no Find companies).
   if (S.leadTools) return leadTools(all);
   // A tapped line opens that lead's details, like a drawing in the Drawing Register app (sir, 21 Nov).
@@ -997,7 +995,7 @@ const emWhen = (i) => { if (!i.due) return "No time set"; const d = new Date(`${
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   return `${i.due === today ? "Today" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}`; };
 // Playbook: the owner's home (sir, 27 Nov 2026). One page: what is waiting for you, the plays, and what happened.
-// The agent is docked at the bottom of every screen; nothing goes out without an approval here or in Emails/Content.
+// The agent is docked at the bottom of every screen; nothing goes out without an approval here or in Outreach/Content.
 const PB_PATHS = {
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   post: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4L5 21"/>',
@@ -1037,7 +1035,7 @@ function pbWaitRow(w, next) {
     ic = PB_ICON.mail; title = i.title; sub = `${cl ? `Client update${i.channel !== "Email" ? " by " + i.channel : ""}` : "Email"} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${S.pb?.lead_plays?.[String(i.lead_id)] || svc(i.service)?.code || ""}`;
     if (open) body = `<div class="pb-body">${emWho(i)}<div class="em-text">${esc(i.body.trim())}</div>
       <div class="pb-btns"><button type="button" class="pb-btn" data-item="reject" data-id="${i.id}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-item="approve" data-id="${i.id}" ${nx} data-busy="Approving…">Approve</button></div>
-      <p class="pb-hint">To change the wording, edit it in Emails.</p></div>`;
+      <p class="pb-hint">To change the wording, edit it in Outreach → Email.</p></div>`;
   } else {
     const p = w.p, at = p.scheduled_at ? new Date(p.scheduled_at).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "time not set";
     ic = PB_ICON.post; title = p.title; sub = `Post · ${at} · ${svc(p.service)?.code || ""}`;
@@ -1144,7 +1142,7 @@ function pbLinkedinList() {
     else body = `<form class="pb-form" data-pbform="liemail:${x.lead_id}"><label><span>Their email, once they share it</span><input name="email" type="email" required placeholder="name@company.com"></label><div class="pb-btns"><button type="button" class="pb-btn" data-act="li-step" data-id="${x.lead_id}" data-step="dropped">Not interested</button><button type="submit" class="pb-btn pri">Move to email</button></div></form>`;
     return `<div class="pb-rrow"><div class="pb-rhead"><span class="pb-rmain"><b>${esc(x.contact_name || "Someone")} · ${esc(x.company)}</b><small class="pb-rval">${esc([x.contact_title, x.country].filter(Boolean).join(" · "))}</small><small class="pb-ruse">Why: ${esc(x.why || "promising")}</small></span><span class="pb-sc">${LI_STEP[step] || step}</span></div><div class="pb-rbody">${body}</div></div>`;
   };
-  return `<p class="pb-hint" style="margin:4px 0 10px">Leads with no email or phone go here only when they look worth it. Up to ${li.cap} new requests a day${li.waiting ? `; ${li.waiting} more wait for the next days` : ""}. Others with no contact are left out of your way.</p>`
+  return `<p class="pb-hint" style="margin:4px 0 10px">Leads with no email or phone come here only when they look worth it. Up to ${li.cap} new requests a day${li.waiting ? `; ${li.waiting} more wait for the next days` : ""}. Others with no contact are left out of your way.</p>`
     + (open.length ? open.map(card).join("") : `<p class="pb-empty">Nobody on the LinkedIn route right now.</p>`);
 }
 // ---------- Clients, Visibility, Events (27 Nov 2026) ----------
@@ -1209,7 +1207,7 @@ function clientsPage() {
   const ready = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => updates[String(i.id)] && i.state === "approved" && i.channel !== "Email");
   const readyHtml = ready.length ? `<p class="pb-phase">Approved · ready to send</p>` + ready.map((i) => { const c = pbClientOf(i.id);
     return `<div class="pb-rrow"><div class="pb-rhead"><span class="pb-rmain"><b>${esc(i.title)}</b><small class="pb-rval">To ${esc(c?.contact || c?.name || "")} on ${esc(i.channel)}</small></span><button type="button" class="pb-btn pri" style="height:36px;padding:0 12px" data-act="cl-send" data-id="${i.id}" data-busy="…">${i.channel === "WhatsApp" ? "Open WhatsApp" : "Copy, open LinkedIn"}</button></div></div>`; }).join("") : "";
-  if (tab === "week") body = readyHtml + (pending.length ? `<p class="pb-hint" style="margin-top:12px">Approve them here. Email updates go out with Outlook from Emails → Approved; WhatsApp and LinkedIn ones show above, one tap to send.</p>` + pending.map((w, n) => pbWaitRow(w, (pending[n + 1] || pending[n - 1] || {}).key)).join("")
+  if (tab === "week") body = readyHtml + (pending.length ? `<p class="pb-hint" style="margin-top:12px">Approve them here. Email updates go out with Outlook from Outreach → Email → Approved; WhatsApp and LinkedIn ones show above, one tap to send.</p>` + pending.map((w, n) => pbWaitRow(w, (pending[n + 1] || pending[n - 1] || {}).key)).join("")
     : `<p class="pb-empty">No updates waiting. Open Clients and tap “Write this week's update”.</p>`);
   else if (tab === "clients") body = pbForm("client", "Add a client project", [{ name: "name", label: "Client", req: true, ph: "My Home" }, { name: "project", label: "Project", ph: "Vyoma towers" },
       { name: "service", label: "Offering", options: SERVICES.map((x) => [x.id, x.name]) }, { name: "contact", label: "Contact", half: true, ph: "Srinivas M" }, { name: "email", label: "Email", half: true, ph: "name@company.com" },
@@ -1270,18 +1268,36 @@ async function pbSay(text) {
   catch (error) { S.pb.messages = [...S.pb.messages, { role: "agent", text: error.message }]; }
   finally { S.pbBusy = false; render(); }
 }
+const OUT_CH = [["email", "Email"], ["linkedin", "LinkedIn"], ["phone", "Phone"]];
+const phoneLeads = () => mergedLeads().filter((l) => !String(l.email || "").includes("@") && (l.contact_phone || l.phone) && emailDecision(l) === "approved" && (l.review_decision || "active") === "active");
+function phoneList() {
+  const list = phoneLeads();
+  if (!list.length) return `<div class="rf-empty"><b>No one to call</b><span>Approved leads that have only a phone number appear here.</span></div>`;
+  return `<div class="pb"><p class="pb-hint" style="margin:4px 0 10px">Approved leads with a phone number but no email. Call, or send a WhatsApp.</p>${list.map((l) => {
+    const phone = String(l.contact_phone || l.phone), digits = phone.replace(/[^\d+]/g, ""), play = S.pb?.lead_plays?.[String(l.id)];
+    const text = encodeURIComponent(`Hello ${(l.contact_name || "").split(" ")[0] || ""}, this is Voxel1. We help teams like ${l.company} with ${play ? "your" : "their"} BIM and construction delivery, starting with a free proof of concept. Would a short call this week suit you?`.replace("  ", " "));
+    return `<div class="pb-rrow"><div class="pb-rhead"><span class="pb-rmain"><b>${esc(l.contact_name || l.company)}${l.contact_name ? ` · ${esc(l.company)}` : ""}</b><small class="pb-rval">${esc([l.contact_title, l.country, phone].filter(Boolean).join(" · "))}</small>${play ? `<small class="pb-ruse">Play ${esc(play)}</small>` : ""}</span></div>
+      <div class="pb-rbody"><div class="pb-btns"><a class="pb-btn" style="display:grid;place-items:center;text-decoration:none" href="tel:${esc(digits)}">Call</a><a class="pb-btn pri" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/${esc(digits.replace(/^\+/, ""))}?text=${text}" target="_blank" rel="noopener noreferrer">WhatsApp</a></div></div></div>`;
+  }).join("")}</div>`;
+}
 function emailsPage() {
-  const all = SERVICES.flatMap((x) => items(x.id, "outreach"));
+  const ch = OUT_CH.some(([id]) => id === S.outCh) ? S.outCh : "email";
+  const all = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => i.channel === "Email" || !pbClientOf(i.id));
+  const liN = (S.pb?.linkedin?.items || []).filter((x) => !["moved", "dropped"].includes(x.stage)).length;
+  const n = { email: all.filter((i) => i.state === "pending").length, linkedin: liN, phone: phoneLeads().length };
+  const chans = OUT_CH.map(([id, label]) => `<button type="button" data-act="out-ch" data-tab="${id}" aria-pressed="${ch === id}">${label}${n[id] ? `<span>${n[id]}</span>` : ""}</button>`).join("");
+  if (ch === "linkedin") return `<div class="rf em"><header class="rf-top"><nav class="own-seg" aria-label="Outreach channel">${chans}</nav></header><div class="em-main pb">${pbLinkedinList()}</div></div>`;
+  if (ch === "phone") return `<div class="rf em"><header class="rf-top"><nav class="own-seg" aria-label="Outreach channel">${chans}</nav></header><div class="em-main">${phoneList()}</div></div>`;
   const tab = EM_TABS.some(([id]) => id === S.emTab) ? S.emTab : "review";
   const pick = { review: (i) => i.state === "pending", approved: (i) => i.state === "approved", sent: (i) => i.state === "done" };
   const list = all.filter(pick[tab]).sort(byDue);
   if (tab === "sent") list.reverse();
-  const chips = EM_TABS.map(([id, label]) => { const n = all.filter(pick[id]).length;
-    return `<button type="button" data-act="em-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n ? `<span>${n}</span>` : ""}</button>`; }).join("");
+  const chips = EM_TABS.map(([id, label]) => { const k = all.filter(pick[id]).length;
+    return `<button type="button" data-act="em-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${k ? `<span>${k}</span>` : ""}</button>`; }).join("");
   const empty = { review: ["Nothing to review", "New emails to approved leads appear here."], approved: ["Nothing waiting to go out", "Emails you approve wait here until their time."], sent: ["Nothing sent yet", "Sent emails are listed here."] }[tab];
   const body = !list.length ? `<div class="rf-empty"><b>${empty[0]}</b><span>${empty[1]}</span></div>`
     : tab === "review" ? emReview(list) : `<div class="em-head"><span>Email</span><span>${tab === "sent" ? "Sent" : "Sends"}</span></div>${list.map(emRow).join("")}`;
-  return `<div class="rf em"><header class="rf-top"><nav class="own-seg" aria-label="Email status">${chips}</nav></header><div class="em-main">${body}</div></div>`;
+  return `<div class="rf em"><header class="rf-top"><nav class="own-seg" aria-label="Outreach channel">${chans}</nav><nav class="own-seg out-sub" aria-label="Email status">${chips}</nav></header><div class="em-main">${body}</div></div>`;
 }
 function emWho(i) {
   const l = i.lead_id ? lead(i.lead_id) : null, s = svc(i.service);
@@ -2923,6 +2939,7 @@ async function act(el) {
     case "feed-nav": S.feedNav = !S.feedNav; render(); return;
     case "menu": S.menu = !S.menu; render(); return;
     case "em-tab": S.emTab = d.tab; S.emOpen = null; S.emCur = null; window.scrollTo({ top: 0 }); render(); return;
+    case "out-ch": S.outCh = d.tab; S.emOpen = null; S.emCur = null; window.scrollTo({ top: 0 }); render(); return;
     case "em-open": S.emOpen = S.emOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "em-more": S.emFull = S.emFull === Number(d.id) ? null : Number(d.id); render(); return;
     case "leads-earlier": S.leadsEarlier = true; render(); return;
@@ -2933,7 +2950,7 @@ async function act(el) {
     case "pb-open": S.pbOpen = S.pbOpen === d.key ? null : d.key; render(); return;
     case "pb-play": S.pbPlay = d.code; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); render(); return;
     case "pb-play-close": S.pbPlay = null; render(); return;
-    case "pb-goto": { const [view, sub] = d.gotoView.split(":"); S.page = "service"; S.view = view; S.lead = null; if (view === "leads") S.lf = sub || "active"; window.scrollTo({ top: 0 }); render(); return; }
+    case "pb-goto": { const [view, sub] = d.gotoView.split(":"); S.page = "service"; S.view = view; S.lead = null; if (view === "leads") S.lf = sub || "active"; if (view === "emails") S.outCh = sub || "email"; window.scrollTo({ top: 0 }); render(); return; }
     case "pb-form": S.pbForm = d.form; render(); document.querySelector(`[data-pbform="${d.form}"] input, [data-pbform="${d.form}"] textarea`)?.focus(); return;
     case "pb-form-close": S.pbForm = null; render(); return;
     case "ev-list": S.evList = d.tab; S.pbForm = null; render(); return;
