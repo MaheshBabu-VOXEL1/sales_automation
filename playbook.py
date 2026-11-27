@@ -396,6 +396,14 @@ def init_more(db, run, identity):
     run(db, f"""CREATE TABLE IF NOT EXISTS pb_client_updates (
         id {identity} PRIMARY KEY, client_id BIGINT NOT NULL, item_id BIGINT NOT NULL, stats_json TEXT NOT NULL DEFAULT '[]',
         note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
+    for col in ("phone", "linkedin"):
+        if os.environ.get("DATABASE_URL"):
+            run(db, f"ALTER TABLE pb_clients ADD COLUMN IF NOT EXISTS {col} TEXT NOT NULL DEFAULT ''")
+        elif col not in [c[1] for c in run(db, "PRAGMA table_info(pb_clients)").fetchall()]:
+            run(db, f"ALTER TABLE pb_clients ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+    run(db, f"""CREATE TABLE IF NOT EXISTS pb_linkedin (
+        lead_id BIGINT PRIMARY KEY, stage TEXT NOT NULL, score INTEGER NOT NULL DEFAULT 0, why TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)""")
     run(db, f"""CREATE TABLE IF NOT EXISTS pb_questions (
         id {identity} PRIMARY KEY, text TEXT NOT NULL, play TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
     run(db, f"""CREATE TABLE IF NOT EXISTS pb_checks (
@@ -443,6 +451,7 @@ def more(db, run):
         last = run(db, """SELECT u.item_id, u.created_at, g.state FROM pb_client_updates u LEFT JOIN growth_items g ON g.id=u.item_id
                           WHERE u.client_id=? ORDER BY u.id DESC LIMIT 1""", (c["id"],)).fetchone()
         c["last_update"] = dict(last) if last else None
+        c["channel"] = client_channel(c)
         flag_days = rule_int(db, run, "client_flag", 10)
         since = (last["created_at"] if last else c["created_at"]) or ""
         try:
@@ -461,7 +470,11 @@ def more(db, run):
             q["checks"][c["engine"]] = dict(c)
         questions.append(q)
     pages = [dict(r) for r in run(db, "SELECT * FROM pb_pages ORDER BY id DESC").fetchall()]
-    return {"events": events, "clients": clients, "client_updates": {str(k): v for k, v in updates.items()}, "questions": questions, "pages": pages,
+    try:
+        linkedin = linkedin_list(db, run)
+    except Exception:
+        linkedin = {"items": [], "waiting": 0, "cap": 0}
+    return {"linkedin": linkedin, "events": events, "clients": clients, "client_updates": {str(k): v for k, v in updates.items()}, "questions": questions, "pages": pages,
             "engines": [{"name": e, "connected": e == "Gemini" and bool(os.environ.get("GEMINI_API_KEY"))} for e in ENGINES]}
 
 
@@ -508,12 +521,38 @@ def add_client(db, run, payload):
     service = payload.get("service")
     if service not in SERVICES:
         raise ValueError("Choose the offering this client project uses.")
-    email = _text(payload, "email", 200)
-    if not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email):
-        raise ValueError("Enter the contact's email: weekly updates are sent to it.")
+    email, phone, linkedin = _contact_fields(payload)
     name = _text(payload, "name", 120, True)
-    run(db, "INSERT INTO pb_clients (name, project, service, contact, email, country, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (name, _text(payload, "project", 120), service, _text(payload, "contact", 120), email, _text(payload, "country", 60) or "India", stamp()))
+    run(db, "INSERT INTO pb_clients (name, project, service, contact, email, phone, linkedin, country, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (name, _text(payload, "project", 120), service, _text(payload, "contact", 120), email, phone, linkedin, _text(payload, "country", 60) or "India", stamp()))
+    return snapshot(db, run)
+
+
+def _contact_fields(payload):
+    email, phone, linkedin = _text(payload, "email", 200), _text(payload, "phone", 40), _text(payload, "linkedin", 300)
+    if email and not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email):
+        raise ValueError("Enter a valid email, or leave it empty.")
+    if phone and not re.fullmatch(r"\+?[\d\s()-]{7,20}", phone):
+        raise ValueError("Enter the phone with its country code, e.g. +91 98480 12345, or leave it empty.")
+    if linkedin and not re.fullmatch(r"https://([a-z]{2,3}\.)?linkedin\.com/\S+", linkedin):
+        raise ValueError("Paste the LinkedIn profile link (https://www.linkedin.com/in/…), or leave it empty.")
+    return email, phone, linkedin
+
+
+def client_channel(c):
+    """Where a client's update goes: email, else WhatsApp to the phone, else LinkedIn, else nobody yet."""
+    return "Email" if c.get("email") else "WhatsApp" if c.get("phone") else "LinkedIn" if c.get("linkedin") else ""
+
+
+def save_client(db, run, client_id, payload):
+    """Add or fix a client's contact (the 'Find a contact' item)."""
+    client_id = _id(db, run, "pb_clients", client_id)
+    email, phone, linkedin = _contact_fields(payload)
+    contact = _text(payload, "contact", 120)
+    if not (email or phone or linkedin):
+        raise ValueError("Add at least an email, a phone number or a LinkedIn link.")
+    run(db, "UPDATE pb_clients SET contact=CASE WHEN ?<>'' THEN ? ELSE contact END, email=?, phone=?, linkedin=? WHERE id=?",
+        (contact, contact, email, phone, linkedin, client_id))
     return snapshot(db, run)
 
 
@@ -528,6 +567,9 @@ def _update_template(client, stats, note):
 def draft_update(db, run, client_id, payload, ask=None):
     client_id = _id(db, run, "pb_clients", client_id)
     client = dict(run(db, "SELECT * FROM pb_clients WHERE id=?", (client_id,)).fetchone())
+    channel = client_channel(client)
+    if not channel:
+        raise ValueError("This client has no email, phone or LinkedIn yet. Add one first.")
     stats = payload.get("stats") if isinstance(payload, dict) else None
     if not isinstance(stats, list) or not 1 <= len(stats) <= 3 or not all(isinstance(x, list) and len(x) == 2 and all(isinstance(y, str) and 0 < len(y.strip()) <= 60 for y in x) for x in stats):
         raise ValueError("Give one to three numbers, each with a short label.")
@@ -550,8 +592,8 @@ def draft_update(db, run, client_id, payload, ask=None):
         except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError, AttributeError):
             pass  # the plain template stands
     cur = run(db, """INSERT INTO growth_items (service, kind, lead_id, title, body, owner, channel, label, due, due_time, state, revision, created_at, updated_at)
-                     VALUES (?, 'outreach', NULL, ?, ?, '', 'Email', 'Account', '', '', 'pending', 1, ?, ?) RETURNING id""",
-              (client["service"], subject, body, stamp(), stamp()))
+                     VALUES (?, 'outreach', NULL, ?, ?, '', ?, 'Account', '', '', 'pending', 1, ?, ?) RETURNING id""",
+              (client["service"], subject, body if channel == "Email" else re.sub(r"\n?The Voxel1 team\s*$", "", body).strip() + "\n— Voxel1", channel, stamp(), stamp()))
     item_id = cur.fetchone()["id"]
     run(db, "INSERT INTO pb_client_updates (client_id, item_id, stats_json, note, created_at) VALUES (?, ?, ?, ?, ?)",
         (client_id, item_id, json.dumps(stats), note, stamp()))
@@ -622,3 +664,99 @@ def weekly_tick(db, run, today=None, ask=None, reserve=None):
         # Record a failed try so one broken question does not block the others all week.
         run(db, "INSERT INTO pb_checks (question_id, engine, named, named_instead, answer, checked_at) VALUES (?, 'Gemini', 0, '', 'Check failed; tried again next week.', ?)", (due["id"], stamp()))
         return 0
+
+
+
+# ---------- LinkedIn route: leads with no email or phone, only when there is real potential ----------
+DECIDES = re.compile(r"\b(head|director|chief|vp|vice president|gm|general manager|founder|owner|md|managing|president|partner|ceo|cto|coo|principal|plant manager|bim manager|design manager|project director)\b", re.I)
+LI_STAGES = ("to_connect", "request_sent", "connected", "talking", "moved", "dropped", "skipped")
+SHORT_OFFER = {"rebar": "rebar models, BBS and shop drawings for precast and site work", "vitals": "weekly site capture checked against the model",
+               "xim": "drawings, quantities and checks from one model", "bim": "BIM modelling and coordination on live projects",
+               "agents": "AI agents that check BIM models and drawings", "training": "BIM assessments and training on real project work"}
+
+
+def lead_potential(db, run, lead):
+    """A score from what we already know (no paid lookups): decision-maker title, company size, a play's named account."""
+    score, why = 0, []
+    if DECIDES.search(lead.get("contact_title") or ""):
+        score += 2; why.append(lead["contact_title"])
+    try:
+        size = int(str(lead.get("company_size") or "0").replace(",", "") or 0)
+    except ValueError:
+        size = 0
+    if size >= 200:
+        score += 2; why.append(f"{size} people")
+    elif size >= 50:
+        score += 1; why.append(f"{size} people")
+    name = (lead.get("company") or "").strip().lower()
+    for p in plays(db, run):
+        if name and any(a["name"].strip().lower() == name for a in p["accounts"]):
+            score += 3; why.append(f"named account in {p['code']}")
+            break
+    return score, why
+
+
+def _li_drafts(lead):
+    first = (lead.get("contact_name") or "").split(" ")[0] or "there"
+    offer = SHORT_OFFER.get(lead.get("service"), "BIM and construction delivery")
+    note = f"Hi {first}, I'm with Voxel1. We help teams like {lead.get('company') or 'yours'} with {offer}. Would be glad to connect."
+    message = (f"Thanks for connecting, {first}. We do {offer}, and we can start with a free proof of concept on one part of a live project. "
+               f"Would that be useful for {lead.get('company') or 'your team'}? If so, what's the best email to send the details to?")
+    return note[:300], message[:1000]
+
+
+def scan_linkedin(db, run, limit=200):
+    """Look at leads archived for having no email: keep the promising ones with a LinkedIn profile on the LinkedIn route."""
+    if not rule(db, run, "linkedin_potential")[0]:
+        return 0
+    rows = run(db, """SELECT l.* FROM leads l WHERE l.review_reason='no_contact' AND COALESCE(l.phone, '')='' AND COALESCE(l.contact_phone, '')=''
+                      AND NOT EXISTS (SELECT 1 FROM pb_linkedin x WHERE x.lead_id=l.id) ORDER BY l.id LIMIT ?""", (limit,)).fetchall()
+    n = 0
+    for r in rows:
+        lead = dict(r)
+        score, why = lead_potential(db, run, lead)
+        good = bool(lead.get("contact_linkedin")) and score >= 2
+        note, message = _li_drafts(lead) if good else ("", "")
+        run(db, "INSERT INTO pb_linkedin (lead_id, stage, score, why, note, message, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (lead["id"], "to_connect" if good else "skipped", score, ", ".join(why), note, message, stamp()))
+        n += int(good)
+    return n
+
+
+def linkedin_list(db, run):
+    rows = run(db, """SELECT x.*, l.company, l.contact_name, l.contact_title, l.contact_linkedin, l.company_linkedin, l.country, l.service
+                      FROM pb_linkedin x JOIN leads l ON l.id=x.lead_id WHERE x.stage NOT IN ('skipped') ORDER BY x.score DESC, x.lead_id""").fetchall()
+    out = [dict(r) for r in rows]
+    # Only today's allowance of new requests is offered; the rest wait their turn.
+    cap = rule_int(db, run, "linkedin_daily", 10)
+    today = stamp()[:10]
+    sent_today = sum(1 for r in out if r["stage"] == "request_sent" and (r["updated_at"] or "")[:10] == today)
+    left = max(0, cap - sent_today)
+    shown, waiting = [], 0
+    for r in out:
+        if r["stage"] == "to_connect":
+            if left > 0:
+                shown.append(r); left -= 1
+            else:
+                waiting += 1
+        else:
+            shown.append(r)
+    return {"items": shown, "waiting": waiting, "cap": cap}
+
+
+def linkedin_step(db, run, lead_id, payload):
+    """Move a lead along the LinkedIn route; 'email' moves them into the normal email flow."""
+    row = run(db, "SELECT * FROM pb_linkedin WHERE lead_id=?", (lead_id,)).fetchone() if type(lead_id) is int else None
+    if not row:
+        raise ValueError("That lead is not on the LinkedIn route.")
+    stage = payload.get("stage") if isinstance(payload, dict) else None
+    if stage == "email":
+        email = _text(payload, "email", 200, True)
+        if not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email):
+            raise ValueError("Enter a valid email.")
+        run(db, "UPDATE leads SET email=?, review_decision='active', review_reason='', updated_at=? WHERE id=?", (email, stamp(), lead_id))
+        stage = "moved"
+    if stage not in LI_STAGES:
+        raise ValueError("Choose the next step.")
+    run(db, "UPDATE pb_linkedin SET stage=?, updated_at=? WHERE lead_id=?", (stage, stamp(), lead_id))
+    return snapshot(db, run)

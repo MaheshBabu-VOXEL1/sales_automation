@@ -251,15 +251,82 @@ class MoreTests(unittest.TestCase):
         playbook.set_rule(self.db, run, {"key": "weekly_check", "on": False})
         self.assertEqual(playbook.weekly_tick(self.db, run, monday + datetime.timedelta(days=7), ask=ask), 0)
 
-    def test_client_needs_an_email(self):
+    def test_client_update_goes_out_on_the_channel_the_client_has(self):
+        out = playbook.add_client(self.db, run, {"name": "Phone Only", "service": "vitals", "contact": "Ravi", "phone": "+91 98480 12345"})
+        cid = out["clients"][0]["id"]
+        self.assertEqual(out["clients"][0]["channel"], "WhatsApp")
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+            item_id = playbook.draft_update(self.db, run, cid, {"stats": [["90%", "captured"]]})["new_item"]
+        self.assertEqual(run(self.db, "SELECT channel FROM growth_items WHERE id=?", (item_id,)).fetchone()["channel"], "WhatsApp")
+
+    def test_client_with_no_contact_waits_for_one(self):
+        out = playbook.add_client(self.db, run, {"name": "No Contact", "service": "bim"})
+        cid = out["clients"][0]["id"]
+        self.assertEqual(out["clients"][0]["channel"], "")
         with self.assertRaises(ValueError):
-            playbook.add_client(self.db, run, {"name": "No Mail", "service": "bim"})
+            playbook.draft_update(self.db, run, cid, {"stats": [["1", "x"]]})
+        with self.assertRaises(ValueError):
+            playbook.save_client(self.db, run, cid, {})
+        with self.assertRaises(ValueError):
+            playbook.save_client(self.db, run, cid, {"linkedin": "https://evil.example/in/x"})
+        out = playbook.save_client(self.db, run, cid, {"linkedin": "https://www.linkedin.com/in/someone", "contact": "Asha"})
+        self.assertEqual((out["clients"][0]["channel"], out["clients"][0]["contact"]), ("LinkedIn", "Asha"))
 
     def test_page_needs_a_real_link(self):
         out = playbook.add_page(self.db, run, {"title": "BBS reconciliation", "url": "https://voxel1.com/bbs", "status": "Live"})
         self.assertEqual(out["pages"][0]["status"], "Live")
         with self.assertRaises(ValueError):
             playbook.add_page(self.db, run, {"title": "X", "url": "javascript:alert(1)"})
+
+
+class LinkedInRouteTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
+        run(self.db, """CREATE TABLE leads (id INTEGER PRIMARY KEY, service TEXT, company TEXT, status TEXT, review_decision TEXT, review_reason TEXT,
+            discovered_at TEXT, updated_at TEXT, email TEXT, phone TEXT, contact_phone TEXT, contact_name TEXT, contact_title TEXT,
+            contact_linkedin TEXT, company_linkedin TEXT, company_size TEXT, country TEXT)""")
+        run(self.db, "CREATE TABLE outlook_queue (recipient TEXT, subject TEXT, service TEXT, state TEXT, attempted_at TEXT, created_at TEXT)")
+        run(self.db, "CREATE TABLE own_posts (title TEXT, state TEXT, updated_at TEXT)")
+        run(self.db, "CREATE TABLE growth_items (id INTEGER PRIMARY KEY, state TEXT)")
+        playbook.init(self.db, run, "INTEGER")
+
+    def lead(self, **kw):
+        row = {"service": "rebar", "company": "Acme", "status": "new", "review_decision": "archived", "review_reason": "no_contact", "discovered_at": "2026-11-27",
+               "updated_at": "", "email": None, "phone": "", "contact_phone": "", "contact_name": "Asha Rao", "contact_title": "", "contact_linkedin": "",
+               "company_linkedin": "", "company_size": "", "country": "India", **kw}
+        run(self.db, f"INSERT INTO leads ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+        return run(self.db, "SELECT max(id) AS id FROM leads").fetchone()["id"]
+
+    def test_only_promising_leads_with_a_profile_go_on_the_route(self):
+        good = self.lead(company="PSP Projects", contact_title="Head of Precast", company_size="800", contact_linkedin="https://www.linkedin.com/in/x")
+        self.lead(company="Tiny Co", contact_title="Engineer", company_size="12", contact_linkedin="https://www.linkedin.com/in/y")
+        self.lead(company="Big No Profile", contact_title="Director", company_size="900")
+        self.assertEqual(playbook.scan_linkedin(self.db, run), 1)
+        self.assertEqual(playbook.scan_linkedin(self.db, run), 0)  # each lead is looked at once
+        items = playbook.linkedin_list(self.db, run)["items"]
+        self.assertEqual([i["lead_id"] for i in items], [good])
+        self.assertIn("named account in R1", items[0]["why"])
+        self.assertLessEqual(len(items[0]["note"]), 300)
+
+    def test_daily_cap_and_moving_to_email(self):
+        ids = [self.lead(company=f"Co {i}", contact_title="Director", company_size="500", contact_linkedin=f"https://www.linkedin.com/in/{i}") for i in range(4)]
+        playbook.set_rule(self.db, run, {"key": "linkedin_daily", "value": "2"})
+        playbook.scan_linkedin(self.db, run)
+        listing = playbook.linkedin_list(self.db, run)
+        self.assertEqual((len(listing["items"]), listing["waiting"]), (2, 2))
+        playbook.linkedin_step(self.db, run, ids[0], {"stage": "request_sent"})
+        playbook.linkedin_step(self.db, run, ids[0], {"stage": "connected"})
+        with self.assertRaises(ValueError):
+            playbook.linkedin_step(self.db, run, ids[0], {"stage": "email", "email": "nope"})
+        playbook.linkedin_step(self.db, run, ids[0], {"stage": "email", "email": "asha@co0.example"})
+        lead = run(self.db, "SELECT email, review_decision, review_reason FROM leads WHERE id=?", (ids[0],)).fetchone()
+        self.assertEqual(tuple(lead), ("asha@co0.example", "active", ""))
+
+    def test_switched_off_means_no_route(self):
+        self.lead(contact_title="Director", company_size="500", contact_linkedin="https://www.linkedin.com/in/z")
+        playbook.set_rule(self.db, run, {"key": "linkedin_potential", "on": False})
+        self.assertEqual(playbook.scan_linkedin(self.db, run), 0)
 
 
 if __name__ == "__main__":

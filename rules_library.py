@@ -19,6 +19,8 @@ LIBRARY = [
 
     ("leads_email", "Leads", "Verified email", "A lead is kept only with a verified work email", "fixed", "Lead search", "Unverified addresses bounce and hurt the sending domain.", ""),
     ("daily_leads", "Leads", "New leads a day", "5", "number", "Lead search", "Your setting.", ""),
+    ("linkedin_daily", "Leads", "LinkedIn requests a day", "10", "number", "LinkedIn route", "LinkedIn limits invitations (about 100 a week); a few personal ones a day stay safe.", "https://www.linkedin.com/help/linkedin/answer/a5571946"),
+    ("linkedin_potential", "Leads", "LinkedIn route for", "Leads with no email or phone go to LinkedIn only when they have a profile and real potential (decision-maker, size, or a play account); the rest stay out of the way", "toggle", "LinkedIn route", "Keeps your team's list to the leads worth it.", ""),
     ("no_clients_cold", "Leads", "Clients are not cold leads", "Never send a first-contact email to a company that is already a client", "toggle", "Sending", "Avoids cold-emailing your own clients.", ""),
 
     ("email_words", "Emails", "Most words in an email", "100", "number", "Email writer", "Gong: top cold emails are 50–100 words. Hunter (34M emails): shorter gets more replies.", "https://hunter.io/blog/cold-email-word-count"),

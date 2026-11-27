@@ -571,7 +571,7 @@ def persist_discovery(service, discovery, cursor=None):
                  company.get("match_reason", ""), company.get("ai_reason", "") if screened else "", company.get("ai_model", "") if screened else "", now() if screened else "", now(), now(),
                  *(company.get(field, "") for field in provider_search.LEAD_EXTRA_FIELDS)))
             lead_id = existing["id"] if existing else run(db, "SELECT id FROM leads WHERE service=? AND source_id=?", (service, company["source_id"])).fetchone()["id"]
-            if company.get("no_contact") and not company.get("email"):
+            if company.get("no_contact") and not company.get("email") and not (company.get("phone") or company.get("contact_phone")):
                 # No verified email: kept hidden so the company is never shown and never looked up (paid) again.
                 run(db, "UPDATE leads SET review_decision='archived', review_reason='no_contact', reviewed_at=?, updated_at=? WHERE id=? AND email IS NULL",
                     (now(), now(), lead_id))
@@ -1217,6 +1217,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(502, {"error": str(exc)})
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
+        if parts[:3] == ["api", "playbook", "linkedin"] and len(parts) == 4 and parts[3].isdigit():
+            try:
+                with connect() as db:
+                    return self.respond(200, playbook.linkedin_step(db, run, int(parts[3]), self.read_json()))
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
         if parts[:2] == ["api", "playbook"] and len(parts) in (3, 4, 5) and parts[2] in ("events", "clients", "questions", "pages"):
             # Events, client projects and their weekly update, questions buyers ask (checked in Gemini), answer pages.
             try:
@@ -1225,6 +1231,8 @@ class Handler(BaseHTTPRequestHandler):
                     kind, rest = parts[2], parts[3:]
                     if not rest:
                         out = {"events": playbook.add_event, "clients": playbook.add_client, "questions": playbook.add_question, "pages": playbook.add_page}[kind](db, run, payload)
+                    elif kind == "clients" and len(rest) == 1 and rest[0].isdigit():
+                        out = playbook.save_client(db, run, int(rest[0]), payload)
                     elif kind == "events" and len(rest) == 1 and rest[0].isdigit():
                         out = playbook.save_event(db, run, int(rest[0]), payload)
                     elif kind == "clients" and rest[1:] == ["update"] and rest[0].isdigit():
@@ -1612,6 +1620,8 @@ def record_heartbeat(error: str = "") -> None:
 
 
 def _playbook_tick() -> None:
+    with connect() as db:
+        playbook.scan_linkedin(db, run)
     with connect() as db:
         playbook.weekly_tick(db, run, reserve=lambda: reserve_ai_draft(operation="visibility_check"))
 

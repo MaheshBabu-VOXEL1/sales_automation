@@ -428,7 +428,7 @@ const emailDecision = (l) => l.email_list || "";
 const contacted = (l) => S.growth.items.some((i) => i.lead_id === l.id && i.kind === "outreach" && i.state === "done");
 function leadFilter(l) {
   const active = (l.review_decision || "active") === "active";
-  if (!String(l.email || "").includes("@")) return false;
+  if (!String(l.email || "").includes("@") && !(l.contact_phone || l.phone)) return false;
   // The latest decision wins: approving a lead rejected the old way (review step) brings it back.
   if (l.review_reason === "no_contact") return false;
   const rejected = emailDecision(l) === "rejected" || (!active && emailDecision(l) !== "approved");
@@ -525,9 +525,11 @@ function leadList() {
   const offer = `<select id="lead-svc" class="lead-svc" aria-label="Filter by offering">${[["all", "All offerings"], ...SERVICES.map((s) => [s.id, s.name])]
     .map(([v, label]) => `<option value="${v}" ${S.lsvc === v ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
   // Leads is only the decision (sir, 26 Nov): To review, Approved, Rejected. Who was emailed is in Emails > Sent.
-  if (!["active", "approved", "rejected"].includes(S.lf)) S.lf = "active";
-  const status = [["active", "To review"], ["approved", "Approved"], ["rejected", "Rejected"]]
-    .map(([v, label]) => { const n = count(shown, v); return `<button type="button" data-lf="${v}" aria-pressed="${S.lf === v}">${label}${n ? `<span>${n}</span>` : ""}</button>`; }).join("");
+  if (!["active", "approved", "rejected", "linkedin"].includes(S.lf)) S.lf = "active";
+  const liCount = (S.pb?.linkedin?.items || []).filter((x) => !["moved", "dropped"].includes(x.stage)).length;
+  const status = [["active", "To review"], ["approved", "Approved"], ["rejected", "Rejected"], ["linkedin", "LinkedIn"]]
+    .map(([v, label]) => { const n = v === "linkedin" ? liCount : count(shown, v); return `<button type="button" data-lf="${v}" aria-pressed="${S.lf === v}">${label}${n ? `<span>${n}</span>` : ""}</button>`; }).join("");
+  if (S.lf === "linkedin") return `<header class="std-top"><nav class="own-seg" aria-label="Lead status">${status}</nav></header><section class="panel lead-list pb">${pbLinkedinList()}</section>`;
   // The team's search tools live on their own page, out of sir's way (sir, 21 Nov: no dashboard, no Find companies).
   if (S.leadTools) return leadTools(all);
   // A tapped line opens that lead's details, like a drawing in the Drawing Register app (sir, 21 Nov).
@@ -1017,14 +1019,19 @@ const PB_ICON = Object.fromEntries(Object.keys(PB_PATHS).map((k) => [k, pbSvg(k)
 function pbWaiting() {
   const emails = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => i.state === "pending" && (i.body || "").trim()).sort(byDue).map((i) => ({ key: `e${i.id}`, i }));
   const posts = (S.growth.own_posts || []).filter((p) => p.state === "draft").map((p) => ({ key: `p${p.id}`, p }));
-  return [...emails, ...posts];
+  const contacts = (S.pb?.clients || []).filter((c) => !c.channel).map((c) => ({ key: `c${c.id}`, c }));
+  return [...emails, ...posts, ...contacts];
 }
 function pbWaitRow(w, next) {
   const open = S.pbOpen === w.key, nx = `data-next="${esc(next || "")}"`;
   let ic, title, sub, body = "";
+  if (w.c) {
+    const c = w.c;
+    return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="pb-open" data-key="${w.key}" aria-expanded="${open}"><span class="pb-ic">${pbSvg("user")}</span><span class="pb-rm"><b>Find a contact at ${esc(c.name)}</b><small>Client${c.project ? " · " + esc(c.project) : ""} · no email, phone or LinkedIn, so no weekly update yet</small></span><span class="pb-chev">›</span></button>${open ? `<div class="pb-body">${pbContactForm(c)}</div>` : ""}</div>`;
+  }
   if (w.i) {
     const i = w.i, l = i.lead_id ? lead(i.lead_id) : null, cl = pbClientOf(i.id), name = l?.contact_name || l?.company || (cl ? `${cl.contact || cl.name}${cl.contact ? ", " + cl.name : ""}` : "No lead linked");
-    ic = PB_ICON.mail; title = i.title; sub = `${cl ? "Client update" : "Email"} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${svc(i.service)?.code || ""}`;
+    ic = PB_ICON.mail; title = i.title; sub = `${cl ? `Client update${i.channel !== "Email" ? " by " + i.channel : ""}` : "Email"} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${svc(i.service)?.code || ""}`;
     if (open) body = `<div class="pb-body">${emWho(i)}<div class="em-text">${esc(i.body.trim())}</div>
       <div class="pb-btns"><button type="button" class="pb-btn" data-item="reject" data-id="${i.id}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-item="approve" data-id="${i.id}" ${nx} data-busy="Approving…">Approve</button></div>
       <p class="pb-hint">To change the wording, edit it in Emails.</p></div>`;
@@ -1113,6 +1120,23 @@ function pbRulesView(pb) {
     ${areas.map((area) => { const list = all.filter((r) => r.area === area), open = S.pbRuleArea === area;
       return `<div class="pb-rarea${open ? " open" : ""}"><button type="button" class="pb-rarea-h" data-act="pb-rule-area" data-area="${esc(area)}"><b>${esc(area)}</b><small>${list.length} ${list.length === 1 ? "rule" : "rules"}${list.some((r) => !r.on) ? ` · ${list.filter((r) => !r.on).length} off` : ""}</small><span class="pb-chev">›</span></button>${open ? list.map(rowOf).join("") : ""}</div>`; }).join("")}</section>`;
 }
+// LinkedIn route (27 Nov 2026): leads with no email or phone but real potential. LinkedIn has no messaging API,
+// so each note is one tap: it opens their profile and copies the text; the step is recorded here.
+const LI_STEP = { to_connect: "To connect", request_sent: "Request sent", connected: "Connected", talking: "Talking", moved: "Moved to email", dropped: "Dropped" };
+function pbLinkedinList() {
+  const li = S.pb?.linkedin || { items: [], waiting: 0, cap: 0 }, open = li.items.filter((x) => !["moved", "dropped"].includes(x.stage));
+  const card = (x) => {
+    const step = x.stage, act = (stage, label, pri) => `<button type="button" class="pb-btn${pri ? " pri" : ""}" data-act="li-step" data-id="${x.lead_id}" data-step="${stage}" data-busy="…">${label}</button>`;
+    let body = "";
+    if (step === "to_connect") body = `<p class="pb-linote">${esc(x.note)}</p><div class="pb-btns"><button type="button" class="pb-btn" data-act="li-step" data-id="${x.lead_id}" data-step="skipped">Skip</button><button type="button" class="pb-btn pri" data-act="li-open" data-id="${x.lead_id}" data-busy="…">Open LinkedIn, copy note</button></div>`;
+    else if (step === "request_sent") body = `<div class="pb-btns">${act("dropped", "No answer")}${act("connected", "They accepted", true)}</div>`;
+    else if (step === "connected") body = `<p class="pb-linote">${esc(x.message)}</p><div class="pb-btns one"><button type="button" class="pb-btn pri" data-act="li-msg" data-id="${x.lead_id}" data-busy="…">Open LinkedIn, copy message</button></div>`;
+    else body = `<form class="pb-form" data-pbform="liemail:${x.lead_id}"><label><span>Their email, once they share it</span><input name="email" type="email" required placeholder="name@company.com"></label><div class="pb-btns"><button type="button" class="pb-btn" data-act="li-step" data-id="${x.lead_id}" data-step="dropped">Not interested</button><button type="submit" class="pb-btn pri">Move to email</button></div></form>`;
+    return `<div class="pb-rrow"><div class="pb-rhead"><span class="pb-rmain"><b>${esc(x.contact_name || "Someone")} · ${esc(x.company)}</b><small class="pb-rval">${esc([x.contact_title, x.country].filter(Boolean).join(" · "))}</small><small class="pb-ruse">Why: ${esc(x.why || "promising")}</small></span><span class="pb-sc">${LI_STEP[step] || step}</span></div><div class="pb-rbody">${body}</div></div>`;
+  };
+  return `<p class="pb-hint" style="margin:4px 0 10px">Leads with no email or phone go here only when they look worth it. Up to ${li.cap} new requests a day${li.waiting ? `; ${li.waiting} more wait for the next days` : ""}. Others with no contact are left out of your way.</p>`
+    + (open.length ? open.map(card).join("") : `<p class="pb-empty">Nobody on the LinkedIn route right now.</p>`);
+}
 // ---------- Clients, Visibility, Events (27 Nov 2026) ----------
 const pbClientOf = (itemId) => { const cid = S.pb?.client_updates?.[String(itemId)]; return cid ? (S.pb.clients || []).find((c) => c.id === cid) : null; };
 const pbSeg = (act, list, cur) => list.map(([id, label, n]) => `<button type="button" data-act="${act}" data-tab="${id}" aria-pressed="${cur === id}">${label}${n ? `<span>${n}</span>` : ""}</button>`).join("");
@@ -1161,21 +1185,31 @@ const CL_RHYTHM = [["Every week", [["Monday", "Update email", "One short email p
     ["If unopened twice", "A short call", "The agent flags it; you call.", "You", false]]],
   ["Every month", [["First Monday", "Review meeting", "20 minutes: numbers against plan, what's next.", "You", true], ["Month end", "Value so far", "One page: issues caught, days saved, since we started.", "Agent", false]]],
   ["Every quarter", [["Quarter start", "Their next project", "Ask about the next launch; offer a free POC.", "You", true], ["When it's going well", "Case study and one intro", "Feature the project with their sign-off; ask for one introduction.", "You", true]]]];
+function pbContactForm(c) {
+  return `<form class="pb-form" data-pbform="contact:${c.id}" style="margin-top:6px"><p class="pb-hint" style="grid-column:1/-1;margin:0">No email, phone or LinkedIn for ${esc(c.name)} yet. Add any one and their weekly update goes there.</p>
+    <label class="half"><span>Contact</span><input name="contact" value="${esc(c.contact || "")}" maxlength="120"></label><label class="half"><span>Email</span><input name="email" type="email" maxlength="200"></label>
+    <label class="half"><span>Phone (WhatsApp)</span><input name="phone" maxlength="40" placeholder="+91 …"></label><label class="half"><span>LinkedIn</span><input name="linkedin" maxlength="300" placeholder="https://www.linkedin.com/in/…"></label>
+    <div class="pb-btns one"><button type="submit" class="pb-btn pri">Save contact</button></div></form>`;
+}
 function clientsPage() {
   const pb = S.pb || {}, clients = pb.clients || [], updates = pb.client_updates || {};
   const pending = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => updates[String(i.id)] && i.state === "pending").map((i) => ({ key: `e${i.id}`, i }));
   const tab = ["week", "clients", "rhythm"].includes(S.clTab) ? S.clTab : "week";
   let body = "";
-  if (tab === "week") body = (pending.length ? `<p class="pb-hint" style="margin-top:12px">Approve and they go out from Emails → Approved with Outlook, to each client's contact.</p>` + pending.map((w, n) => pbWaitRow(w, (pending[n + 1] || pending[n - 1] || {}).key)).join("")
+  const ready = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => updates[String(i.id)] && i.state === "approved" && i.channel !== "Email");
+  const readyHtml = ready.length ? `<p class="pb-phase">Approved · ready to send</p>` + ready.map((i) => { const c = pbClientOf(i.id);
+    return `<div class="pb-rrow"><div class="pb-rhead"><span class="pb-rmain"><b>${esc(i.title)}</b><small class="pb-rval">To ${esc(c?.contact || c?.name || "")} on ${esc(i.channel)}</small></span><button type="button" class="pb-btn pri" style="height:36px;padding:0 12px" data-act="cl-send" data-id="${i.id}" data-busy="…">${i.channel === "WhatsApp" ? "Open WhatsApp" : "Copy, open LinkedIn"}</button></div></div>`; }).join("") : "";
+  if (tab === "week") body = readyHtml + (pending.length ? `<p class="pb-hint" style="margin-top:12px">Approve them here. Email updates go out with Outlook from Emails → Approved; WhatsApp and LinkedIn ones show above, one tap to send.</p>` + pending.map((w, n) => pbWaitRow(w, (pending[n + 1] || pending[n - 1] || {}).key)).join("")
     : `<p class="pb-empty">No updates waiting. Open Clients and tap “Write this week's update”.</p>`);
   else if (tab === "clients") body = pbForm("client", "Add a client project", [{ name: "name", label: "Client", req: true, ph: "My Home" }, { name: "project", label: "Project", ph: "Vyoma towers" },
-      { name: "service", label: "Offering", options: SERVICES.map((x) => [x.id, x.name]) }, { name: "contact", label: "Contact", half: true, ph: "Srinivas M" }, { name: "email", label: "Contact email", half: true, req: true, ph: "name@company.com" }, { name: "country", label: "Country", ph: "India" }])
+      { name: "service", label: "Offering", options: SERVICES.map((x) => [x.id, x.name]) }, { name: "contact", label: "Contact", half: true, ph: "Srinivas M" }, { name: "email", label: "Email", half: true, ph: "name@company.com" },
+      { name: "phone", label: "Phone (WhatsApp)", half: true, ph: "+91 98480 12345" }, { name: "linkedin", label: "LinkedIn", half: true, ph: "https://www.linkedin.com/in/…" }, { name: "country", label: "Country", ph: "India" }])
     + (clients.length ? clients.map((c) => { const lu = c.last_update, open = S.clOpen === c.id;
-      return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="cl-open" data-id="${c.id}"><span class="pb-ic">${pbSvg("user")}</span><span class="pb-rm"><b>${esc(c.name)}${c.project ? " · " + esc(c.project) : ""}</b><small>${esc(svc(c.service)?.name || c.service)} · ${esc(c.contact || "no contact")}${c.email ? "" : " · no email yet"}</small></span>${c.overdue_days ? `<span class="pb-pill warn">No update for ${c.overdue_days} days</span>` : `<span class="pb-pill${lu?.state === "done" ? " on" : ""}">${lu ? { pending: "Update waiting", approved: "Update approved", done: "Update sent", rejected: "Update rejected" }[lu.state] || "Update drafted" : "No update yet"}</span>`}</button>
+      return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="cl-open" data-id="${c.id}"><span class="pb-ic">${pbSvg("user")}</span><span class="pb-rm"><b>${esc(c.name)}${c.project ? " · " + esc(c.project) : ""}</b><small>${esc(svc(c.service)?.name || c.service)} · ${esc(c.contact || "no contact")} · ${c.channel ? `updates by ${c.channel}` : "no contact yet"}</small></span>${!c.channel ? `<span class="pb-pill warn">Needs a contact</span>` : c.overdue_days ? `<span class="pb-pill warn">No update for ${c.overdue_days} days</span>` : `<span class="pb-pill${lu?.state === "done" ? " on" : ""}">${lu ? { pending: "Update waiting", approved: "Update approved", done: "Update sent", rejected: "Update rejected" }[lu.state] || "Update drafted" : "No update yet"}</span>`}</button>
         ${open ? pbForm(`update:${c.id}`, "This week's update", [{ name: "v1", label: "Number", half: true, req: true, ph: "96%", max: 60 }, { name: "l1", label: "What it is", half: true, req: true, ph: "of spaces captured", max: 60 },
           { name: "v2", label: "Number", half: true, ph: "+2 days", max: 60 }, { name: "l2", label: "What it is", half: true, ph: "ahead of plan", max: 60 }, { name: "v3", label: "Number", half: true, ph: "14", max: 60 }, { name: "l3", label: "What it is", half: true, ph: "clashes caught", max: 60 },
           { name: "note", label: "What happened and the value", area: true, ph: "Level 15 slab is 2 days ahead; 14 sleeve clashes caught before the pour." }], "Draft the email")
-          + (S.pbForm === `update:${c.id}` ? "" : `<div class="pb-body"><button type="button" class="pb-btn pri" style="width:100%" data-act="pb-form" data-form="update:${c.id}">Write this week's update</button></div>`) : ""}</div>`; }).join("")
+          + (!c.channel ? pbContactForm(c) : S.pbForm === `update:${c.id}` ? "" : `<div class="pb-body"><button type="button" class="pb-btn pri" style="width:100%" data-act="pb-form" data-form="update:${c.id}">Write this week's update</button></div>`) : ""}</div>`; }).join("")
       : `<p class="pb-empty">No client projects yet. Tap + to add one.</p>`);
   else body = `<div class="pb-why"><b>Why</b><p>Clients who see the value every week renew, give us their next project and introduce us. Their next project is the cheapest one we will ever win.</p></div>` + pbStepCards(CL_RHYTHM);
   return pbShell("Clients", pbSeg("cl-tab", [["week", "This week", pending.length], ["clients", "Clients", clients.length], ["rhythm", "Rhythm"]], tab), body);
@@ -2899,6 +2933,21 @@ async function act(el) {
       await run(async () => { S.pb = await api(`/api/playbook/events/${ev.id}`, { method: "POST", body: JSON.stringify(body) }); }, null).catch(() => {});
       return;
     }
+    case "li-step": await run(async () => { S.pb = await api(`/api/playbook/linkedin/${d.id}`, { method: "POST", body: JSON.stringify({ stage: d.step }) }); }, null).catch(() => {}); return;
+    case "li-open": case "li-msg": {
+      const x = (S.pb?.linkedin?.items || []).find((y) => String(y.lead_id) === d.id); if (!x) return;
+      try { await navigator.clipboard.writeText(d.act === "li-open" ? x.note : x.message); } catch { /* the text is on screen to copy by hand */ }
+      const url = safeUrl(x.contact_linkedin || x.company_linkedin || ""); if (url) window.open(url, "_blank", "noopener");
+      await run(async () => { S.pb = await api(`/api/playbook/linkedin/${d.id}`, { method: "POST", body: JSON.stringify({ stage: d.act === "li-open" ? "request_sent" : "talking" }) }); }, null).catch(() => {});
+      return;
+    }
+    case "cl-send": {
+      const i = item(Number(d.id)), c = pbClientOf(Number(d.id)); if (!i || !c) return;
+      if (c.channel === "WhatsApp") window.open(`https://wa.me/${String(c.phone).replace(/[^\d]/g, "")}?text=${encodeURIComponent(i.body)}`, "_blank", "noopener");
+      else { try { await navigator.clipboard.writeText(i.body); } catch { /* copy by hand */ } const url = safeUrl(c.linkedin); if (url) window.open(url, "_blank", "noopener"); }
+      await itemAction("complete", i.id, d);
+      return;
+    }
     case "cl-tab": S.clTab = d.tab; S.pbForm = null; render(); return;
     case "cl-open": S.clOpen = S.clOpen === Number(d.id) ? null : Number(d.id); S.pbForm = null; render(); return;
     case "vis-tab": S.visTab = d.tab; S.pbForm = null; render(); return;
@@ -3241,6 +3290,8 @@ document.addEventListener("submit", async (e) => {
       page: () => api("/api/playbook/pages", { method: "POST", body: JSON.stringify(f) }),
       meeting: () => api(`/api/playbook/events/${ref}`, { method: "POST", body: JSON.stringify({ meeting: f }) }),
       prep: () => api(`/api/playbook/events/${ref}`, { method: "POST", body: JSON.stringify({ prep: f }) }),
+      contact: () => api(`/api/playbook/clients/${ref}`, { method: "POST", body: JSON.stringify(f) }),
+      liemail: () => api(`/api/playbook/linkedin/${ref}`, { method: "POST", body: JSON.stringify({ stage: "email", email: f.email }) }),
       update: () => api(`/api/playbook/clients/${ref}/update`, { method: "POST", body: JSON.stringify({ stats: [[f.v1, f.l1], [f.v2, f.l2], [f.v3, f.l3]].filter(([v, l]) => (v || "").trim() && (l || "").trim()), note: f.note || "" }) }),
     }[kind];
     if (!call) return;
