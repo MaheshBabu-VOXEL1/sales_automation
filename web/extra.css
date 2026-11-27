@@ -2087,3 +2087,13 @@ html body .std-top .own-seg.own-seg { padding: 0 8px !important; }
 .pb-it.mrow { grid-template-columns: 70px minmax(0, 1fr) auto; } .pb-mt { padding-top: 3px; font-size: 11.5px; font-weight: 600; line-height: 15px; color: var(--v-navy); }
 button.pb-pill { border: 0; cursor: pointer; font: inherit; font-size: 11px; font-weight: 600; }
 .pb-ic .pb-svg-check { color: #16a34a; } .pb-ic .pb-svg-clock { color: #b45309; }
+
+/* Rules library (27 Nov 2026) */
+.pb-rarea { border-bottom: 1px solid var(--v-line); }
+.pb-rarea-h { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; width: 100%; padding: 12px 0; border: 0; background: none; text-align: left; font: inherit; cursor: pointer; }
+.pb .pb-rarea-h b { font-size: 14.5px; } .pb-rarea-h small { font-size: 12px; color: var(--v-muted); } .pb-rarea.open > .pb-rarea-h .pb-chev { transform: rotate(90deg); }
+.pb-rrow { margin: 0 0 8px; border: 1px solid var(--v-line); border-radius: 12px; } .pb-rrow.open { border-color: var(--v-navy); }
+.pb-rhead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; width: 100%; padding: 10px 12px; border: 0; background: none; text-align: left; font: inherit; cursor: pointer; }
+.pb .pb-rmain b { display: block; font-size: 13.5px; } .pb-rmain small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 17px; color: var(--v-ink-2); }
+.pb-rhead .pb-sc { white-space: nowrap; } .pb-sc.code { background: var(--v-navy-soft); color: var(--v-navy); font-weight: 600; } .pb-sc.you { font-weight: 600; }
+.pb-rbody { padding: 0 12px 12px; } .pb-rbody p { margin: 0 0 6px; font-size: 12.5px; line-height: 18px; color: var(--v-ink-2); } .pb-rsrc { color: var(--v-muted) !important; }

@@ -110,6 +110,22 @@ class RulesAndNotesTests(PlaybookTests):
         self.assertEqual(live["Warm up with ads"], 0)
 
 
+class RuleLibraryTests(unittest.TestCase):
+    def test_every_rule_is_complete_and_honest(self):
+        import rules_library
+        keys = set()
+        for r in playbook.RULES:
+            self.assertNotIn(r["key"], keys); keys.add(r["key"])
+            self.assertIn(r["area"], rules_library.AREAS)
+            self.assertIn(r["status"], ("code", "you", "planned"))
+            self.assertTrue(r["why"])
+            if r["url"]:
+                self.assertTrue(r["url"].startswith("https://"))
+            if r["status"] == "planned":
+                self.assertIn(r["strength"], ("strong", "medium", "weak"))
+        self.assertEqual(next(r for r in playbook.RULES if r["key"] == "workweek")["status"], "planned")
+
+
 class MoreTests(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")

@@ -35,18 +35,9 @@ SEED = [
     ("C2", "Academy", "Engineering colleges", "Free certification track for one batch", "Email · campus visit", [["CEPT University", "Ahmedabad"]]),
 ]
 NOTE_KINDS = ("heard", "said")
-# Rules every play follows. code=1: enforced in code today, so editing it records a change request until the code follows.
-RULES = [
-    ("approval", "Emails and posts", "Nothing goes out until you approve it", 1),
-    ("email_content", "Emails", "No prices, no discounts, no case studies; India, never a city", 1),
-    ("free_poc", "Free POCs and free tools", "Allowed", 0),
-    ("optout", "Every email ends with", "\"If you would rather not hear from us, reply and we will not contact you again.\"", 1),
-    ("leads_email", "Leads", "Kept only with a verified email", 1),
-    ("daily_leads", "Daily lead search", "5 leads a day", 1),
-    ("posts", "Posts", "At most 4 a day, 2 hours apart, offerings mixed", 1),
-    ("ad_spend", "Ad spend", "Only ads you approve", 0),
-    ("agent", "The agent", "Can pause or resume a play, save a note, add an account; never sends or posts", 1),
-]
+# Rules every play follows: researched, sourced, each marked enforced in code, set by you, or not built yet.
+from rules_library import AREAS as RULE_AREAS, LIBRARY as RULE_LIBRARY
+RULES = [dict(zip(("key", "area", "label", "value", "status", "why", "source", "url", "strength"), r)) for r in RULE_LIBRARY]
 # The steps every play follows. live=1: the app does this today; 0: planned, not built yet.
 STEPS = [
     ("Before first contact", [("Day 0", "Research", "Leads finds the company, the people who decide and a verified email.", "Agent", "Web", 1),
@@ -77,9 +68,9 @@ def init(db, run, identity):
         id {identity} PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL, play TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
     run(db, """CREATE TABLE IF NOT EXISTS playbook_rules (
         key TEXT PRIMARY KEY, label TEXT NOT NULL, value TEXT NOT NULL, asked TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)""")
-    for key, label, value, _ in RULES:
-        if not run(db, "SELECT key FROM playbook_rules WHERE key=?", (key,)).fetchone():
-            run(db, "INSERT INTO playbook_rules (key, label, value, asked, updated_at) VALUES (?, ?, ?, '', ?)", (key, label, value, stamp()))
+    for r in RULES:
+        if not run(db, "SELECT key FROM playbook_rules WHERE key=?", (r["key"],)).fetchone():
+            run(db, "INSERT INTO playbook_rules (key, label, value, asked, updated_at) VALUES (?, ?, ?, '', ?)", (r["key"], r["label"], r["value"], stamp()))
     run(db, f"""CREATE TABLE IF NOT EXISTS agent_messages (
         id {identity} PRIMARY KEY, role TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL)""")
     init_more(db, run, identity)
@@ -133,25 +124,27 @@ def messages(db, run, limit=60):
 def rules(db, run):
     stored = {r["key"]: dict(r) for r in run(db, "SELECT key, value, asked FROM playbook_rules").fetchall()}
     out = []
-    for key, label, value, code in RULES:
-        row = stored.get(key, {})
-        out.append({"key": key, "label": label, "value": row.get("value") or value, "asked": row.get("asked") or "", "in_code": bool(code)})
+    for r in RULES:
+        row = stored.get(r["key"], {})
+        # Your edits stick for rules you set; rules in code keep their real value and show the change you asked for.
+        value = row.get("value") if r["status"] == "you" and row.get("value") else r["value"]
+        out.append({**r, "value": value, "asked": row.get("asked") or "", "in_code": r["status"] == "code"})
     return out
 
 
 def set_rule(db, run, payload):
-    """A rule the agent follows is changed at once; a rule enforced in code is recorded as a change request."""
+    """Rules you set change at once; rules in code or not built yet are recorded as a change you asked for."""
     key, value = payload.get("key"), payload.get("value")
-    rule = next((r for r in RULES if r[0] == key), None)
+    rule = next((r for r in RULES if r["key"] == key), None)
     if not rule or not isinstance(value, str) or not value.strip() or len(value) > 300:
         raise ValueError("Choose a rule and write its new value (up to 300 characters).")
     value = value.strip()
-    if rule[3]:
-        run(db, "UPDATE playbook_rules SET asked=?, updated_at=? WHERE key=?", (value, stamp(), key))
-        add_note(db, run, {"kind": "said", "text": f"Rule change asked: {rule[1]} → {value} (needs a code change)"})
-    else:
+    if rule["status"] == "you":
         run(db, "UPDATE playbook_rules SET value=?, asked='', updated_at=? WHERE key=?", (value, stamp(), key))
-        add_note(db, run, {"kind": "said", "text": f"Rule changed: {rule[1]} → {value}"})
+        add_note(db, run, {"kind": "said", "text": f"Rule changed: {rule['label']} → {value}"})
+    else:
+        run(db, "UPDATE playbook_rules SET asked=?, updated_at=? WHERE key=?", (value, stamp(), key))
+        add_note(db, run, {"kind": "said", "text": f"Rule change asked: {rule['label']} → {value} ({'needs a code change' if rule['status'] == 'code' else 'applies once it is built'})"})
     return snapshot(db, run)
 
 
@@ -164,7 +157,7 @@ def add_note(db, run, payload):
 
 
 def snapshot(db, run):
-    return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "messages": messages(db, run), "rules": rules(db, run),
+    return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS,
             "steps": [{"phase": ph, "steps": [dict(zip(("day", "title", "what", "who", "channel", "live"), st)) for st in steps]} for ph, steps in STEPS],
             "agent_ready": bool(os.environ.get("GEMINI_API_KEY"))}
 
@@ -230,7 +223,7 @@ def chat(db, run, payload, waiting, ask=ask_gemini):
         reply = "I can't think right now: the Gemini key (GEMINI_API_KEY) is not set on the server. Your message is saved."
     else:
         context = {"plays": [{k: p[k] for k in ("code", "name", "offer", "status")} | {"accounts": [f"{a['name']} ({a['stage']})" for a in p["accounts"]]} for p in current],
-                   "waiting_for_owner": waiting, "rules": [f"{r['label']}: {r['value']}" for r in rules(db, run)], "recent": [f"{f['what']} {f['detail']}".strip() for f in feed(db, run, 15)]}
+                   "waiting_for_owner": waiting, "rules": [f"{r['area']} · {r['label']}: {r['value']} ({ {'code': 'enforced', 'you': 'your setting', 'planned': 'not built yet'}[r['status']] })" for r in rules(db, run)], "recent": [f"{f['what']} {f['detail']}".strip() for f in feed(db, run, 15)]}
         history = [f"{m['role']}: {m['text']}" for m in messages(db, run, 12)[:-1]]
         try:
             answer = ask(prompt(context, history, text))

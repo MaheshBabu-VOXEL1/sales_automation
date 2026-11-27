@@ -1080,10 +1080,7 @@ function playbookPage() {
     }
     body = body || `<p class="pb-empty">Nothing yet. Sent emails, posts, new leads and notes appear here.</p>`;
   }
-  const rules = S.pbRules ? `<section class="pb-rules"><div class="pb-rules-h"><b>Rules</b><button type="button" class="pb-link" data-act="pb-rules">Close</button></div>
-      <p class="pb-hint" style="margin:0 0 4px">Tap a rule to change it.</p>${(pb.rules || []).map((r) => S.pbRuleEdit === r.key
-        ? `<form class="pb-redit" id="pb-rulef" data-key="${esc(r.key)}"><label for="pb-rulein">${esc(r.label)}</label><input id="pb-rulein" maxlength="300" value="${esc(r.asked || r.value)}" autocomplete="off">${r.in_code ? `<p class="pb-hint">This one is enforced in code; your change is recorded and needs a code update before it takes effect.</p>` : ""}<div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-rule-cancel">Cancel</button><button type="submit" class="pb-btn pri">Save</button></div></form>`
-        : `<button type="button" class="pb-rule" data-act="pb-rule-edit" data-key="${esc(r.key)}"><span>${esc(r.label)}</span><b>${esc(r.value)}${r.asked ? `<small class="pb-asked">Change asked: ${esc(r.asked)}</small>` : ""}</b><span class="pb-redt">Edit</span></button>`).join("")}</section>` : "";
+  const rules = S.pbRules ? pbRulesView(pb) : "";
   const add = !S.pbAdd ? "" : S.pbAdd === "heard" ? `<section class="pb-rules"><div class="pb-rules-h"><b>${pbSvg("heard")} Something you heard</b><button type="button" class="pb-link" data-act="pb-add">Close</button></div>
       <form id="pb-addf"><textarea id="pb-addin" rows="3" maxlength="1000" placeholder="e.g. Al Fanar's detailer is slow and they're looking around"></textarea><div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-add">Cancel</button><button type="submit" class="pb-btn pri">Add</button></div></form></section>`
     : `<section class="pb-rules"><div class="pb-rules-h"><b>Add</b><button type="button" class="pb-link" data-act="pb-add">Close</button></div>
@@ -1096,6 +1093,25 @@ function playbookPage() {
       <div class="pb-stats">${stats.map(([l, v]) => `<span><b>${v}</b>${l}</span>`).join("")}</div></section>
     ${add}${rules}${body}
   </div></div>`;
+}
+// Rules: researched, grouped by area; each says whether it is enforced in code, set by you, or not built yet.
+const RULE_STATUS = { code: ["In code", "code"], you: ["You set", "you"], planned: ["Not built yet", "plan"] };
+function pbRulesView(pb) {
+  const all = pb.rules || [], areas = pb.rule_areas || [...new Set(all.map((r) => r.area))];
+  const count = (st) => all.filter((r) => r.status === st).length;
+  const rowOf = (r) => {
+    const open = S.pbRuleOpen === r.key, [label, cls] = RULE_STATUS[r.status] || ["", ""];
+    if (S.pbRuleEdit === r.key) return `<form class="pb-redit" id="pb-rulef" data-key="${esc(r.key)}"><label for="pb-rulein">${esc(r.label)}</label><input id="pb-rulein" maxlength="300" value="${esc(r.asked || r.value)}" autocomplete="off">
+      ${r.status === "you" ? "" : `<p class="pb-hint">${r.status === "code" ? "Enforced in code: your change is recorded and needs a code update before it takes effect." : "Not built yet: your change is recorded and used when it is built."}</p>`}
+      <div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-rule-cancel">Cancel</button><button type="submit" class="pb-btn pri">Save</button></div></form>`;
+    return `<div class="pb-rrow${open ? " open" : ""}"><button type="button" class="pb-rhead" data-act="pb-rule-open" data-key="${esc(r.key)}"><span class="pb-rmain"><b>${esc(r.label)}</b><small>${esc(r.value)}</small>${r.asked ? `<small class="pb-asked">Change asked: ${esc(r.asked)}</small>` : ""}</span><span class="pb-sc ${cls}">${label}</span></button>
+      ${open ? `<div class="pb-rbody"><p>${esc(r.why)}</p>${r.url ? `<p class="pb-rsrc"><a href="${esc(safeUrl(r.url) || "#")}" target="_blank" rel="noopener noreferrer">${esc(r.source || "Source")} ↗</a>${r.strength ? ` · ${esc(r.strength)} evidence` : ""}</p>` : r.strength ? `<p class="pb-rsrc">${esc(r.strength)} evidence</p>` : ""}
+        <button type="button" class="pb-link" data-act="pb-rule-edit" data-key="${esc(r.key)}">Change this rule</button></div>` : ""}</div>`;
+  };
+  return `<section class="pb-rules"><div class="pb-rules-h"><b>Rules</b><button type="button" class="pb-link" data-act="pb-rules">Close</button></div>
+    <p class="pb-hint" style="margin:0 0 6px">${all.length} rules from research, with sources. ${count("code")} enforced in code, ${count("you")} set by you, ${count("planned")} not built yet. Tap an area, then a rule.</p>
+    ${areas.map((area) => { const list = all.filter((r) => r.area === area), open = S.pbRuleArea === area, built = list.filter((r) => r.status !== "planned").length;
+      return `<div class="pb-rarea${open ? " open" : ""}"><button type="button" class="pb-rarea-h" data-act="pb-rule-area" data-area="${esc(area)}"><b>${esc(area)}</b><small>${list.length} rules · ${built} working today</small><span class="pb-chev">›</span></button>${open ? list.map(rowOf).join("") : ""}</div>`; }).join("")}</section>`;
 }
 // ---------- Clients, Visibility, Events (27 Nov 2026) ----------
 const pbClientOf = (itemId) => { const cid = S.pb?.client_updates?.[String(itemId)]; return cid ? (S.pb.clients || []).find((c) => c.id === cid) : null; };
@@ -2892,6 +2908,8 @@ async function act(el) {
     case "pb-say": pbSay(d.text); return;
     case "pb-prefill": S.pbChat = true; pbDock(); $("pb-in").value = d.text; $("pb-in").focus(); return;
     case "pb-rule-edit": S.pbRuleEdit = d.key; render(); $("pb-rulein")?.focus(); return;
+    case "pb-rule-area": S.pbRuleArea = S.pbRuleArea === d.area ? null : d.area; S.pbRuleOpen = null; S.pbRuleEdit = null; render(); return;
+    case "pb-rule-open": S.pbRuleOpen = S.pbRuleOpen === d.key ? null : d.key; S.pbRuleEdit = null; render(); return;
     case "pb-rule-cancel": S.pbRuleEdit = null; render(); return;
     case "pb-add": S.pbAdd = S.pbAdd ? null : "pick"; S.pbRules = false; window.scrollTo({ top: 0 }); render(); return;
     case "pb-add-pick":
