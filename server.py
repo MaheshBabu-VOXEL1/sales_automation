@@ -398,8 +398,10 @@ def budget_status(db, request_estimate=None) -> dict:
     used["gemini"] += ai_draft_count(db, month)
     estimate = request_estimate if request_estimate is not None else provider_search.estimate_requests()
     reasons = []
-    if len(runs) + 1 > limits["searches"]:
-        reasons.append(f"Monthly search limit reached ({len(runs)} of {limits['searches']} used). Set {BUDGET_ENV['searches']} on the server to allow more." if limits["searches"]
+    # The daily web watch counts against the Brave request cap, not the company-search limit (it must never block lead searches).
+    searches = [row for row in runs if row["service"] != "web_watch"]
+    if len(searches) + 1 > limits["searches"]:
+        reasons.append(f"Monthly search limit reached ({len(searches)} of {limits['searches']} used). Set {BUDGET_ENV['searches']} on the server to allow more." if limits["searches"]
                        else f"No monthly search limit is set. Set {BUDGET_ENV['searches']} on the server before running paid searches.")
     for provider in PROVIDERS:
         need = estimate[provider]
@@ -410,7 +412,7 @@ def budget_status(db, request_estimate=None) -> dict:
                            else f"{label}: no monthly request limit is set. Set {BUDGET_ENV[provider]} on the server.")
     recent = [{"id": row["id"], "service": row["service"], "status": row["status"], "estimate": json.loads(row["estimate_json"]),
                "actual": json.loads(row["actual_json"] or "{}"), "error": row["error"], "started_at": row["started_at"]} for row in runs[:10]]
-    return {"month": month, "limits": limits, "used": used, "held": held, "searches_used": len(runs),
+    return {"month": month, "limits": limits, "used": used, "held": held, "searches_used": len(searches),
             "estimate": estimate, "allowed": not reasons, "blocked_reasons": reasons, "recent": recent}
 
 
