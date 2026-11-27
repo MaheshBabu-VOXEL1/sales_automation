@@ -508,7 +508,7 @@ function leadList() {
   const countries = [...new Set(all.map((l) => l.country).filter(Boolean))].sort();
   const on = [S.lcountry, SIZES.find(([k]) => k === S.lsize)?.[1] && `${SIZES.find(([k]) => k === S.lsize)[1]} people`, S.lphone && "With phone"].filter(Boolean);
   const opt = (act, value, label, pressed) => `<button type="button" data-act="${act}" data-v="${esc(value)}" aria-pressed="${pressed}">${esc(label)}</button>`;
-  const filters = `<div class="lr-fbar"><span class="lr-fsum">${on.length ? esc(on.join(" · ")) : "All leads"}</span>
+  const filters = `<div class="lr-fbar"><span class="lr-fsum">${on.length ? esc(on.join(" · ")) : (matching.length ? `${matching.length} ${matching.length === 1 ? "lead" : "leads"}` : "")}</span>
       ${on.length ? `<button type="button" class="lr-fclear" data-act="lf-clear">Clear</button>` : ""}
       <button type="button" class="lr-fbtn${on.length ? " on" : ""}" data-act="lf-open" aria-expanded="${Boolean(S.lfOpen)}" aria-label="Filter leads"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M7 12h10M10 17h4"/></svg></button></div>
     ${S.lfOpen ? `<div class="lr-fpanel">
@@ -532,14 +532,13 @@ function leadList() {
   if (S.leadTools) return leadTools(all);
   // A tapped line opens that lead's details, like a drawing in the Drawing Register app (sir, 21 Nov).
   const open = S.leadOpen && all.find((l) => l.id === S.leadOpen);
-  if (open) return `<button type="button" class="btn lead-back" data-act="lead-close">‹ Back to the list</button>
+  if (open) return `<div class="pb" style="padding-bottom:0;text-align:left;width:100%;box-sizing:border-box;align-self:stretch"><button type="button" class="pb-back" data-act="lead-close">${pbSvg("back")}Leads</button></div>
   <div class="lead-cards">${leadCard(open)}</div>`;
   S.leadOpen = null;
   const today = list.filter((l) => leadDayOf(l) === todayIST), earlier = list.filter((l) => leadDayOf(l) !== todayIST);
   const rows = (ls) => `<div class="lead-rows">${ls.map(leadRow).join("")}</div>`;
   const grouped = S.lf !== "active" ? (list.length ? rows(list) : "")
-    : `<h2 class="pub-title lr-group">Today${today.length ? ` · ${today.length}` : ""}</h2>
-      ${today.length ? rows(today) : `<p class="lr-none">No new leads yet today. The daily search adds up to 5 leads with an email.</p>`}
+    : `${today.length ? `<h2 class="pub-title lr-group">Today · ${today.length}</h2>${rows(today)}` : ""}
       ${earlier.length ? (S.leadsEarlier || !today.length
         ? `<h2 class="pub-title lr-group">Earlier · ${earlier.length}</h2>${rows(earlier)}`
         : `<button type="button" class="lr-more" data-act="leads-earlier">Show ${earlier.length} earlier ${earlier.length === 1 ? "lead" : "leads"} to review</button>`) : ""}`;
@@ -547,8 +546,8 @@ function leadList() {
   return `<header class="std-top"><nav class="own-seg" aria-label="Lead status">${status}</nav></header>
   <section class="panel lead-list">
     ${filters}
-    ${list.length || S.lf === "active" ? grouped
-      : `<p class="empty-cell">${!all.length ? "No leads yet." : { active: "Nothing to review.", approved: "No approved leads waiting for an email.", rejected: "Nothing rejected." }[S.lf]}</p>`}
+    ${list.length ? grouped
+      : `<p class="pb-empty" style="padding:16px">${!all.length ? "No leads yet. The daily search adds new ones each morning." : { active: "Nothing to review. New leads appear here each morning.", approved: "No approved leads.", rejected: "Nothing rejected." }[S.lf]}</p>`}
   </section>
   <p class="lead-tools-link"><button class="linkish" type="button" data-act="lead-tools">Team tools</button></p>`;
 }
@@ -589,11 +588,11 @@ function leadRow(l) {
   const ways = [["email", "Email", Boolean(l.email), '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="m3 7 9 6 9-6"/>'],
     ["phone", "Phone", Boolean(phone), '<path d="M6.6 3.5h2.7l1.4 4-2 1.3a11 11 0 0 0 6.5 6.5l1.3-2 4 1.4v2.7a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z"/>'],
     ["linkedin", "LinkedIn", Boolean(l.contact_linkedin), '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10.5v6M8 7.6v.1M11.5 16.5v-3.4a2.4 2.4 0 0 1 4.8 0v3.4M11.5 10.5v6"/>']];
-  const reach = `<span class="lr-reach">${ways.map(([k, label, has, d]) => `<span class="lr-way ${k}${has ? " has" : ""}" title="${label}${has ? "" : ": not found"}" aria-label="${label}${has ? "" : " not found"}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`).join("")}<span class="lr-offers">${ids.map((id) => svc(id)?.code).filter(Boolean).map(esc).join('<i aria-hidden="true">·</i>')}</span></span>`;
+  const reach = `<span class="lr-reach">${ways.map(([k, label, has, d]) => `<span class="lr-way ${k}${has ? " has" : ""}" title="${label}${has ? "" : ": not found"}" aria-label="${label}${has ? "" : " not found"}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg></span>`).join("")}${S.pb?.lead_plays?.[String(l.id)] ? "" : `<span class="lr-offers">${ids.map((id) => svc(id)?.code).filter(Boolean).map(esc).join('<i aria-hidden="true">·</i>')}</span>`}</span>`;
   const quick = "";  // decisions are made inside the profile (sir, 26 Nov), not from the list
   // A new lead nobody has opened yet: bold name and a green dot, like an unread chat.
   return `<div class="lr-wrap${quick ? " has-quick" : ""}"><button type="button" class="lead-row${l.new ? " is-new" : ""}" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}${l.new ? ", new" : ""}">${leadAvatar(l)}
-    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small>${reach}</span><span class="lr-tags">${""}</span><span class="lr-go" aria-hidden="true">›</span></button>${quick}</div>`;
+    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small>${reach}</span><span class="lr-tags">${S.pb?.lead_plays?.[String(l.id)] ? `<span class="pb-pill">${esc(S.pb.lead_plays[String(l.id)])}</span>` : ""}</span><span class="lr-go" aria-hidden="true">›</span></button>${quick}</div>`;
 }
 // Page numbers: first, last, and the pages around the current one.
 function leadPager(pages) {
@@ -627,33 +626,35 @@ function leadCard(l) {
   const https = (u) => /^https:\/\//.test(u || "") ? u : "";
   const short = (u) => u.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
   const link = (href, text) => `<a href="${esc(href)}" ${href.startsWith("http") ? 'target="_blank" rel="noopener noreferrer"' : ""}>${esc(text)}${href.startsWith("http") ? " ↗" : ""}</a>`;
-  const none = "<em>Not available</em>";
-  const row = (name, label, value) => `<div class="lc-row"><span><i class="lc-ri ${name}">${icon(name)}</i>${label}</span><div class="lc-val">${value || none}</div></div>`;
+  const row = (name, label, value) => value ? `<div class="lc-row"><span><i class="lc-ri ${name}">${icon(name)}</i>${label}</span><div class="lc-val">${value}</div></div>` : "";
   const phone = l.contact_phone || l.phone;
   // Offering tags: the offerings this lead fits (one list for all offerings, sir 21 Nov).
   const offers = fitsOf(l).map((id) => svc(id)).filter(Boolean)
     .map((s) => `<span class="lc-svc lc-svc-${s.id}">${esc(s.name)}</span>`).join("") || '<span class="lc-svc lc-svc-none">No offering fits</span>';
   // Yes / No per offering: Gemini's answer with its reason; a choice you make is kept and marked "you".
   const fit = l.fit || {};
-  const fitRows = l.person ? `<div class="lc-fit"><p class="lc-fit-h">Which offerings fit</p>${unchecked(l) ? '<p class="lc-fit-wait">Gemini has not checked this lead yet.</p>' : ""}${SERVICES.map((s) => {
+  const fitOpen = S.fitOpen === l.id;
+  const fitSummary = l.person ? `<button type="button" class="lc-fitsum" data-act="fit-open" data-id="${l.id}" aria-expanded="${fitOpen}"><span>Offerings that fit</span><b>${esc(fitsOf(l).map((id) => svc(id)?.name).filter(Boolean).join(", ") || (unchecked(l) ? "Not checked yet" : "None"))}</b><span class="pb-chev">${fitOpen ? "⌃" : "Change"}</span></button>` : "";
+  const fitRows = l.person && fitOpen ? `<div class="lc-fit"><p class="lc-fit-h">Which offerings fit</p>${unchecked(l) ? '<p class="lc-fit-wait">Gemini has not checked this lead yet.</p>' : ""}${SERVICES.map((s) => {
     const a = fit[s.id], name = `fit-${l.id}-${s.id}`;
     const radio = (value, label) => `<label><input type="radio" name="${name}" data-fit="${s.id}" data-person="${esc(l.person)}" value="${value}" ${a && a.fit === (value === "yes") ? "checked" : ""}> ${label}</label>`;
     return `<div class="lc-fit-row"><b>${esc(s.name)}</b><span class="lc-fit-yn">${radio("yes", "Yes")}${radio("no", "No")}</span>${a ? `<small>${a.source === "you" ? "Set by you" : esc(a.reason)}</small>` : ""}</div>`;
   }).join("")}</div>` : "";
   const decision = emailDecision(l);
-  const decide = l.person ? `<div class="lc-decide"><p class="lc-fit-h">Add to email list</p>
-    <div class="lc-decide-btns"><button type="button" class="btn ${decision === "approved" ? "pri" : ""}" data-email="approved" data-person="${esc(l.person)}" aria-pressed="${decision === "approved"}">✓ Approve</button>
-    <button type="button" class="btn ${decision === "rejected" ? "danger" : ""}" data-email="rejected" data-person="${esc(l.person)}" aria-pressed="${decision === "rejected"}">✕ Reject</button></div>
-    <small>${decision === "approved" ? "On the email list. It goes to the email step next." : decision === "rejected" ? "Rejected: kept under Rejected. Tap Approve to change it." : "Approve to put this lead on the email list."}</small></div>` : "";
+  const decide = l.person ? `<div class="lc-decide2">
+    <div class="pb-btns"><button type="button" class="pb-btn${decision === "rejected" ? " on-reject" : ""}" data-email="rejected" data-person="${esc(l.person)}" aria-pressed="${decision === "rejected"}">Reject</button>
+    <button type="button" class="pb-btn pri" data-email="approved" data-person="${esc(l.person)}" aria-pressed="${decision === "approved"}">${decision === "approved" ? "Approved" : "Approve for outreach"}</button></div>
+    <small>${decision === "approved" ? `Approved: they go to Outreach → ${l.email ? "Email" : (l.contact_phone || l.phone) ? "Phone" : "LinkedIn"}.` : decision === "rejected" ? "Rejected. Tap Approve to change it." : "Approve to start reaching out to them."}</small></div>` : "";
   const t = l.lead_type;
   const pitch = t && t.main ? `<div class="lc-pitch"><span>${esc(t.label)}</span><b>Main: ${esc(t.main)}</b>${t.addon ? `<b class="lc-addon">Add-on: ${esc(t.addon)}</b>` : ""}${t.reason ? `<small>${esc(t.reason)}</small>` : ""}</div>`
     : t ? `<div class="lc-pitch lc-pitch-none"><span>${esc(t.label)}</span>${t.reason ? `<small>${esc(t.reason)}</small>` : ""}</div>` : "";
+  const play = S.pb?.lead_plays?.[String(l.id)];
   return `<article class="lead-card">
-    <div class="lc-top"><div class="lc-offers">${offers}</div></div>${pitch}
     <header class="lc-person">${leadAvatar(l)}<div>
       <b>${esc(l.contact_name || "Contact not found")}</b>${l.contact_title ? `<small>${esc(l.contact_title)}</small>` : ""}
       <span class="lc-company">${esc(l.company)}</span>
-      <small>${esc([l.city, l.country].filter(Boolean).join(", ") || "Location unknown")}</small></div></header>
+      <small>${esc([l.city, l.country].filter(Boolean).join(", ") || "Location unknown")}${play ? ` · Play ${esc(play)}` : ""}</small></div></header>
+    ${decide}
     <div class="lc-body">
       ${row("email", "Email", l.email && link(`mailto:${encodeURIComponent(l.email)}`, l.email))}
       ${row("phone", "Phone", phone && `${link(`tel:${encodeURIComponent(phone)}`, phone)}${l.contact_phone ? "" : "<small>Company line</small>"}`)}
@@ -662,8 +663,8 @@ function leadCard(l) {
       ${row("facebook", "Facebook", https(l.company_facebook) && link(l.company_facebook, short(l.company_facebook)))}
       ${row("x", "X", https(l.company_twitter) && link(l.company_twitter, short(l.company_twitter)))}
     </div>
-    ${fitRows}
-    ${decide}
+    ${pitch}
+    ${fitSummary}${fitRows}
   </article>`;
 }
 
@@ -1252,7 +1253,9 @@ function pbDock() {
   const msgs = S.pb?.messages || [], open = Boolean(S.pbChat);
   dock.classList.toggle("open", open);
   const last = [...msgs].reverse().find((m) => m.role === "agent");
-  $("pb-peek-t").textContent = S.pbBusy ? "Thinking…" : last ? last.text : "Tell me anything: “pause R2”, “heard Al Fanar is unhappy with their detailer”, “add L&T to R2”.";
+  const fresh = last && Date.now() - new Date(last.created_at || 0).getTime() < 15 * 60e3;
+  $("pb-peek-t").textContent = S.pbBusy ? "Thinking…" : fresh ? last.text : "";
+  dock.classList.toggle("nopeek", !S.pbBusy && (!fresh || Boolean(document.querySelector(".own-dock"))));
   $("pb-msgs").innerHTML = (msgs.length ? msgs : [{ role: "agent", text: "Tell me what to change in the plays, something you heard, or ask how anything is going." }])
     .map((m) => `<div class="pb-msg ${m.role === "you" ? "you" : "agent"}"><p>${esc(m.text)}</p></div>`).join("") + (S.pbBusy ? `<div class="pb-msg agent"><p>…</p></div>` : "");
   if (open) $("pb-msgs").scrollTop = $("pb-msgs").scrollHeight;
@@ -3018,6 +3021,7 @@ async function act(el) {
       return;
     }
     case "lf-open": S.lfOpen = !S.lfOpen; render(); return;
+    case "fit-open": S.fitOpen = S.fitOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "lf-clear": S.lcountry = ""; S.lsize = ""; S.lphone = false; render(); return;
     case "lf-country": S.lcountry = d.v || ""; render(); return;
     case "lf-size": S.lsize = d.v || ""; render(); return;

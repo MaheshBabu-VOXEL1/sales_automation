@@ -2129,3 +2129,11 @@ button.pb-sc.go { border: 0; cursor: pointer; font: inherit; font-size: 11.5px; 
 .pb-accbtn { width: 100%; border: 0; border-bottom: 1px solid var(--v-line); background: none; text-align: left; font: inherit; cursor: pointer; }
 
 /* Outreach: channel tabs, then the email status row (27 Nov 2026) */
+
+/* Leads in the same standard as the new screens; compact chat bar (27 Nov 2026) */
+.pb-dock.nopeek:not(.open) .pb-peek { display: none; }
+.lc-decide2 { margin: 12px 0 4px; } .lc-decide2 .pb-btns { margin-top: 0; } .lc-decide2 small { display: block; margin-top: 6px; font-size: 12.5px; color: var(--v-muted); }
+.lc-decide2 .pb-btn.on-reject { background: #fdecec; color: #b91c1c; }
+.lc-fitsum { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; margin-top: 10px; padding: 12px 0; border: 0; border-top: 1px solid var(--v-line); background: none; text-align: left; font: inherit; font-size: 13px; cursor: pointer; }
+.lc-fitsum span:first-child { color: var(--v-muted); } .lc-fitsum b { font-weight: 600; color: var(--v-ink); } .lc-fitsum .pb-chev { font-size: 12.5px; font-weight: 600; color: var(--v-navy); }
+.lead-row .lr-tags .pb-pill { font-size: 11px; }
