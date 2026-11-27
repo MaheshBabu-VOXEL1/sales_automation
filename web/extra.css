@@ -2206,3 +2206,19 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 .pb-leadf .pb-ferr { grid-column: 1 / -1; margin: 0; color: #b42318; }
 .pb-leadf .pb-btns { margin-top: 8px; }
 .lc-fitsum .pb-chev { width: auto; min-width: 0; overflow: visible; white-space: nowrap; }
+
+/* Goal stepper and tappable numbers (27 Nov 2026) */
+.pb-goalf { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "q q" "step btns"; align-items: center; gap: 10px 12px; margin-top: 10px; }
+.pb-goalq { grid-area: q; font-size: 14px; color: #d4d4d8; }
+.pb-gstep { grid-area: step; display: inline-flex; align-items: center; gap: 4px; justify-self: start; padding: 4px; border-radius: 14px; background: rgba(255,255,255,.1); }
+.pb-gstep button { width: 40px; height: 40px; border: 0; border-radius: 10px; background: rgba(255,255,255,.14); color: #fff; font: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
+.pb-gstep button:disabled { opacity: .35; cursor: default; }
+.pb-gstep b { min-width: 44px; text-align: center; font-size: 26px; font-weight: 700; color: #fff !important; }
+.pb-goalbtns { grid-area: btns; display: inline-flex; align-items: center; gap: 6px; }
+.pb-goalf .pb-goalx { padding: 0 8px; height: 40px; }
+.pb-goalok { height: 40px; padding: 0 18px; border: 0; border-radius: 12px; background: #fff; color: #18181b; font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+.pb-stats > button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.pb-stats > button:active, .pb-stats > button:hover { background: rgba(255,255,255,.08); }
+.pb-stats > button span { font-size: 11.5px; color: #d4d4d8; white-space: nowrap; }
+
+.pb-stats > button b { color: #fff !important; }

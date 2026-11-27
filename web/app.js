@@ -1110,8 +1110,10 @@ function playbookPage() {
   const goalRule = (pb.rules || []).find((r) => r.key === "goal_projects");
   const goal = Number(goalRule?.value) || SERVICES.reduce((a, x) => a + settings(x.id).goal, 0), won = SERVICES.reduce((a, x) => a + wonCount(x.id), 0);
   const outreach = SERVICES.flatMap((x) => items(x.id, "outreach")), posts = S.growth.own_posts || [];
-  const stats = [["Leads", SERVICES.reduce((a, x) => a + activeLeads(x.id).length, 0)], ["Emails sent", outreach.filter((i) => i.state === "done").length],
-    ["Posts out", posts.filter((x) => x.state === "done").length], ["Plays live", pb.plays.filter((x) => x.status !== "paused").length]];
+  // Each number opens the list behind it.
+  // Counted exactly like the page each one opens: Leads → Approved; Emails sent → Outreach › Email › Sent.
+  const stats = [["Leads", reviewQueue("approved").length, "leads"], ["Emails sent", outreach.filter((i) => i.state === "done" && i.channel === "Email" && !pbClientOf(i.id)).length, "sent"],
+    ["Posts out", posts.filter((x) => x.state === "done").length, "posts"], ["Plays live", pb.plays.filter((x) => x.status !== "paused").length, "plays"]];
   const n = { wait: waiting.length, plays: pb.plays.length, feed: 0 };
   const chips = PB_TABS.map(([id, label]) => `<button type="button" data-act="pb-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n[id] ? `<span>${n[id]}</span>` : ""}</button>`).join("");
   let body = "";
@@ -1139,10 +1141,12 @@ function playbookPage() {
   return `<div class="rf em pb-page"><header class="rf-top"><nav class="own-seg" aria-label="Playbook">${chips}</nav></header>
     <div class="pb">${revBtn}
     <section class="pb-goal"><div class="pb-goal-h"><small>Won this quarter</small><button type="button" class="pb-rules-btn" data-act="pb-rules">Rules</button></div>
-      ${S.goalEdit ? `<form class="pb-goalf" id="pb-goalf"><input id="pb-goalin" inputmode="numeric" maxlength="3" value="${goal || ""}" placeholder="e.g. 4" aria-label="Projects to win this quarter"><button type="submit" class="pb-rules-btn">Save</button><button type="button" class="pb-goalx" data-act="pb-goal">Cancel</button></form>`
+      ${S.goalEdit ? `<form class="pb-goalf" id="pb-goalf"><span class="pb-goalq">Projects to win this quarter</span>
+        <span class="pb-gstep"><button type="button" data-act="pb-goal-step" data-d="-1" aria-label="One less" ${S.goalDraft <= 1 ? "disabled" : ""}>−</button><b id="pb-goalv" aria-live="polite">${S.goalDraft}</b><button type="button" data-act="pb-goal-step" data-d="1" aria-label="One more" ${S.goalDraft >= 99 ? "disabled" : ""}>+</button></span>
+        <span class="pb-goalbtns"><button type="button" class="pb-goalx" data-act="pb-goal">Cancel</button><button type="submit" class="pb-goalok">Save</button></span></form>`
         : `<div class="pb-row"><b>${won}</b><span>${goal ? `of ${goal}` : "won so far"}</span><button type="button" class="pb-goalset" data-act="pb-goal">${goal ? "Edit goal" : "Set a goal"}</button></div>`}
       ${goal ? `<div class="pb-bar"><i style="width:${Math.min(100, Math.round(100 * won / goal))}%"></i></div>` : ""}
-      <div class="pb-stats">${stats.map(([l, v]) => `<span><b>${v}</b>${l}</span>`).join("")}</div></section>
+      <div class="pb-stats">${stats.map(([l, v, to]) => `<button type="button" data-act="pb-stat" data-to="${to}"><b>${v}</b><span>${l} ›</span></button>`).join("")}</div></section>
     ${add}${rules}${body}
   </div></div>`;
 }
@@ -3098,7 +3102,19 @@ async function act(el) {
     case "pb-review-skip": S.revSkip = [...(S.revSkip || []), d.key]; window.scrollTo({ top: 0 }); render(); return;
     case "pb-watch": await run(async () => { const r = await api("/api/playbook/watch", { method: "POST" }); S.pb = r; return r.watch; },
       (w) => w?.skipped || (w?.saved ? `${w.saved} new ${w.saved === 1 ? "find" : "finds"} added.` : "Nothing new on the web since the last check.")).catch(() => {}); return;
-    case "pb-goal": S.goalEdit = !S.goalEdit; render(); $("pb-goalin")?.focus(); return;
+    case "pb-goal": {
+      const r = (S.pb?.rules || []).find((x) => x.key === "goal_projects");
+      S.goalEdit = !S.goalEdit; S.goalDraft = Number(r?.value) || 4; render(); return;
+    }
+    case "pb-goal-step": S.goalDraft = Math.min(99, Math.max(1, (S.goalDraft || 4) + Number(d.d))); render(); return;
+    case "pb-stat": {
+      S.review = false; S.page = "service"; S.lead = null; S.leadOpen = null; S.subTab = null; S.pbOpen = null; window.scrollTo({ top: 0 });
+      if (d.to === "leads") { S.view = "leads"; S.sub = null; S.lf = "approved"; }
+      else if (d.to === "sent") { S.view = "emails"; S.sub = "email"; S.subTab = "sent"; }
+      else if (d.to === "posts") { S.view = "content"; S.sub = "posts"; S.feedTab = "published"; S.feedTarget = "all"; S.feedOpen = null; S.feedCur = null; }
+      else { S.view = "playbook"; S.sub = null; S.pbTab = "plays"; S.pbPlay = null; }
+      render(); return;
+    }
     case "pb-rules": S.pbRules = !S.pbRules; S.pbAdd = null; S.pbRuleEdit = null; render(); return;
     case "pb-open": S.pbOpen = S.pbOpen === d.key ? null : d.key; render(); return;
     case "pb-play": S.pbPlay = d.code; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); render(); return;
@@ -3469,7 +3485,7 @@ $("editor-form").addEventListener("submit", async (e) => {
 document.addEventListener("submit", async (e) => {
   if (e.target.id === "pb-goalf") {
     e.preventDefault();
-    const value = $("pb-goalin").value.trim(); if (!/^\d{1,3}$/.test(value) || Number(value) < 1) { $("pb-goalin").focus(); return; }
+    const value = String(Math.min(99, Math.max(1, S.goalDraft || 4)));
     await run(async () => { S.pb = await api("/api/playbook/rules", { method: "POST", body: JSON.stringify({ key: "goal_projects", value }) }); S.goalEdit = false; }, null).catch(() => {});
     return;
   }
