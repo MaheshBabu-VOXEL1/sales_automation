@@ -1228,15 +1228,21 @@ class Handler(BaseHTTPRequestHandler):
                     elif kind == "events" and len(rest) == 1 and rest[0].isdigit():
                         out = playbook.save_event(db, run, int(rest[0]), payload)
                     elif kind == "clients" and rest[1:] == ["update"] and rest[0].isdigit():
+                        if os.environ.get("GEMINI_API_KEY"):
+                            reserve_ai_draft(operation="client_update")
                         out = playbook.draft_update(db, run, int(rest[0]), payload)
                     elif kind == "questions" and rest[1:] == ["check"] and rest[0].isdigit():
+                        if os.environ.get("GEMINI_API_KEY"):
+                            reserve_ai_draft(operation="visibility_check")
                         out = playbook.check_question(db, run, int(rest[0]))
                     else:
                         return self.respond(404, {"error": "Unknown action."})
                     return self.respond(200, out)
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
-            except (urllib.error.URLError, TimeoutError):
+            except BudgetBlocked as exc:
+                return self.respond(409, {"error": str(exc)})
+            except (urllib.error.URLError, TimeoutError, OSError, provider_search.ProviderError):
                 return self.respond(502, {"error": "Gemini could not be reached. Try again in a minute."})
         if parts[:2] == ["api", "playbook"] and parts[2:] in (["rules"], ["notes"]):
             try:
@@ -1252,7 +1258,11 @@ class Handler(BaseHTTPRequestHandler):
                 with connect() as db:
                     waiting = {"emails": run(db, "SELECT COUNT(*) AS n FROM growth_items WHERE kind='outreach' AND state='pending'").fetchone()["n"],
                                "posts": run(db, "SELECT COUNT(*) AS n FROM own_posts WHERE state='draft'").fetchone()["n"]}
+                    if os.environ.get("GEMINI_API_KEY"):
+                        reserve_ai_draft(operation="playbook_chat")
                     return self.respond(200, playbook.chat(db, run, payload, waiting))
+            except BudgetBlocked as exc:
+                return self.respond(409, {"error": str(exc)})
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
         if self.growth_write("POST"):
@@ -1603,7 +1613,7 @@ def record_heartbeat(error: str = "") -> None:
 
 def _playbook_tick() -> None:
     with connect() as db:
-        playbook.weekly_tick(db, run)
+        playbook.weekly_tick(db, run, reserve=lambda: reserve_ai_draft(operation="visibility_check"))
 
 
 def worker_tick() -> None:

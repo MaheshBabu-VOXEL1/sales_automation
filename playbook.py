@@ -509,8 +509,8 @@ def add_client(db, run, payload):
     if service not in SERVICES:
         raise ValueError("Choose the offering this client project uses.")
     email = _text(payload, "email", 200)
-    if email and not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email):
-        raise ValueError("Enter a valid contact email, or leave it empty.")
+    if not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email):
+        raise ValueError("Enter the contact's email: weekly updates are sent to it.")
     name = _text(payload, "name", 120, True)
     run(db, "INSERT INTO pb_clients (name, project, service, contact, email, country, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         (name, _text(payload, "project", 120), service, _text(payload, "contact", 120), email, _text(payload, "country", 60) or "India", stamp()))
@@ -601,22 +601,24 @@ def add_page(db, run, payload):
     return snapshot(db, run)
 
 
-def weekly_tick(db, run, today=None, ask=None):
-    """Mondays (once a week): ask Gemini every tracked question. Capped at 20 questions."""
+def weekly_tick(db, run, today=None, ask=None, reserve=None):
+    """From Monday on, each run checks ONE question not yet checked in Gemini this week (so a run stays short
+    and progress is saved per question). Returns 1 if a question was checked, else 0."""
     import datetime
     day = today or datetime.date.today()
-    if day.weekday() != 0 or (not os.environ.get("GEMINI_API_KEY") and ask is None) or not rule(db, run, "weekly_check")[0]:
+    if (not os.environ.get("GEMINI_API_KEY") and ask is None) or not rule(db, run, "weekly_check")[0]:
         return 0
-    week = day.isoformat()
-    if run(db, "SELECT last FROM pb_ticks WHERE name='visibility'").fetchone() and run(db, "SELECT last FROM pb_ticks WHERE name='visibility'").fetchone()["last"] == week:
+    monday = (day - datetime.timedelta(days=day.weekday())).isoformat()
+    due = run(db, """SELECT q.id FROM pb_questions q WHERE NOT EXISTS (
+                     SELECT 1 FROM pb_checks c WHERE c.question_id=q.id AND c.engine='Gemini' AND c.checked_at>=?) ORDER BY q.id LIMIT 1""", (monday,)).fetchone()
+    if not due:
         return 0
-    run(db, "DELETE FROM pb_ticks WHERE name='visibility'")
-    run(db, "INSERT INTO pb_ticks (name, last) VALUES ('visibility', ?)", (week,))
-    n = 0
-    for q in run(db, "SELECT id FROM pb_questions ORDER BY id LIMIT 20").fetchall():
-        try:
-            check_question(db, run, q["id"], ask=ask)
-            n += 1
-        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError):
-            continue
-    return n
+    try:
+        if reserve:
+            reserve()
+        check_question(db, run, due["id"], ask=ask)
+        return 1
+    except Exception:
+        # Record a failed try so one broken question does not block the others all week.
+        run(db, "INSERT INTO pb_checks (question_id, engine, named, named_instead, answer, checked_at) VALUES (?, 'Gemini', 0, '', 'Check failed; tried again next week.', ?)", (due["id"], stamp()))
+        return 0

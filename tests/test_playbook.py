@@ -160,7 +160,7 @@ class RuleLibraryTests(unittest.TestCase):
 
 class MoreTests(unittest.TestCase):
     def test_a_client_company_is_recognised(self):
-        playbook.add_client(self.db, run, {"name": "My Home", "service": "vitals"})
+        playbook.add_client(self.db, run, {"name": "My Home", "service": "vitals", "email": "a@myhome.example"})
         self.assertTrue(playbook.is_client_company(self.db, run, " my home "))
         self.assertFalse(playbook.is_client_company(self.db, run, "Brigade"))
 
@@ -174,7 +174,7 @@ class MoreTests(unittest.TestCase):
 
     def test_client_without_updates_is_flagged_after_the_rule_days(self):
         import datetime
-        playbook.add_client(self.db, run, {"name": "Old Client", "service": "bim"})
+        playbook.add_client(self.db, run, {"name": "Old Client", "service": "bim", "email": "o@client.example"})
         old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=12)).isoformat()
         run(self.db, "UPDATE pb_clients SET created_at=?", (old,))
         self.assertGreaterEqual(playbook.snapshot(self.db, run)["clients"][0]["overdue_days"], 12)
@@ -215,10 +215,10 @@ class MoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             playbook.draft_update(self.db, run, cid, {"stats": []})
         with self.assertRaises(ValueError):
-            playbook.add_client(self.db, run, {"name": "X", "service": "nope"})
+            playbook.add_client(self.db, run, {"name": "X", "service": "nope", "email": "x@x.example"})
 
     def test_gemini_draft_that_breaks_rules_falls_back_to_template(self):
-        cid = playbook.add_client(self.db, run, {"name": "Aparna", "project": "Zenith", "service": "vitals"})["clients"][0]["id"]
+        cid = playbook.add_client(self.db, run, {"name": "Aparna", "project": "Zenith", "service": "vitals", "email": "pm@aparna.example"})["clients"][0]["id"]
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
             out = playbook.draft_update(self.db, run, cid, {"stats": [["91%", "captured"]]}, ask=lambda p: {"subject": "Big discount", "body": "Get a discount now"})
         item = run(self.db, "SELECT title FROM growth_items WHERE id=?", (out["new_item"],)).fetchone()
@@ -234,13 +234,26 @@ class MoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 playbook.check_question(self.db, run, qid)
 
-    def test_weekly_tick_runs_on_monday_once(self):
+    def test_weekly_tick_checks_one_question_per_run_once_a_week(self):
         import datetime
         playbook.add_question(self.db, run, {"text": "Q1"})
+        playbook.add_question(self.db, run, {"text": "Q2"})
         ask = lambda p: {"answer": "Nobody.", "companies": []}
-        self.assertEqual(playbook.weekly_tick(self.db, run, datetime.date(2026, 11, 30), ask=ask), 1)
-        self.assertEqual(playbook.weekly_tick(self.db, run, datetime.date(2026, 11, 30), ask=ask), 0)
-        self.assertEqual(playbook.weekly_tick(self.db, run, datetime.date(2026, 12, 1), ask=ask), 0)
+        monday, tuesday = datetime.date.today() - datetime.timedelta(days=datetime.date.today().weekday()), None
+        self.assertEqual(playbook.weekly_tick(self.db, run, monday, ask=ask), 1)
+        self.assertEqual(playbook.weekly_tick(self.db, run, monday, ask=ask), 1)
+        self.assertEqual(playbook.weekly_tick(self.db, run, monday, ask=ask), 0)
+        def broken(p):
+            raise OSError("connection reset")
+        playbook.add_question(self.db, run, {"text": "Q3"})
+        self.assertEqual(playbook.weekly_tick(self.db, run, monday, ask=broken), 0)
+        self.assertEqual(playbook.weekly_tick(self.db, run, monday, ask=ask), 0)  # Q3's failed try counts for this week
+        playbook.set_rule(self.db, run, {"key": "weekly_check", "on": False})
+        self.assertEqual(playbook.weekly_tick(self.db, run, monday + datetime.timedelta(days=7), ask=ask), 0)
+
+    def test_client_needs_an_email(self):
+        with self.assertRaises(ValueError):
+            playbook.add_client(self.db, run, {"name": "No Mail", "service": "bim"})
 
     def test_page_needs_a_real_link(self):
         out = playbook.add_page(self.db, run, {"title": "BBS reconciliation", "url": "https://voxel1.com/bbs", "status": "Live"})

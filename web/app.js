@@ -1169,7 +1169,7 @@ function clientsPage() {
   if (tab === "week") body = (pending.length ? `<p class="pb-hint" style="margin-top:12px">Approve and they go out from Emails → Approved with Outlook, to each client's contact.</p>` + pending.map((w, n) => pbWaitRow(w, (pending[n + 1] || pending[n - 1] || {}).key)).join("")
     : `<p class="pb-empty">No updates waiting. Open Clients and tap “Write this week's update”.</p>`);
   else if (tab === "clients") body = pbForm("client", "Add a client project", [{ name: "name", label: "Client", req: true, ph: "My Home" }, { name: "project", label: "Project", ph: "Vyoma towers" },
-      { name: "service", label: "Offering", options: SERVICES.map((x) => [x.id, x.name]) }, { name: "contact", label: "Contact", half: true, ph: "Srinivas M" }, { name: "email", label: "Contact email", half: true, ph: "name@company.com" }, { name: "country", label: "Country", ph: "India" }])
+      { name: "service", label: "Offering", options: SERVICES.map((x) => [x.id, x.name]) }, { name: "contact", label: "Contact", half: true, ph: "Srinivas M" }, { name: "email", label: "Contact email", half: true, req: true, ph: "name@company.com" }, { name: "country", label: "Country", ph: "India" }])
     + (clients.length ? clients.map((c) => { const lu = c.last_update, open = S.clOpen === c.id;
       return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="cl-open" data-id="${c.id}"><span class="pb-ic">${pbSvg("user")}</span><span class="pb-rm"><b>${esc(c.name)}${c.project ? " · " + esc(c.project) : ""}</b><small>${esc(svc(c.service)?.name || c.service)} · ${esc(c.contact || "no contact")}${c.email ? "" : " · no email yet"}</small></span>${c.overdue_days ? `<span class="pb-pill warn">No update for ${c.overdue_days} days</span>` : `<span class="pb-pill${lu?.state === "done" ? " on" : ""}">${lu ? { pending: "Update waiting", approved: "Update approved", done: "Update sent", rejected: "Update rejected" }[lu.state] || "Update drafted" : "No update yet"}</span>`}</button>
         ${open ? pbForm(`update:${c.id}`, "This week's update", [{ name: "v1", label: "Number", half: true, req: true, ph: "96%", max: 60 }, { name: "l1", label: "What it is", half: true, req: true, ph: "of spaces captured", max: 60 },
@@ -2541,7 +2541,7 @@ async function itemAction(action, id, data = {}) {
     const l = lead(i.lead_id) || (pbClientOf(i.id)?.email ? { email: pbClientOf(i.id).email, country: pbClientOf(i.id).country } : null);
     if (!l?.email) { notice("This lead has no business email. Review the contact first.", true); return; }
     const zones = { "Saudi Arabia": "Asia/Riyadh", "UAE": "Asia/Dubai", "India": "Asia/Kolkata", "Singapore": "Asia/Singapore" };
-    openEditor({ title: "Send approved email with Outlook", help: `From ${o.sender} to ${l.email}. Review the approved text before queuing. The server submits during 09:00–17:00 weekdays in the chosen timezone. An approved draft is sent only when you explicitly queue it here.`,
+    openEditor({ title: "Send approved email with Outlook", help: `From ${esc(o.sender)} to ${esc(l.email)}. Review the approved text before queuing. The server submits during 09:00–17:00 weekdays in the chosen timezone. An approved draft is sent only when you explicitly queue it here.`,
       fields: [
         { name: "recipient", label: "Confirm recipient email", value: l.email, required: true },
         { name: "timezone", label: "Recipient timezone (e.g. Asia/Riyadh or America/New_York)", value: zones[l.country] || "", required: true, full: true },
