@@ -2151,3 +2151,17 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 .pb .pb-card b { font-size: 26px; line-height: 32px; font-weight: 600; color: var(--v-navy) !important; font-variant-numeric: tabular-nums; } .pb .pb-card b.zero { color: var(--v-faint) !important; }
 .pb-card small { font-size: 12px; color: var(--v-muted); margin-top: -2px; } .pb-card-l { margin-top: 6px; font-size: 12px; line-height: 16px; color: var(--v-ink-2); }
 .pb-master .pb-sh { margin-top: 20px; }
+
+/* Review all (27 Nov 2026) */
+.pb-revstart { display: flex; justify-content: space-between; align-items: center; width: 100%; margin: 12px 0 6px; padding: 14px 16px; border: 0; border-radius: 16px; background: var(--v-navy); color: #fff; text-align: left; font: inherit; cursor: pointer; }
+.pb-revstart b { display: block; font-size: 16px; color: #fff !important; } .pb-revstart small { display: block; margin-top: 2px; font-size: 12.5px; color: rgba(255,255,255,.8); }
+.pb-revgo { padding: 8px 14px; border-radius: 999px; background: rgba(255,255,255,.18); font-size: 14px; font-weight: 600; }
+.pb-review { padding-top: 10px; padding-bottom: calc(var(--pb-dock-h, 110px) + 90px); }
+.pb-revh { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--v-muted); }
+.pb-revbar { height: 4px; margin: 8px 0 14px; border-radius: 2px; background: var(--v-line); overflow: hidden; } .pb-revbar i { display: block; height: 100%; background: var(--v-navy); transition: width .2s; }
+.pb-revkind { margin: 0 0 6px; font-size: 11.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--v-faint); }
+.pb .pb-revsubj { margin: 12px 0 6px; font-size: 17px; line-height: 23px; }
+.pb-review .em-text { white-space: pre-wrap; font-size: 14.5px; line-height: 22px; }
+.pb-revdock { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--pb-dock-h, 110px) + 10px); z-index: 44; display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; width: min(520px, calc(100% - 24px)); padding: 8px; border: 1px solid var(--v-line); border-radius: 18px; background: rgba(255,255,255,.95); box-shadow: 0 10px 30px rgba(15,23,42,.12); box-sizing: border-box; }
+.pb-revdock .pb-btn { height: 48px; font-size: 15.5px; }
+.pb-done { margin-top: 40px; text-align: center; } .pb .pb-done b { font-size: 22px; } .pb-done p { margin: 8px 0 20px; color: var(--v-ink-2); font-size: 14px; line-height: 20px; }

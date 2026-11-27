@@ -1641,10 +1641,11 @@ def record_heartbeat(error: str = "") -> None:
 
 
 def _playbook_tick() -> None:
-    try:
-        web_watch.run_watch(sys.modules[__name__])
-    except Exception as exc:
-        logging.warning("Web watch skipped this round: %s", type(exc).__name__)
+    for name, step in (("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
+        try:
+            step(sys.modules[__name__])
+        except Exception as exc:
+            logging.warning("%s skipped this round: %s", name, type(exc).__name__)
     with connect() as db:
         playbook.scan_linkedin(db, run)
     with connect() as db:

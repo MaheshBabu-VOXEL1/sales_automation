@@ -1080,7 +1080,31 @@ function pbPlayScreen(p) {
 }
 const PB_TABS = [["wait", "To approve"], ["plays", "Plays"], ["feed", "What happened"]];
 const pbDay = (at) => { const d = String(at || "").slice(0, 10), t = today(), y = new Date(Date.now() - 864e5).toISOString().slice(0, 10); return d === t ? "Today" : d === y ? "Yesterday" : d ? fmtDate(d) : "Earlier"; };
+// Review all: one item at a time, full view, Reject or Approve, the next opens; done in a few minutes (sir, 27 Nov 2026).
+function pbReview() {
+  const skip = S.revSkip || [], list = pbWaiting().filter((w) => !w.c && !skip.includes(w.key));
+  const total = Math.max(S.revTotal || 0, list.length), done = total - list.length;
+  if (!list.length) return `<div class="pb pb-review"><div class="pb-done"><b>All done</b><p>${done - skip.length ? `${done - skip.length} reviewed${skip.length ? `, ${skip.length} skipped for later` : ""}. ` : ""}Approved emails go out in each person's working hours; the agents carry on from here.</p>
+    <button type="button" class="pb-btn pri" data-act="pb-review-end">Back to Playbook</button></div></div>`;
+  const w = list[0];
+  let kind, body, approve, reject;
+  if (w.i) {
+    const i = w.i, cl = pbClientOf(i.id), l = i.lead_id ? lead(i.lead_id) : null, play = S.pb?.lead_plays?.[String(i.lead_id)];
+    kind = cl ? `Client update · ${i.channel}` : `Email${play ? " · " + play : ""}`;
+    body = `${emWho(i)}<h2 class="pb-revsubj">${esc(i.title)}</h2><div class="em-text">${esc((i.body || "").trim())}</div><button type="button" class="pb-link" style="margin-top:10px" data-item="edit" data-id="${i.id}">Edit the wording</button>`;
+    approve = `data-item="approve" data-id="${i.id}"`; reject = `data-item="reject" data-id="${i.id}"`;
+  } else {
+    const p = w.p;
+    kind = `Post · ${esc(svc(p.service)?.name || "")}`;
+    body = `<div class="rf">${ownCard(p)}</div>`;
+    approve = `data-act="pb-post-approve" data-id="${esc(p.id)}"`; reject = `data-act="pb-post-reject" data-id="${esc(p.id)}"`;
+  }
+  return `<div class="pb pb-review"><div class="pb-revh"><button type="button" class="pb-link" data-act="pb-review-end">Close</button><span>${done + 1} of ${total}</span><button type="button" class="pb-link" data-act="pb-review-skip" data-key="${w.key}">Skip</button></div>
+    <div class="pb-revbar"><i style="width:${Math.round(100 * done / total)}%"></i></div><p class="pb-revkind">${kind}</p>${body}
+    <div class="pb-revdock"><button type="button" class="pb-btn" ${reject} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" ${approve} data-busy="Approving…">Approve</button></div></div>`;
+}
 function playbookPage() {
+  if (S.review) return pbReview();
   const pb = S.pb || { plays: [], feed: [] }, waiting = pbWaiting();
   const tab = PB_TABS.some(([id]) => id === S.pbTab) ? S.pbTab : waiting.length ? "wait" : "plays";
   const goal = SERVICES.reduce((a, x) => a + settings(x.id).goal, 0), won = SERVICES.reduce((a, x) => a + wonCount(x.id), 0);
@@ -1090,7 +1114,9 @@ function playbookPage() {
   const n = { wait: waiting.length, plays: pb.plays.length, feed: 0 };
   const chips = PB_TABS.map(([id, label]) => `<button type="button" data-act="pb-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n[id] ? `<span>${n[id]}</span>` : ""}</button>`).join("");
   let body = "";
-  if (tab === "wait") body = waiting.length ? waiting.map((w, i) => pbWaitRow(w, (waiting[i + 1] || waiting[i - 1] || {}).key)).join("") : `<p class="pb-empty">Nothing waiting. Nothing goes out without you.</p>`;
+  const reviewable = waiting.filter((w) => !w.c).length;
+  const revBtn = tab === "wait" && reviewable ? `<button type="button" class="pb-revstart" data-act="pb-review"><span><b>Review all ${reviewable}</b><small>About ${Math.max(1, Math.ceil(reviewable / 3))} ${reviewable > 3 ? "minutes" : "minute"} · one at a time</small></span><span class="pb-revgo">Start</span></button>` : "";
+  if (tab === "wait") body = (waiting.length ? waiting.map((w, i) => pbWaitRow(w, (waiting[i + 1] || waiting[i - 1] || {}).key)).join("") : `<p class="pb-empty">Nothing waiting for you.</p>`);
   else if (tab === "plays") { const open = S.pbPlay && pb.plays.find((x) => x.code === S.pbPlay); body = open ? pbPlayScreen(open) : pb.plays.map(pbPlay).join("") || `<p class="pb-empty">No plays yet. Tell the agent what to go after.</p>`; }
   else {
     let day = "";
@@ -1110,7 +1136,7 @@ function playbookPage() {
       ${[["play", "target", "A play", "Something new to go after; the agent drafts it with you"], ["heard", "heard", "Something you heard", "Saved as a tip; the agent uses it"], ["company", "building", "A company", "Added to Leads"], ["content", "post", "Content", "Photos or a zip; becomes posts for your approval"], ["event", "calendar", "An event", "A show, visit or webinar"], ["client", "user", "A client project", "Starts its weekly update"], ["question", "help", "A question buyers ask", "Checked in Gemini every Monday"]]
         .map(([k, ic, label, sub]) => `<button type="button" class="pb-addrow" data-act="pb-add-pick" data-kind="${k}"><span class="pb-ic">${pbSvg(ic)}</span><span class="pb-rm"><b>${label}</b><small>${sub}</small></span><span class="pb-chev">›</span></button>`).join("")}</section>`;
   return `<div class="rf em pb-page"><header class="rf-top"><nav class="own-seg" aria-label="Playbook">${chips}</nav></header>
-    <div class="pb">
+    <div class="pb">${revBtn}
     <section class="pb-goal"><div class="pb-goal-h"><small>Projects won${goal ? " · goal " + goal : ""}</small><button type="button" class="pb-rules-btn" data-act="pb-rules">Rules</button></div><div class="pb-row"><b>${won}</b><span>${goal ? `of ${goal}` : "won so far"}</span></div>
       ${goal ? `<div class="pb-bar"><i style="width:${Math.min(100, Math.round(100 * won / goal))}%"></i></div>` : ""}
       <div class="pb-stats">${stats.map(([l, v]) => `<span><b>${v}</b>${l}</span>`).join("")}</div></section>
@@ -1285,7 +1311,7 @@ function pbDock() {
   const last = [...msgs].reverse().find((m) => m.role === "agent");
   const fresh = last && Date.now() - new Date(last.created_at || 0).getTime() < 15 * 60e3;
   $("pb-peek-t").textContent = S.pbBusy ? "Thinking…" : fresh ? last.text : "";
-  dock.classList.toggle("nopeek", !S.pbBusy && (!fresh || Boolean(document.querySelector(".own-dock"))));
+  dock.classList.toggle("nopeek", !S.pbBusy && (!fresh || Boolean(document.querySelector(".own-dock, .pb-revdock"))));
   $("pb-msgs").innerHTML = (msgs.length ? msgs : [{ role: "agent", text: "Tell me what to change in the plays, something you heard, or ask how anything is going." }])
     .map((m) => `<div class="pb-msg ${m.role === "you" ? "you" : "agent"}"><p>${esc(m.text)}</p></div>`).join("") + (S.pbBusy ? `<div class="pb-msg agent"><p>…</p></div>` : "");
   if (open) $("pb-msgs").scrollTop = $("pb-msgs").scrollHeight;
@@ -2841,7 +2867,7 @@ async function act(el) {
   if (d.close) { $(d.close).close(); return; }
   if (d.sel) { S.page = "service"; S.sel = d.sel; S.lead = null; S.q = ""; S.lf = "active"; S.openPost = null; render(); return; }
   if (d.contentStep) { S.contentStep = d.contentStep; render(); return; }
-  if (d.view) { S.menu = false; S.page = "service"; S.view = d.view; S.sub = d.sub || null; S.subTab = null; S.lead = null; S.leadOpen = null; S.leadTools = false; S.pbOpen = null; S.outOpen = null; window.scrollTo({ top: 0 }); render(); return; }
+  if (d.view) { S.review = false; S.menu = false; S.page = "service"; S.view = d.view; S.sub = d.sub || null; S.subTab = null; S.lead = null; S.leadOpen = null; S.leadTools = false; S.pbOpen = null; S.outOpen = null; window.scrollTo({ top: 0 }); render(); return; }
   if (d.goto) { const [sid, lid] = d.goto.split(":"); openLead(sid, Number(lid)); return; }
   if (d.lead) { openLead(S.sel, Number(d.lead)); return; }
   if (d.lf) { S.lf = d.lf; S.leadPage = 1; render(); return; }
@@ -2889,6 +2915,7 @@ async function act(el) {
   if (d.af) { const [k, v] = d.af.split(":"); S.af[k] = v; render(); return; }
   if (d.item) {
     if (d.next !== undefined) S.pbOpen = d.next || null;
+    if (S.review) window.scrollTo({ top: 0 });
     // In the one-post view, a decision that went through moves on to the next post.
     const id = Number(d.id), before = FEED_DECISIONS.includes(d.item) && el.closest(".rf-card") ? item(id) : null;
     const list = before ? feedList() : [], after = list[list.findIndex((i) => i.id === id) + 1];
@@ -3044,6 +3071,9 @@ async function act(el) {
     case "em-more": S.emFull = S.emFull === Number(d.id) ? null : Number(d.id); render(); return;
     case "leads-earlier": S.leadsEarlier = true; render(); return;
     case "pb-tab": S.pbTab = d.tab; window.scrollTo({ top: 0 }); render(); return;
+    case "pb-review": S.review = true; S.revSkip = []; S.revTotal = pbWaiting().filter((w) => !w.c).length; window.scrollTo({ top: 0 }); render(); return;
+    case "pb-review-end": S.review = false; S.revSkip = []; S.revTotal = 0; render(); return;
+    case "pb-review-skip": S.revSkip = [...(S.revSkip || []), d.key]; window.scrollTo({ top: 0 }); render(); return;
     case "pb-watch": await run(async () => { const r = await api("/api/playbook/watch", { method: "POST" }); S.pb = r; return r.watch; },
       (w) => w?.skipped || (w?.saved ? `${w.saved} new ${w.saved === 1 ? "find" : "finds"} added.` : "Nothing new on the web since the last check.")).catch(() => {}); return;
     case "pb-rules": S.pbRules = !S.pbRules; S.pbAdd = null; S.pbRuleEdit = null; render(); return;

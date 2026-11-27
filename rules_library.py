@@ -13,7 +13,10 @@ AREAS = ["Approvals", "Leads", "Emails", "Sending", "Posts", "Clients", "Visibil
 
 # key, area, label, default value, kind, used_by, why, url
 LIBRARY = [
-    ("approval", "Approvals", "Approval", "Nothing goes out until you approve it", "fixed", "Sending", "Your rule.", ""),
+    ("approval", "Approvals", "Approval", "Each channel below says whether it needs your approval. Anything that does waits in To approve.", "fixed", "Sending", "Your rule.", ""),
+    ("approve_emails", "Approvals", "Emails need my approval", "Emails to leads wait for you before they go out", "toggle", "Sending", "Off: drafts that pass the email rules are approved on their own.", ""),
+    ("approve_posts", "Approvals", "Social posts need my approval", "Posts wait for you before they are published", "toggle", "Post schedule", "Off: posts are approved on their own and published at their time.", ""),
+    ("approve_updates", "Approvals", "Client updates need my approval", "Weekly client updates wait for you before they go out", "toggle", "Sending", "Off: updates are approved on their own.", ""),
     ("free_poc", "Approvals", "Offers", "Free POCs and free tools are allowed; never offer a discount", "text", "Email writer, Post writer, Client update writer", "Your decision (27 Nov 2026).", ""),
     ("ad_spend", "Approvals", "Ad spend", "Only ads you approve", "text", "Agent", "Your decision.", ""),
 
@@ -30,6 +33,8 @@ LIBRARY = [
     ("email_content", "Emails", "Never in an email", "Prices, discounts, case studies, or a city name (say India)", "fixed", "Email writer", "Your rules, checked before a draft is saved.", ""),
     ("optout", "Emails", "Opt-out line", "Every email ends: \"If you would rather not hear from us, reply and we will not contact you again.\"", "fixed", "Email writer", "Required by anti-spam rules (UK PECR and others).", "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guidance-on-direct-marketing-using-electronic-mail/how-do-we-comply-with-the-pecr-electronic-mail-marketing-rules/"),
 
+    ("auto_send", "Sending", "Approved emails go out on their own", "When an email is approved it is queued with Outlook for the recipient's working hours, no extra Send step", "toggle", "Sending",
+     "Saves a step per email. Every approved email counts as your confirmation that it is a one-to-one business email to a work address.", ""),
     ("send_hours", "Sending", "Sending hours (their local time)", "09:00–17:00: everywhere else", "hours", "Sending", "Standard business hours in the recipient's own time zone. Add a line per country to differ, e.g. 10:00–16:00: Saudi Arabia, Qatar", ""),
     ("workweek", "Sending", "Working days", "Sun–Thu: Saudi Arabia, Qatar, Kuwait, Oman, Bahrain\nMon–Fri: everywhere else", "workweek", "Sending",
      "Saudi Arabia and Qatar work Sunday–Thursday; the UAE moved to Monday–Friday in 2022.", "https://www.thenationalnews.com/uae/government/2021/12/07/breaking-uae-makes-major-changes-to-working-week"),

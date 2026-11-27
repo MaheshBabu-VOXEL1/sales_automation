@@ -935,3 +935,67 @@ def touches(db, run):
         return out
     except Exception:
         return {}
+
+
+
+# ---------- Quick daily approvals: approve once, it goes out; channels you trust skip approval ----------
+COUNTRY_TZ = {"india": "Asia/Kolkata", "saudi arabia": "Asia/Riyadh", "ksa": "Asia/Riyadh", "uae": "Asia/Dubai", "united arab emirates": "Asia/Dubai",
+              "qatar": "Asia/Qatar", "kuwait": "Asia/Kuwait", "oman": "Asia/Muscat", "bahrain": "Asia/Bahrain", "singapore": "Asia/Singapore",
+              "uk": "Europe/London", "united kingdom": "Europe/London", "usa": "America/New_York", "united states": "America/New_York"}
+
+
+def auto_approve(server):
+    """Channels you switched to 'no approval needed': their drafts are approved on their own."""
+    import growth
+    import own_posts
+    done = 0
+    with server.connect() as db:
+        emails, updates, posts = (not rule(db, server.run, k)[0] for k in ("approve_emails", "approve_updates", "approve_posts"))
+        client_items = {r["item_id"] for r in server.run(db, "SELECT item_id FROM pb_client_updates").fetchall()}
+        rows = [dict(r) for r in server.run(db, "SELECT id, revision FROM growth_items WHERE kind='outreach' AND state='pending' AND body<>''").fetchall()] if emails or updates else []
+        draft_posts = [dict(r) for r in server.run(db, "SELECT id, revision FROM own_posts WHERE state='draft'").fetchall()] if posts else []
+    for r in rows:
+        if (r["id"] in client_items and updates) or (r["id"] not in client_items and emails):
+            try:
+                with server.connect() as db:
+                    growth.save_item(db, server.run, r["id"], {"action": "approve", "revision": r["revision"]})
+                done += 1
+            except Exception:
+                continue  # e.g. the draft breaks a rule or the workspace is paused: it stays for you
+    for r in draft_posts:
+        try:
+            with server.connect() as db:
+                own_posts.approve(db, server.run, r["id"], {"revision": r["revision"]})
+            done += 1
+        except Exception:
+            continue  # a post that is not ready (no image, no caption) stays for you
+    return done
+
+
+def send_approved(server):
+    """Approved emails (to leads and client updates) are queued with Outlook for the recipient's working hours."""
+    import outlook
+    with server.connect() as db:
+        if not rule(db, server.run, "auto_send")[0]:
+            return 0
+        account = server.run(db, "SELECT tested FROM outlook_account WHERE id=1").fetchone()
+        if not account or not account["tested"]:
+            return 0
+        rows = [dict(r) for r in server.run(db, """SELECT g.id, g.revision, g.lead_id, l.email AS lead_email, l.country AS lead_country FROM growth_items g
+                    LEFT JOIN leads l ON l.id=g.lead_id WHERE g.kind='outreach' AND g.channel='Email' AND g.state='approved'
+                    AND NOT EXISTS (SELECT 1 FROM outlook_queue q WHERE q.item_id=g.id AND q.state<>'cancelled') ORDER BY g.id LIMIT 20""").fetchall()]
+        for r in rows:
+            if r["lead_id"] is None:
+                c = client_recipient(db, server.run, r["id"])
+                r["lead_email"], r["lead_country"] = (c or {}).get("email"), (c or {}).get("country")
+    n = 0
+    for r in rows:
+        zone = COUNTRY_TZ.get(str(r.get("lead_country") or "").strip().lower())
+        if not r.get("lead_email") or not zone:
+            continue  # unknown address or country: it waits in Outreach → Email → Going out for a manual Send
+        try:
+            outlook.queue(server, {"item_id": r["id"], "revision": r["revision"], "recipient": r["lead_email"].strip(), "timezone": zone, "permission_confirmed": True})
+            n += 1
+        except Exception:
+            continue
+    return n
