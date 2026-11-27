@@ -129,5 +129,14 @@ class AiDraftTest(unittest.TestCase):
         self.assertNotIn('"industry"', prompt)
 
 
+class VoiceRulesTest(unittest.TestCase):
+    def test_drafts_that_sound_like_a_small_or_location_first_company_are_refused(self):
+        for text in ("I am writing on behalf of Voxel1.", "Voxel1 is an Indian-based company.", "We are a small team in India.",
+                     "I hope this email finds you well.", "My name is Ravi from Voxel1.", "Voxel1, based in India, helps..."):
+            self.assertTrue(ai_draft.check_rules("Hello", text), text)
+        self.assertEqual(ai_draft.check_rules("Your tower in design", "Your new tower is moving into design. Would a short call help?"), "")
+        self.assertIn("Autodesk", ai_draft.VOICE)
+
+
 if __name__ == "__main__":
     unittest.main()

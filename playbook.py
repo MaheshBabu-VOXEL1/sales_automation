@@ -523,8 +523,10 @@ def more(db, run):
     pages = [dict(r) for r in run(db, "SELECT * FROM pb_pages ORDER BY id DESC").fetchall()]
     try:
         linkedin = linkedin_list(db, run)
+        # Where each lead is on the LinkedIn route, so Leads > No contact shows only the ones not on it.
+        linkedin["stage_of"] = snapshot_linkedin_stages(db, run)
     except Exception:
-        linkedin = {"items": [], "waiting": 0, "cap": 0}
+        linkedin = {"items": [], "waiting": 0, "cap": 0, "stage_of": {}}
     return {"linkedin": linkedin, "events": events, "clients": clients, "client_updates": {str(k): v for k, v in updates.items()}, "questions": questions, "pages": pages,
             "engines": [{"name": e, "connected": e == "Gemini" and bool(os.environ.get("GEMINI_API_KEY"))} for e in ENGINES]}
 
@@ -757,21 +759,46 @@ def _li_drafts(lead):
 
 
 def scan_linkedin(db, run, limit=200):
-    """Look at leads archived for having no email: keep the promising ones with a LinkedIn profile on the LinkedIn route."""
+    """Leads found by search with no email and no phone (hidden for having no email, or older ones still active): the
+    promising ones with a LinkedIn profile go on the LinkedIn route. A lead you approved goes on it whenever it has a
+    profile, even one looked at and skipped before (sir, 27 Nov: old leads must not be lost)."""
     if not rule(db, run, "linkedin_potential")[0]:
         return 0
-    rows = run(db, """SELECT l.* FROM leads l WHERE l.review_reason='no_contact' AND COALESCE(l.phone, '')='' AND COALESCE(l.contact_phone, '')=''
-                      AND NOT EXISTS (SELECT 1 FROM pb_linkedin x WHERE x.lead_id=l.id) ORDER BY l.id LIMIT ?""", (limit,)).fetchall()
+    import lead_fit
+    try:
+        decided = lead_fit.email_list(db, run)
+    except Exception:
+        decided = {}
+    rows = run(db, """SELECT l.*, x.stage AS li_stage FROM leads l LEFT JOIN pb_linkedin x ON x.lead_id=l.id
+                      WHERE COALESCE(l.email, '')='' AND COALESCE(l.phone, '')='' AND COALESCE(l.contact_phone, '')=''
+                      AND (l.review_reason='no_contact' OR l.review_decision='active') AND (x.lead_id IS NULL OR x.stage='skipped')
+                      ORDER BY l.id LIMIT ?""", (limit,)).fetchall()
     n = 0
     for r in rows:
         lead = dict(r)
+        stage = lead.pop("li_stage", None)
+        if str(lead.get("source_id") or "").startswith("manual/"):
+            continue  # added by hand: the team already knows how to reach them
+        decision = decided.get(lead_fit.person_key(lead.get("company"), lead.get("contact_name")), "")
+        if decision == "rejected" or (stage == "skipped" and decision != "approved"):
+            continue  # rejected, or already looked at and not approved since
         score, why = lead_potential(db, run, lead)
-        good = bool(lead.get("contact_linkedin")) and score >= 2
+        if decision == "approved":
+            why = ["approved by you"] + why
+        good = bool(lead.get("contact_linkedin")) and (score >= 2 or decision == "approved")
         note, message = _li_drafts(lead) if good else ("", "")
-        run(db, "INSERT INTO pb_linkedin (lead_id, stage, score, why, note, message, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (lead["id"], "to_connect" if good else "skipped", score, ", ".join(why), note, message, stamp()))
+        if stage is None:
+            run(db, "INSERT INTO pb_linkedin (lead_id, stage, score, why, note, message, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (lead["id"], "to_connect" if good else "skipped", score, ", ".join(why), note, message, stamp()))
+        elif good:
+            run(db, "UPDATE pb_linkedin SET stage='to_connect', score=?, why=?, note=?, message=?, updated_at=? WHERE lead_id=?",
+                (score, ", ".join(why), note, message, stamp(), lead["id"]))
         n += int(good)
     return n
+
+
+def snapshot_linkedin_stages(db, run):
+    return {str(r["lead_id"]): r["stage"] for r in run(db, "SELECT lead_id, stage FROM pb_linkedin").fetchall()}
 
 
 def linkedin_list(db, run):
@@ -862,14 +889,18 @@ def play_links(db, run):
     except Exception:
         return {"lead_plays": {}, "play_stats": {}, "play_leads": {}}
     lead_plays = {l["id"]: play_of(l, rows) for l in leads}
-    stats = {p["code"]: {"leads": 0, "drafts": 0, "sent": 0, "meetings": 0, "linkedin": 0, "finds": 0} for p in rows}
+    stats = {p["code"]: {"leads": 0, "waiting": 0, "drafts": 0, "sent": 0, "meetings": 0, "linkedin": 0, "finds": 0} for p in rows}
     play_leads = {p["code"]: [] for p in rows}
-    for l in leads:
+    # Active leads first, then older leads still waiting for an email or phone: the play finds both (owner call, 27 Nov 2026).
+    for l in sorted(leads, key=lambda x: x.get("review_decision") != "active"):
         code = lead_plays[l["id"]]
-        if code in stats and l.get("review_decision") == "active":
-            stats[code]["leads"] += 1
-            if len(play_leads[code]) < 30:
-                play_leads[code].append({"id": l["id"], "service": l.get("service"), "company": l.get("company"), "contact": l.get("contact_name") or "", "title": l.get("contact_title") or ""})
+        if code not in stats or l.get("review_decision") == "rejected":
+            continue
+        waiting = l.get("review_decision") != "active"
+        stats[code]["waiting" if waiting else "leads"] += 1
+        if len(play_leads[code]) < 30:
+            play_leads[code].append({"id": l["id"], "service": l.get("service"), "company": l.get("company"), "contact": l.get("contact_name") or "",
+                                     "title": l.get("contact_title") or "", "waiting": waiting})
     try:
         for r in run(db, "SELECT lead_id, state FROM growth_items WHERE kind='outreach' AND lead_id IS NOT NULL").fetchall():
             code = lead_plays.get(r["lead_id"])

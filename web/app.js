@@ -433,7 +433,15 @@ const emailDecision = (l) => l.email_list || "";
 // A lead with no email is never shown (sir, 26 Nov: "if it has no contact information, what is the point?"); nor is a
 // rejected one, or one Gemini has not checked yet or found no offering for.
 const contacted = (l) => S.growth.items.some((i) => i.lead_id === l.id && i.kind === "outreach" && i.state === "done");
+// Saved leads with no email or phone that are not on the LinkedIn route (sir, 27 Nov: old leads must not be lost).
+const ON_LI_ROUTE = ["to_connect", "request_sent", "connected", "talking", "moved", "dropped"];
+function noContactLead(l) {
+  return !String(l.source_id || "").startsWith("manual/") && !String(l.email || "").includes("@") && !(l.contact_phone || l.phone)
+    && !["approved", "rejected"].includes(emailDecision(l)) && ((l.review_decision || "active") === "active" || l.review_reason === "no_contact")
+    && !ON_LI_ROUTE.includes(S.pb?.linkedin?.stage_of?.[String(l.id)] || "");
+}
 function leadFilter(l) {
+  if (S.lf === "nocontact") return noContactLead(l);
   const active = (l.review_decision || "active") === "active";
   // Found by search with no email or phone: it goes the LinkedIn route instead. A lead your team added by hand always shows.
   if (!String(l.source_id || "").startsWith("manual/") && !String(l.email || "").includes("@") && !(l.contact_phone || l.phone)) return false;
@@ -533,8 +541,8 @@ function leadList() {
   const offer = `<select id="lead-svc" class="lead-svc" aria-label="Filter by offering">${[["all", "All offerings"], ...SERVICES.map((s) => [s.id, s.name])]
     .map(([v, label]) => `<option value="${v}" ${S.lsvc === v ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
   // Leads is only the decision (sir, 26 Nov): To review, Approved, Rejected. Who was emailed is in Outreach > Email > Sent.
-  if (!["active", "approved", "rejected"].includes(S.lf)) S.lf = "active";
-  const status = [["active", "To review"], ["approved", "Approved"], ["rejected", "Rejected"]]
+  if (!["active", "approved", "rejected", "nocontact"].includes(S.lf)) S.lf = "active";
+  const status = [["active", "To review"], ["approved", "Approved"], ["rejected", "Rejected"], ["nocontact", "No contact"]]
     .map(([v, label]) => { const n = count(shown, v); return `<button type="button" data-lf="${v}" aria-pressed="${S.lf === v}">${label}${n ? `<span>${n}</span>` : ""}</button>`; }).join("");
   // The team's search tools live on their own page, out of sir's way (sir, 21 Nov: no dashboard, no Find companies).
   if (S.leadTools) return leadTools(all);
@@ -545,7 +553,8 @@ function leadList() {
   S.leadOpen = null;
   const today = list.filter((l) => leadDayOf(l) === todayIST), earlier = list.filter((l) => leadDayOf(l) !== todayIST);
   const rows = (ls) => `<div class="lead-rows">${ls.map(leadRow).join("")}</div>`;
-  const grouped = S.lf !== "active" ? (list.length ? rows(list) : "")
+  const grouped = S.lf === "nocontact" ? (list.length ? `<p class="pb-hint" style="margin:8px 0 4px">No email or phone found for these yet, so nothing goes to them. Approve one with a LinkedIn profile and it goes to Outreach → LinkedIn; the rest wait until a contact lookup finds an email.</p>${rows(list)}` : "")
+    : S.lf !== "active" ? (list.length ? rows(list) : "")
     : `${today.length ? `<h2 class="pub-title lr-group">Today · ${today.length}</h2>${rows(today)}` : ""}
       ${earlier.length ? (S.leadsEarlier || !today.length
         ? `<h2 class="pub-title lr-group">Earlier · ${earlier.length}</h2>${rows(earlier)}`
@@ -555,7 +564,7 @@ function leadList() {
   <section class="panel lead-list">
     ${filters}
     ${list.length ? grouped
-      : `<p class="pb-empty" style="padding:16px">${!all.length ? "No leads yet. The daily search adds new ones each morning." : { active: "Nothing to review. New leads appear here each morning.", approved: "No approved leads.", rejected: "Nothing rejected." }[S.lf]}</p>`}
+      : `<p class="pb-empty" style="padding:16px">${!all.length ? "No leads yet. The daily search adds new ones each morning." : { active: "Nothing to review. New leads appear here each morning.", approved: "No approved leads.", rejected: "Nothing rejected.", nocontact: "Every saved lead has an email, a phone or a place on the LinkedIn route." }[S.lf]}</p>`}
   </section>
   <p class="lead-tools-link"><button class="linkish" type="button" data-act="lead-tools">Team tools</button></p>`;
 }
@@ -652,7 +661,7 @@ function leadCard(l) {
   const decide = l.person ? `<div class="lc-decide2">
     <div class="pb-btns"><button type="button" class="pb-btn${decision === "rejected" ? " on-reject" : ""}" data-email="rejected" data-person="${esc(l.person)}" aria-pressed="${decision === "rejected"}">Reject</button>
     <button type="button" class="pb-btn pri" data-email="approved" data-person="${esc(l.person)}" aria-pressed="${decision === "approved"}">${decision === "approved" ? "Approved" : "Approve"}</button></div>
-    <small>${decision === "approved" ? `Approved: they go to Outreach → ${l.email ? "Email" : (l.contact_phone || l.phone) ? "Phone" : "LinkedIn"}.` : decision === "rejected" ? "Rejected. Tap Approve to change it." : "Approve to start reaching out to them."}</small></div>` : "";
+    <small>${decision === "approved" ? (l.email || l.contact_phone || l.phone || l.contact_linkedin ? `Approved: they go to Outreach → ${l.email ? "Email" : (l.contact_phone || l.phone) ? "Phone" : "LinkedIn"}.` : "Approved. No email, phone or LinkedIn profile yet, so it waits until a contact is found.") : decision === "rejected" ? "Rejected. Tap Approve to change it." : "Approve to start reaching out to them."}</small></div>` : "";
   const t = l.lead_type;
   const pitch = t && t.main ? `<div class="lc-pitch"><span>${esc(t.label)}</span><b>Main: ${esc(t.main)}</b>${t.addon ? `<b class="lc-addon">Add-on: ${esc(t.addon)}</b>` : ""}${t.reason ? `<small>${esc(t.reason)}</small>` : ""}</div>`
     : t ? `<div class="lc-pitch lc-pitch-none"><span>${esc(t.label)}</span>${t.reason ? `<small>${esc(t.reason)}</small>` : ""}</div>` : "";
@@ -1053,7 +1062,7 @@ function pbWaitRow(w, next) {
   }
   return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="pb-open" data-key="${w.key}" aria-expanded="${open}"><span class="pb-ic">${ic}</span><span class="pb-rm"><b>${esc(title)}</b><small>${esc(sub)}</small></span><span class="pb-chev">›</span></button>${body}</div>`;
 }
-const pbStats = (code) => S.pb?.play_stats?.[code] || { leads: 0, drafts: 0, sent: 0, meetings: 0, linkedin: 0, finds: 0 };
+const pbStats = (code) => S.pb?.play_stats?.[code] || { leads: 0, waiting: 0, drafts: 0, sent: 0, meetings: 0, linkedin: 0, finds: 0 };
 function pbPlay(p) {
   const paused = p.status === "paused", st = pbStats(p.code);
   return `<div class="pb-blk"><button type="button" class="pb-it" data-act="pb-play" data-code="${esc(p.code)}"><span class="pb-code">${esc(p.code)}</span><span class="pb-rm"><b>${esc(p.name)}</b><small>${esc(p.offering)} · ${esc(p.offer)}</small><span class="pb-mini">${paused ? `<span class="pb-paused">Paused</span>` : ""}<span>${st.leads} leads</span><span>${st.sent} emails sent</span><span>${st.meetings} ${st.meetings === 1 ? "meeting" : "meetings"}</span>${st.finds ? `<span>${st.finds} web finds</span>` : ""}</span></span><span class="pb-chev">›</span></button></div>`;
@@ -1062,18 +1071,18 @@ const PB_PTABS = [["brief", "Brief"], ["steps", "Steps"], ["accounts", "Accounts
 function pbPlayScreen(p) {
   const tab = PB_PTABS.some(([id]) => id === S.pbPtab) ? S.pbPtab : "brief", paused = p.status === "paused", steps = S.pb?.steps || [], st = pbStats(p.code);
   const leads = S.pb?.play_leads?.[p.code] || [];
-  const chips = PB_PTABS.map(([id, label]) => `<button type="button" data-act="pb-ptab" data-tab="${id}" aria-pressed="${tab === id}">${label}${id === "accounts" ? `<span>${p.accounts.length + st.leads}</span>` : id === "steps" ? `<span>${steps.reduce((a, x) => a + x.steps.length, 0)}</span>` : ""}</button>`).join("");
+  const chips = PB_PTABS.map(([id, label]) => `<button type="button" data-act="pb-ptab" data-tab="${id}" aria-pressed="${tab === id}">${label}${id === "accounts" ? `<span>${p.accounts.length + st.leads + (st.waiting || 0)}</span>` : id === "steps" ? `<span>${steps.reduce((a, x) => a + x.steps.length, 0)}</span>` : ""}</button>`).join("");
   let body = "";
   if (tab === "brief") body = `<section class="pb-pcard"><div class="pb-pch"><span class="pb-code">${esc(p.code)}</span><span><b>${esc(p.name)}</b><small>${esc(p.offering)} · ${paused ? `<span class="pb-paused">Paused: its emails wait</span>` : "Running"}</small></span></div>
       <div class="pb-pfun four"><span><b>${st.leads}</b>Leads</span><span><b>${st.drafts}</b>Emails waiting</span><span><b>${st.sent}</b>Emails sent</span><span><b>${st.meetings}</b>Meetings</span></div>
-      ${st.linkedin || st.finds ? `<p class="pb-hint" style="margin:8px 0 0">${[st.linkedin ? `${st.linkedin} on the LinkedIn route` : "", st.finds ? `${st.finds} web finds` : ""].filter(Boolean).join(" · ")}</p>` : ""}</section>
+      ${st.linkedin || st.finds || st.waiting ? `<p class="pb-hint" style="margin:8px 0 0">${[st.waiting ? `${st.waiting} older ${st.waiting === 1 ? "lead needs" : "leads need"} a contact` : "", st.linkedin ? `${st.linkedin} on the LinkedIn route` : "", st.finds ? `${st.finds} web finds` : ""].filter(Boolean).join(" · ")}</p>` : ""}</section>
     ${[["What we offer", p.offer], ["Channels", p.channels]].map(([k, v]) => `<div class="pb-bl"><small>${k}</small><p>${esc(v)}</p></div>`).join("")}
     <div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-say" data-text="${paused ? "Resume" : "Pause"} ${esc(p.code)}">${paused ? "Resume play" : "Pause play"}</button><button type="button" class="pb-btn pri" data-act="pb-prefill" data-text="In ${esc(p.code)}, ">Change something</button></div>`;
   else if (tab === "steps") body = `<p class="pb-hint" style="margin-top:12px">What happens for every account in ${esc(p.code)}, and where to see it.</p>`
     + steps.map(({ phase, steps: list }) => `<p class="pb-phase">${esc(phase)}</p><div class="pb-steps">${list.map((x) => `<div class="pb-step"><span class="pb-sday">${esc(x.day)}</span><span class="pb-smain"><b>${esc(x.title)}</b><small>${esc(x.what)}</small><span class="pb-schips"><span class="pb-sc${/you|team|owner/i.test(x.who) ? " you" : ""}">${esc(x.who)}</span><button type="button" class="pb-sc go" data-act="pb-goto" data-goto-view="${esc(x.view)}">Open ${esc(x.where)} ›</button></span></span></div>`).join("")}</div>`).join("");
   else body = `<p class="pb-phase">Named accounts · ${p.accounts.length}</p>` + p.accounts.map((a) => `<div class="pb-acc pb-acc-wide"><span><b>${esc(a.name)}</b><small>${esc(a.city)}</small></span><span class="pb-pill${a.stage === "In Leads" ? " on" : ""}">${esc(a.stage)}</span></div>`).join("")
-    + `<p class="pb-phase">Leads in this play · ${st.leads}</p>` + (leads.length ? leads.map((l) => `<button type="button" class="pb-acc pb-acc-wide pb-accbtn" data-goto="${esc(l.service)}:${l.id}"><span><b>${esc(l.company)}</b><small>${esc([l.contact, l.title].filter(Boolean).join(" · ") || "Contact being found")}</small></span><span class="pb-chev">›</span></button>`).join("")
-      + (st.leads > leads.length ? `<p class="pb-hint">Showing ${leads.length} of ${st.leads}. All of them are in Leads.</p>` : "") : `<p class="pb-empty">No leads matched to ${esc(p.code)} yet.</p>`)
+    + `<p class="pb-phase">Leads in this play · ${st.leads}${st.waiting ? ` · ${st.waiting} need a contact` : ""}</p>` + (leads.length ? leads.map((l) => `<button type="button" class="pb-acc pb-acc-wide pb-accbtn" data-goto="${esc(l.service)}:${l.id}"><span><b>${esc(l.company)}</b><small>${esc([l.contact, l.title].filter(Boolean).join(" · ") || "Contact being found")}</small></span>${l.waiting ? `<span class="pb-pill">Needs a contact</span>` : ""}<span class="pb-chev">›</span></button>`).join("")
+      + (st.leads + (st.waiting || 0) > leads.length ? `<p class="pb-hint">Showing ${leads.length} of ${st.leads + (st.waiting || 0)}. All of them are in Leads${st.waiting ? " (older ones under No contact)" : ""}.</p>` : "") : `<p class="pb-empty">No leads matched to ${esc(p.code)} yet.</p>`)
     + `<p class="pb-hint">To add an account, tell the agent, like “add L&amp;T to ${esc(p.code)}”.</p>`;
   return `<button type="button" class="pb-back" data-act="pb-play-close">${pbSvg("back")}Plays</button><h2 class="pb-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>
     <nav class="own-seg pb-subseg" aria-label="${esc(p.code)}">${chips}</nav>${body}`;

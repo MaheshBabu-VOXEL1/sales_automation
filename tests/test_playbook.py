@@ -341,6 +341,16 @@ class LinkedInRouteTests(unittest.TestCase):
         playbook._apply(self.db, run, [{"type": "pause_play", "play": "R1"}], {"R1"})
         self.assertEqual(playbook.play_for_lead(self.db, run, named)["status"], "paused")
 
+    def test_older_leads_waiting_for_a_contact_are_found_by_their_play(self):
+        active = self.lead(company="PSP Projects", review_decision="active", review_reason="", email="a@psp.example")
+        old = self.lead(company="PSP Projects", contact_name="Ravi K")  # hidden: no email or phone yet
+        self.lead(company="PSP Projects", contact_name="Gone", review_decision="rejected")
+        links = playbook.play_links(self.db, run)
+        self.assertEqual(links["lead_plays"][str(old)], "R1")
+        self.assertEqual((links["play_stats"]["R1"]["leads"], links["play_stats"]["R1"]["waiting"]), (1, 1))  # Leads stays the approved count
+        listed = [(l["id"], l["waiting"]) for l in links["play_leads"]["R1"]]
+        self.assertEqual(listed, [(active, False), (old, True)])  # active first, the rejected one never
+
     def test_chat_adds_plays_clients_events_questions_and_settings(self):
         done = playbook._apply(self.db, run, [
             {"type": "add_play", "name": "UK housing groups over 18 m", "offering": "VITALS", "offer": "Free POC: one building's handover record", "accounts": ["L&Q", "Wates"]},
@@ -358,6 +368,23 @@ class LinkedInRouteTests(unittest.TestCase):
         self.assertEqual(snap["questions"][0]["play"], "R1")
         self.assertEqual(playbook.rule_int(self.db, run, "posts_per_day", 4), 3)
         self.assertTrue(any(d.startswith("could not add client") for d in done))
+
+    def test_older_leads_without_contact_are_looked_at_and_approved_ones_join_the_route(self):
+        run(self.db, "CREATE TABLE lead_email_list (person TEXT PRIMARY KEY, decision TEXT, decided_at TEXT)")
+        old = self.lead(company="Old Co", review_decision="active", review_reason="", discovered_at="2026-10-15", contact_title="Director",
+                        company_size="500", contact_linkedin="https://www.linkedin.com/in/old")
+        weak = self.lead(company="Weak Co", contact_name="Ravi K", contact_title="Engineer", company_size="20",
+                         contact_linkedin="https://www.linkedin.com/in/weak")
+        has_mail = self.lead(company="Mail Co", review_decision="active", review_reason="", email="a@mail.example",
+                             contact_title="Director", company_size="900", contact_linkedin="https://www.linkedin.com/in/m")
+        self.assertEqual(playbook.scan_linkedin(self.db, run), 1)  # the older active one now counts too
+        stage = lambda i: (run(self.db, "SELECT stage FROM pb_linkedin WHERE lead_id=?", (i,)).fetchone() or {"stage": None})["stage"]
+        self.assertEqual((stage(old), stage(weak), stage(has_mail)), ("to_connect", "skipped", None))
+        run(self.db, "INSERT INTO lead_email_list (person, decision, decided_at) VALUES ('weak co|ravi k', 'approved', 'x')")
+        self.assertEqual(playbook.scan_linkedin(self.db, run), 1)  # approved by you: it joins the route
+        self.assertEqual(stage(weak), "to_connect")
+        self.assertTrue(run(self.db, "SELECT note FROM pb_linkedin WHERE lead_id=?", (weak,)).fetchone()["note"].startswith("Hi Ravi"))
+        self.assertEqual(playbook.snapshot_linkedin_stages(self.db, run)[str(old)], "to_connect")
 
     def test_switched_off_means_no_route(self):
         self.lead(contact_title="Director", company_size="500", contact_linkedin="https://www.linkedin.com/in/z")

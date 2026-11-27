@@ -34,6 +34,19 @@ RULES = (
     (re.compile(r"\b(case stud(?:y|ies)|testimonial|we (?:recently )?(?:delivered|completed|worked) (?:for|with|on))\b", re.I),
      "it cites references or past projects"),
 )
+# Sir, 27 Nov: write like an established company (Autodesk, Microsoft), never like a small startup, and personal to each person.
+VOICE = ("Write as an established global technology company would, in the manner of Autodesk or Microsoft: confident, precise and calm, "
+         "never like a small startup asking for a chance. Do not describe Voxel1 by its location or size. "
+         "Never open by saying who is writing or why (no 'I am writing on behalf of', 'I'm reaching out', 'My name is', "
+         "'I hope this email finds you well'); open with the recipient: their role, company or project, using only the facts given, "
+         "so the email reads as written for this one person. ")
+RULES = RULES + (
+    (re.compile(r"\bon behalf of\b", re.I), "it says it is written on behalf of the company"),
+    (re.compile(r"\b(?:indian|india)[- ]based\b|\bbased (?:out of |in )india\b", re.I), "it describes Voxel1 by its location"),
+    (re.compile(r"\b(?:i am|i'm|we are|we're) (?:writing|reaching out)\b|\bmy name is\b|\bhope (?:this|my) (?:email|message|note) finds you\b", re.I),
+     "it opens by talking about the sender instead of the recipient"),
+    (re.compile(r"\b(?:small|young|growing) (?:team|company|startup|firm)\b|\bstart-?up\b", re.I), "it presents Voxel1 as a small company"),
+)
 SUBJECT_MAX, BODY_MAX = 150, 2500
 # Sales Goal objective/strategy text is internal; a draft once told a prospect it would "help win repeat work".
 INTERNAL_GUIDANCE = ("Team guidance and campaign strategy are internal context only: never quote or restate internal goals, "
@@ -140,14 +153,15 @@ def write_draft(lead, service, purpose, room_notes="", history=(), guidance="", 
         raise ProviderError("Invalid Gemini model name.")
     facts = lead_facts(lead, service, room_notes, list(history), service_focus)
     instruction = (
-        f"Write a short {purpose.lower()} business email from Voxel1, based in India, offering {OFFER[service]}, to the company below. "
+        f"Write a short {purpose.lower()} business email from Voxel1, offering {OFFER[service]}, to the company below. "
+        + VOICE +
         "Use ONLY the facts provided. Do not invent projects, clients, results, numbers, interest, needs or a contact name. "
         "If no contact name is given, open with a neutral greeting. "
         + (knowledge.INSTRUCTION if facts.get("voxel1_company_facts") else "") +
         "If campaign_service_focus is given, the email body must be about that service and use those exact words; the subject alone is not enough. "
         "Do not claim to have noticed or researched anything about the company beyond the facts given. "
         "Do not mention prices or discounts. A free proof of concept on one element, zone or tower may be offered. "
-        "Do not cite case studies, references or past projects. Say India, never a city. "
+        "Do not cite case studies, references or past projects. Never name a city. "
         f"Simple, professional tone, under {max_words} words, one clear question asking whether a short call would be useful. "
         "End with this line exactly: 'If you would rather not hear from us, reply and we will not contact you again.' "
         "Sign off as 'The Voxel1 team'. "
