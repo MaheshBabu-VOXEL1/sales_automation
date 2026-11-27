@@ -2031,3 +2031,13 @@ html body .std-top .own-seg.own-seg { padding: 0 8px !important; }
 /* Other bottom bars sit above the agent; pages leave room for it. */
 .own-dock { bottom: calc(var(--pb-dock-h, 110px) + 8px) !important; }
 .main { padding-bottom: calc(var(--pb-dock-h, 110px) + 16px) !important; }
+
+/* Playbook tabs and Rules */
+.pb-page .pb { padding-top: 0; }
+.pb-goal { margin-bottom: 6px; }
+.pb-goal-h { display: flex; justify-content: space-between; align-items: center; }
+.pb-rules-btn { border: 1px solid rgba(255,255,255,.25); background: none; color: #fff; font: inherit; font-size: 12.5px; font-weight: 600; padding: 4px 12px; border-radius: 999px; cursor: pointer; }
+.pb-rules { margin: 10px 0 4px; padding: 12px 14px; border: 1px solid var(--v-line); border-radius: 16px; }
+.pb-rules-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; } .pb .pb-rules-h b { font-size: 15px; }
+.pb-rule { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--v-line); font-size: 13px; }
+.pb-rule span { color: var(--v-muted); } .pb .pb-rule b { text-align: right; font-weight: 500 !important; color: var(--v-ink-2) !important; }

@@ -1027,29 +1027,41 @@ function pbPlay(p) {
       <p class="pb-hint">To change ${esc(p.code)}, tell the agent below, like “pause ${esc(p.code)}” or “add L&amp;T to ${esc(p.code)}”.</p></div>` : "";
   return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="pb-play" data-code="${esc(p.code)}" aria-expanded="${open}"><span class="pb-code">${esc(p.code)}</span><span class="pb-rm"><b>${esc(p.name)}</b><small>${esc(p.offering)} · ${esc(p.offer)}</small><span class="pb-mini">${paused ? `<span class="pb-paused">Paused</span>` : ""}<span>${p.accounts.length} accounts</span><span>${found} in Leads</span></span></span><span class="pb-chev">›</span></button>${body}</div>`;
 }
+// Only rules the code enforces today (ai_draft.RULES, post_schedule, provider_search, own-post and email approval).
+const PB_RULES = [["Emails and posts", "Nothing goes out until you approve it"], ["Emails", "No prices, no discounts, no case studies; India, never a city"], ["Free POCs and free tools", "Allowed"],
+  ["Every email ends with", "\"If you would rather not hear from us, reply and we will not contact you again.\""], ["Leads", "Kept only with a verified email"], ["Daily lead search", "5 leads a day"],
+  ["Posts", "At most 4 a day, 2 hours apart, offerings mixed"], ["The agent", "Can pause or resume a play, save a note, add an account; never sends or posts"]];
+const PB_TABS = [["wait", "To approve"], ["plays", "Plays"], ["feed", "What happened"]];
 const pbDay = (at) => { const d = String(at || "").slice(0, 10), t = today(), y = new Date(Date.now() - 864e5).toISOString().slice(0, 10); return d === t ? "Today" : d === y ? "Yesterday" : d ? fmtDate(d) : "Earlier"; };
 function playbookPage() {
   const pb = S.pb || { plays: [], feed: [] }, waiting = pbWaiting();
+  const tab = PB_TABS.some(([id]) => id === S.pbTab) ? S.pbTab : waiting.length ? "wait" : "plays";
   const goal = SERVICES.reduce((a, x) => a + settings(x.id).goal, 0), won = SERVICES.reduce((a, x) => a + wonCount(x.id), 0);
   const outreach = SERVICES.flatMap((x) => items(x.id, "outreach")), posts = S.growth.own_posts || [];
   const stats = [["Leads", SERVICES.reduce((a, x) => a + activeLeads(x.id).length, 0)], ["Emails sent", outreach.filter((i) => i.state === "done").length],
     ["Posts out", posts.filter((x) => x.state === "done").length], ["Plays live", pb.plays.filter((x) => x.status !== "paused").length]];
-  let day = "", feed = "";
-  for (const f of pb.feed) {
-    const d = pbDay(f.at); if (d !== day) { feed += `<p class="pb-day">${d}</p>`; day = d; }
-    feed += `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${PB_ICON[f.icon] || "•"}</span><span class="pb-rm"><b>${esc(f.what)}</b>${f.detail ? `<small class="${f.kind === "heard" ? "pb-heard" : ""}">${esc(f.detail)}</small>` : ""}</span><span></span></div></div>`;
+  const n = { wait: waiting.length, plays: pb.plays.length, feed: 0 };
+  const chips = PB_TABS.map(([id, label]) => `<button type="button" data-act="pb-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n[id] ? `<span>${n[id]}</span>` : ""}</button>`).join("");
+  let body = "";
+  if (tab === "wait") body = waiting.length ? waiting.map((w, i) => pbWaitRow(w, (waiting[i + 1] || waiting[i - 1] || {}).key)).join("") : `<p class="pb-empty">Nothing waiting. Nothing goes out without you.</p>`;
+  else if (tab === "plays") body = pb.plays.map(pbPlay).join("") || `<p class="pb-empty">No plays yet. Tell the agent what to go after.</p>`;
+  else {
+    let day = "";
+    for (const f of pb.feed) {
+      const d = pbDay(f.at); if (d !== day) { body += `<p class="pb-day">${d}</p>`; day = d; }
+      body += `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${PB_ICON[f.icon] || "•"}</span><span class="pb-rm"><b>${esc(f.what)}</b>${f.detail ? `<small class="${f.kind === "heard" ? "pb-heard" : ""}">${esc(f.detail)}</small>` : ""}</span><span></span></div></div>`;
+    }
+    body = body || `<p class="pb-empty">Nothing yet. Sent emails, posts, new leads and notes appear here.</p>`;
   }
-  return `<div class="pb">
-    <section class="pb-goal"><small>Projects won${goal ? " · goal " + goal : ""}</small><div class="pb-row"><b>${won}</b><span>${goal ? `of ${goal}` : "won so far"}</span></div>
+  const rules = S.pbRules ? `<section class="pb-rules"><div class="pb-rules-h"><b>Rules</b><button type="button" class="pb-link" data-act="pb-rules">Close</button></div>
+      ${PB_RULES.map(([k, v]) => `<div class="pb-rule"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}<p class="pb-hint">To change a rule, tell the agent; it is saved as a note for now.</p></section>` : "";
+  return `<div class="rf em pb-page"><header class="rf-top"><nav class="own-seg" aria-label="Playbook">${chips}</nav></header>
+    <div class="pb">
+    <section class="pb-goal"><div class="pb-goal-h"><small>Projects won${goal ? " · goal " + goal : ""}</small><button type="button" class="pb-rules-btn" data-act="pb-rules">Rules</button></div><div class="pb-row"><b>${won}</b><span>${goal ? `of ${goal}` : "won so far"}</span></div>
       ${goal ? `<div class="pb-bar"><i style="width:${Math.min(100, Math.round(100 * won / goal))}%"></i></div>` : ""}
-      <div class="pb-stats">${stats.map(([l, n]) => `<span><b>${n}</b>${l}</span>`).join("")}</div></section>
-    <div class="pb-sh"><h2>Waiting for you</h2><span class="pb-n">${waiting.length}</span></div>
-    ${waiting.length ? waiting.map((w, n) => pbWaitRow(w, (waiting[n + 1] || waiting[n - 1] || {}).key)).join("") : `<p class="pb-empty">Nothing waiting. Nothing goes out without you.</p>`}
-    <div class="pb-sh"><h2>Plays</h2><span class="pb-n">${pb.plays.length}</span></div>
-    ${pb.plays.map(pbPlay).join("") || `<p class="pb-empty">No plays yet. Tell the agent what to go after.</p>`}
-    <div class="pb-sh"><h2>What happened</h2></div>
-    ${feed || `<p class="pb-empty">Nothing yet. Sent emails, posts, new leads and notes appear here.</p>`}
-  </div>`;
+      <div class="pb-stats">${stats.map(([l, v]) => `<span><b>${v}</b>${l}</span>`).join("")}</div></section>
+    ${rules}${body}
+  </div></div>`;
 }
 // The agent, docked on every screen.
 function pbDock() {
@@ -2724,6 +2736,8 @@ async function act(el) {
     case "em-open": S.emOpen = S.emOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "em-more": S.emFull = S.emFull === Number(d.id) ? null : Number(d.id); render(); return;
     case "leads-earlier": S.leadsEarlier = true; render(); return;
+    case "pb-tab": S.pbTab = d.tab; window.scrollTo({ top: 0 }); render(); return;
+    case "pb-rules": S.pbRules = !S.pbRules; render(); return;
     case "pb-open": S.pbOpen = S.pbOpen === d.key ? null : d.key; render(); return;
     case "pb-play": S.pbPlay = S.pbPlay === d.code ? null : d.code; render(); return;
     case "pb-chat": S.pbChat = !S.pbChat; pbDock(); if (S.pbChat) $("pb-in").focus(); return;
