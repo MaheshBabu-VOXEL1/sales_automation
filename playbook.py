@@ -321,7 +321,7 @@ def add_note(db, run, payload):
 def snapshot(db, run):
     return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS,
             "steps": [{"phase": ph, "steps": [dict(zip(("day", "title", "what", "who", "where", "view"), st)) for st in steps]} for ph, steps in STEPS],
-            **play_links(db, run),
+            **play_links(db, run), "touches": touches(db, run),
             "agent_ready": bool(os.environ.get("GEMINI_API_KEY"))}
 
 
@@ -453,6 +453,8 @@ def init_more(db, run, identity):
     run(db, f"""CREATE TABLE IF NOT EXISTS pb_linkedin (
         lead_id BIGINT PRIMARY KEY, stage TEXT NOT NULL, score INTEGER NOT NULL DEFAULT 0, why TEXT NOT NULL DEFAULT '',
         note TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)""")
+    run(db, """CREATE TABLE IF NOT EXISTS pb_touch (
+        lead_id BIGINT NOT NULL, channel TEXT NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (lead_id, channel))""")
     run(db, f"""CREATE TABLE IF NOT EXISTS pb_questions (
         id {identity} PRIMARY KEY, text TEXT NOT NULL, play TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
     run(db, f"""CREATE TABLE IF NOT EXISTS pb_checks (
@@ -908,3 +910,28 @@ def add_play(db, run, payload):
         (f"{prefix}{n}", offering, name, _text(payload, "offer", 200) or "Free POC on one part of a live project", _text(payload, "channels", 120) or "Email · LinkedIn",
          json.dumps(accounts), position, stamp()))
     return f"{prefix}{n}"
+
+
+
+# ---------- WhatsApp messages and calls to phone-only leads: what was done, so Outreach shows status ----------
+TOUCH = {"whatsapp": ("sent",), "call": ("spoke", "no_answer")}
+
+
+def touch(db, run, payload):
+    lead_id, channel, state = payload.get("lead_id"), payload.get("channel"), payload.get("state")
+    if type(lead_id) is not int or channel not in TOUCH or state not in TOUCH[channel] + ("",):
+        raise ValueError("Choose the lead, the channel and what happened.")
+    run(db, "DELETE FROM pb_touch WHERE lead_id=? AND channel=?", (lead_id, channel))
+    if state:
+        run(db, "INSERT INTO pb_touch (lead_id, channel, state, at) VALUES (?, ?, ?, ?)", (lead_id, channel, state, stamp()))
+    return snapshot(db, run)
+
+
+def touches(db, run):
+    try:
+        out = {}
+        for r in run(db, "SELECT lead_id, channel, state, at FROM pb_touch").fetchall():
+            out.setdefault(str(r["lead_id"]), {})[r["channel"]] = {"state": r["state"], "at": r["at"]}
+        return out
+    except Exception:
+        return {}

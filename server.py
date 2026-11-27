@@ -1266,6 +1266,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(409, {"error": str(exc)})
             except (urllib.error.URLError, TimeoutError, OSError, provider_search.ProviderError):
                 return self.respond(502, {"error": "Gemini could not be reached. Try again in a minute."})
+        if parts == ["api", "playbook", "touch"]:
+            try:
+                payload = self.read_json()
+                with connect() as db:
+                    return self.respond(200, playbook.touch(db, run, payload))
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
         if parts[:2] == ["api", "playbook"] and parts[2:] in (["rules"], ["notes"]):
             try:
                 payload = self.read_json()
