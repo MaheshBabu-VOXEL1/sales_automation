@@ -1035,7 +1035,7 @@ function pbWaitRow(w, next) {
     ic = PB_ICON.mail; title = i.title; sub = `${cl ? `Client update${i.channel !== "Email" ? " by " + i.channel : ""}` : "Email"} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${S.pb?.lead_plays?.[String(i.lead_id)] || svc(i.service)?.code || ""}`;
     if (open) body = `<div class="pb-body">${emWho(i)}<div class="em-text">${esc(i.body.trim())}</div>
       <div class="pb-btns"><button type="button" class="pb-btn" data-item="reject" data-id="${i.id}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-item="approve" data-id="${i.id}" ${nx} data-busy="Approving…">Approve</button></div>
-      <p class="pb-hint">To change the wording, edit it in Outreach → Email.</p></div>`;
+      <button type="button" class="pb-link" style="margin-top:10px" data-item="edit" data-id="${i.id}">Edit the wording</button></div>`;
   } else {
     const p = w.p, at = p.scheduled_at ? new Date(p.scheduled_at).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "time not set";
     ic = PB_ICON.post; title = p.title; sub = `Post · ${at} · ${svc(p.service)?.code || ""}`;
@@ -1272,32 +1272,36 @@ const OUT_CH = [["email", "Email"], ["linkedin", "LinkedIn"], ["phone", "Phone"]
 const phoneLeads = () => mergedLeads().filter((l) => !String(l.email || "").includes("@") && (l.contact_phone || l.phone) && emailDecision(l) === "approved" && (l.review_decision || "active") === "active");
 function phoneList() {
   const list = phoneLeads();
-  if (!list.length) return `<div class="rf-empty"><b>No one to call</b><span>Approved leads that have only a phone number appear here.</span></div>`;
-  return `<div class="pb"><p class="pb-hint" style="margin:4px 0 10px">Approved leads with a phone number but no email. Call, or send a WhatsApp.</p>${list.map((l) => {
+  if (!list.length) return `<p class="pb-empty">No one to call. Approved leads that have only a phone number appear here.</p>`;
+  return `<p class="pb-hint" style="margin:12px 0 10px">Approved leads with a phone number but no email. Call, or send a WhatsApp.</p>${list.map((l) => {
     const phone = String(l.contact_phone || l.phone), digits = phone.replace(/[^\d+]/g, ""), play = S.pb?.lead_plays?.[String(l.id)];
     const text = encodeURIComponent(`Hello ${(l.contact_name || "").split(" ")[0] || ""}, this is Voxel1. We help teams like ${l.company} with ${play ? "your" : "their"} BIM and construction delivery, starting with a free proof of concept. Would a short call this week suit you?`.replace("  ", " "));
     return `<div class="pb-rrow"><div class="pb-rhead"><span class="pb-rmain"><b>${esc(l.contact_name || l.company)}${l.contact_name ? ` · ${esc(l.company)}` : ""}</b><small class="pb-rval">${esc([l.contact_title, l.country, phone].filter(Boolean).join(" · "))}</small>${play ? `<small class="pb-ruse">Play ${esc(play)}</small>` : ""}</span></div>
       <div class="pb-rbody"><div class="pb-btns"><a class="pb-btn" style="display:grid;place-items:center;text-decoration:none" href="tel:${esc(digits)}">Call</a><a class="pb-btn pri" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/${esc(digits.replace(/^\+/, ""))}?text=${text}" target="_blank" rel="noopener noreferrer">WhatsApp</a></div></div></div>`;
-  }).join("")}</div>`;
+  }).join("")}`;
+}
+function outRow(i) {
+  const open = S.outOpen === i.id, l = i.lead_id ? lead(i.lead_id) : null, name = l?.contact_name || l?.company || "No lead linked";
+  const when = i.state === "done" ? (i.updated_at ? new Date(i.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "Sent") : emWhen(i);
+  const play = S.pb?.lead_plays?.[String(i.lead_id)] || svc(i.service)?.code || "";
+  return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="out-open" data-id="${i.id}" aria-expanded="${open}"><span class="pb-ic">${PB_ICON.mail}</span><span class="pb-rm"><b>${esc(i.title)}</b><small>To ${esc(name)}${l?.contact_name && l?.company ? `, ${esc(l.company)}` : ""} · ${esc(when)}${play ? ` · ${esc(play)}` : ""}</small></span><span class="pb-chev">›</span></button>
+    ${open ? `<div class="pb-body">${emWho(i)}<div class="em-text">${esc((i.body || "").trim())}</div>${i.state === "approved" ? itemButtons(i) : ""}</div>` : ""}</div>`;
 }
 function emailsPage() {
-  const ch = OUT_CH.some(([id]) => id === S.outCh) ? S.outCh : "email";
-  const all = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => i.channel === "Email" || !pbClientOf(i.id));
-  const liN = (S.pb?.linkedin?.items || []).filter((x) => !["moved", "dropped"].includes(x.stage)).length;
-  const n = { email: all.filter((i) => i.state === "pending").length, linkedin: liN, phone: phoneLeads().length };
-  const chans = OUT_CH.map(([id, label]) => `<button type="button" data-act="out-ch" data-tab="${id}" aria-pressed="${ch === id}">${label}${n[id] ? `<span>${n[id]}</span>` : ""}</button>`).join("");
-  if (ch === "linkedin") return `<div class="rf em"><header class="rf-top"><nav class="own-seg" aria-label="Outreach channel">${chans}</nav></header><div class="em-main pb">${pbLinkedinList()}</div></div>`;
-  if (ch === "phone") return `<div class="rf em"><header class="rf-top"><nav class="own-seg" aria-label="Outreach channel">${chans}</nav></header><div class="em-main">${phoneList()}</div></div>`;
-  const tab = EM_TABS.some(([id]) => id === S.emTab) ? S.emTab : "review";
-  const pick = { review: (i) => i.state === "pending", approved: (i) => i.state === "approved", sent: (i) => i.state === "done" };
-  const list = all.filter(pick[tab]).sort(byDue);
-  if (tab === "sent") list.reverse();
-  const chips = EM_TABS.map(([id, label]) => { const k = all.filter(pick[id]).length;
-    return `<button type="button" data-act="em-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${k ? `<span>${k}</span>` : ""}</button>`; }).join("");
-  const empty = { review: ["Nothing to review", "New emails to approved leads appear here."], approved: ["Nothing waiting to go out", "Emails you approve wait here until their time."], sent: ["Nothing sent yet", "Sent emails are listed here."] }[tab];
-  const body = !list.length ? `<div class="rf-empty"><b>${empty[0]}</b><span>${empty[1]}</span></div>`
-    : tab === "review" ? emReview(list) : `<div class="em-head"><span>Email</span><span>${tab === "sent" ? "Sent" : "Sends"}</span></div>${list.map(emRow).join("")}`;
-  return `<div class="rf em"><header class="rf-top"><nav class="own-seg" aria-label="Outreach channel">${chans}</nav><nav class="own-seg out-sub" aria-label="Email status">${chips}</nav></header><div class="em-main">${body}</div></div>`;
+  const tabs = [["review", "To approve"], ["sent", "Sent"], ["linkedin", "LinkedIn"], ["phone", "Phone"]];
+  const tab = tabs.some(([id]) => id === S.outCh) ? S.outCh : "review";
+  const all = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => i.channel === "Email" && !pbClientOf(i.id));
+  const waiting = all.filter((i) => i.state === "pending" && (i.body || "").trim()).sort(byDue).map((i) => ({ key: `e${i.id}`, i }));
+  const going = all.filter((i) => i.state === "approved").sort(byDue), sent = all.filter((i) => i.state === "done").sort(byDue).reverse();
+  const li = (S.pb?.linkedin?.items || []).filter((x) => !["moved", "dropped"].includes(x.stage)).length;
+  const n = { review: waiting.length, sent: 0, linkedin: li, phone: phoneLeads().length };
+  let body = "";
+  if (tab === "review") body = waiting.length ? waiting.map((w, k) => pbWaitRow(w, (waiting[k + 1] || waiting[k - 1] || {}).key)).join("") : `<p class="pb-empty">No emails to approve. New drafts to approved leads appear here.</p>`;
+  else if (tab === "sent") body = (going.length ? `<p class="pb-phase">Going out next · ${going.length}</p>${going.map(outRow).join("")}` : "")
+    + `<p class="pb-phase">Sent · ${sent.length}</p>` + (sent.length ? sent.slice(0, 60).map(outRow).join("") : `<p class="pb-empty">Nothing sent yet.</p>`);
+  else if (tab === "linkedin") body = pbLinkedinList();
+  else body = phoneList();
+  return pbShell("Outreach", pbSeg("out-ch", tabs.map(([id, label]) => [id, label, n[id]]), tab), body);
 }
 function emWho(i) {
   const l = i.lead_id ? lead(i.lead_id) : null, s = svc(i.service);
@@ -2939,7 +2943,8 @@ async function act(el) {
     case "feed-nav": S.feedNav = !S.feedNav; render(); return;
     case "menu": S.menu = !S.menu; render(); return;
     case "em-tab": S.emTab = d.tab; S.emOpen = null; S.emCur = null; window.scrollTo({ top: 0 }); render(); return;
-    case "out-ch": S.outCh = d.tab; S.emOpen = null; S.emCur = null; window.scrollTo({ top: 0 }); render(); return;
+    case "out-ch": S.outCh = d.tab; S.outOpen = null; S.pbOpen = null; window.scrollTo({ top: 0 }); render(); return;
+    case "out-open": S.outOpen = S.outOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "em-open": S.emOpen = S.emOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "em-more": S.emFull = S.emFull === Number(d.id) ? null : Number(d.id); render(); return;
     case "leads-earlier": S.leadsEarlier = true; render(); return;
@@ -2950,7 +2955,7 @@ async function act(el) {
     case "pb-open": S.pbOpen = S.pbOpen === d.key ? null : d.key; render(); return;
     case "pb-play": S.pbPlay = d.code; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); render(); return;
     case "pb-play-close": S.pbPlay = null; render(); return;
-    case "pb-goto": { const [view, sub] = d.gotoView.split(":"); S.page = "service"; S.view = view; S.lead = null; if (view === "leads") S.lf = sub || "active"; if (view === "emails") S.outCh = sub || "email"; window.scrollTo({ top: 0 }); render(); return; }
+    case "pb-goto": { const [view, sub] = d.gotoView.split(":"); S.page = "service"; S.view = view; S.lead = null; if (view === "leads") S.lf = sub || "active"; if (view === "emails") S.outCh = sub === "email" || !sub ? "review" : sub; window.scrollTo({ top: 0 }); render(); return; }
     case "pb-form": S.pbForm = d.form; render(); document.querySelector(`[data-pbform="${d.form}"] input, [data-pbform="${d.form}"] textarea`)?.focus(); return;
     case "pb-form-close": S.pbForm = null; render(); return;
     case "ev-list": S.evList = d.tab; S.pbForm = null; render(); return;

@@ -2129,4 +2129,3 @@ button.pb-sc.go { border: 0; cursor: pointer; font: inherit; font-size: 11.5px; 
 .pb-accbtn { width: 100%; border: 0; border-bottom: 1px solid var(--v-line); background: none; text-align: left; font: inherit; cursor: pointer; }
 
 /* Outreach: channel tabs, then the email status row (27 Nov 2026) */
-.rf-top .own-seg.out-sub { margin-top: 6px; transform: scale(.94); transform-origin: left center; }
