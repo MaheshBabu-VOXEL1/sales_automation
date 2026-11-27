@@ -215,7 +215,7 @@ function topbar() {
     + (SUBS[id] || []).map(([sid, sl]) => `<button type="button" class="sec sub" data-view="${id}" data-sub="${sid}" aria-current="${S.page === "service" && section() === id && subOf() === sid ? "page" : "false"}">${sl}${tick}</button>`).join("")).join("");
   const sec = section();
   S.feedTarget = "all";  // the menu has no offering picker; every post shows its offering
-  $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : S.page === "outlook" ? "Outlook" : esc(subOf() ? (SUBS[sec].find(([id]) => id === subOf()) || [])[1] : SECTIONS.find(([id]) => id === sec)[1]);
+  $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : S.page === "outlook" ? "Outlook" : S.page === "addlead" ? "Add a lead" : esc(subOf() ? (SUBS[sec].find(([id]) => id === subOf()) || [])[1] : SECTIONS.find(([id]) => id === sec)[1]);
   $("drawer").hidden = $("veil").hidden = !S.menu;
   $("tb-add").hidden = S.page !== "service";
   $("tb-add").setAttribute("aria-label", { content: "Add posts", leads: "Add a company", emails: "Write an email", plan: "Add an action" }[sec] || "Add");
@@ -435,7 +435,8 @@ const emailDecision = (l) => l.email_list || "";
 const contacted = (l) => S.growth.items.some((i) => i.lead_id === l.id && i.kind === "outreach" && i.state === "done");
 function leadFilter(l) {
   const active = (l.review_decision || "active") === "active";
-  if (!String(l.email || "").includes("@") && !(l.contact_phone || l.phone)) return false;
+  // Found by search with no email or phone: it goes the LinkedIn route instead. A lead your team added by hand always shows.
+  if (!String(l.source_id || "").startsWith("manual/") && !String(l.email || "").includes("@") && !(l.contact_phone || l.phone)) return false;
   // The latest decision wins: approving a lead rejected the old way (review step) brings it back.
   if (l.review_reason === "no_contact") return false;
   const rejected = emailDecision(l) === "rejected" || (!active && emailDecision(l) !== "approved");
@@ -443,7 +444,7 @@ function leadFilter(l) {
   if (rejected) return false;
   if (S.lf === "approved") return emailDecision(l) === "approved";
   if (emailDecision(l) === "approved") return false;
-  return !unchecked(l) && fitsOf(l).length > 0;
+  return String(l.source_id || "").startsWith("manual/") || (!unchecked(l) && fitsOf(l).length > 0);
 }
 
 // The leads in a section (To review by default), in the list's order, with the filters that are on.
@@ -650,7 +651,7 @@ function leadCard(l) {
   const decision = emailDecision(l);
   const decide = l.person ? `<div class="lc-decide2">
     <div class="pb-btns"><button type="button" class="pb-btn${decision === "rejected" ? " on-reject" : ""}" data-email="rejected" data-person="${esc(l.person)}" aria-pressed="${decision === "rejected"}">Reject</button>
-    <button type="button" class="pb-btn pri" data-email="approved" data-person="${esc(l.person)}" aria-pressed="${decision === "approved"}">${decision === "approved" ? "Approved" : "Approve for outreach"}</button></div>
+    <button type="button" class="pb-btn pri" data-email="approved" data-person="${esc(l.person)}" aria-pressed="${decision === "approved"}">${decision === "approved" ? "Approved" : "Approve"}</button></div>
     <small>${decision === "approved" ? `Approved: they go to Outreach → ${l.email ? "Email" : (l.contact_phone || l.phone) ? "Phone" : "LinkedIn"}.` : decision === "rejected" ? "Rejected. Tap Approve to change it." : "Approve to start reaching out to them."}</small></div>` : "";
   const t = l.lead_type;
   const pitch = t && t.main ? `<div class="lc-pitch"><span>${esc(t.label)}</span><b>Main: ${esc(t.main)}</b>${t.addon ? `<b class="lc-addon">Add-on: ${esc(t.addon)}</b>` : ""}${t.reason ? `<small>${esc(t.reason)}</small>` : ""}</div>`
@@ -2469,6 +2470,7 @@ function approvalsPage() {
 /* ---------- render ---------- */
 function main() {
   if (S.page === "outlook") { $("main").innerHTML = outlookPage(); return; }
+  if (S.page === "addlead") { $("main").innerHTML = addLeadPage(); return; }
   if (S.page === "approvals") { $("main").innerHTML = approvalsPage(); return; }
   const s = svc(S.sel);
   let h = header(s);
@@ -2828,25 +2830,27 @@ async function search() {
   }).catch((error) => { if (error.budget) { S.budget = error.budget; render(); } });
 }
 
+// Add a lead: one short page, the same from the Playbook + and from Leads. Only the company name is needed.
 function addCompany() {
-  openEditor({
-    title: "Add a lead",
-    help: "Only the company is needed. Add the person and their email or phone if you have them.",
-    fields: [
-      { name: "service", label: "For", type: "select", options: SERVICES.map((x) => [x.id, x.name]), value: S.sel || SERVICES[0].id, full: true },
-      { name: "company", label: "Company", required: true, max: 200, full: true },
-      { name: "website", label: "Website", type: "url", placeholder: "https://", max: 500, optional: true, full: true },
-      { name: "category", label: "Industry", max: 100, optional: true },
-      { name: "city", label: "City", max: 100, optional: true },
-      { name: "country", label: "Country", max: 100, optional: true },
-      { name: "contact_name", label: "Contact name", max: 200, optional: true },
-      { name: "contact_title", label: "Contact title", max: 200, optional: true },
-      { name: "email", label: "Business email", type: "email", max: 254, optional: true },
-      { name: "phone", label: "Phone", max: 100, optional: true },
-    ],
-    submitLabel: "Add lead",
-    submit: (values) => api("/api/growth/companies", { method: "POST", body: JSON.stringify({ ...values, service: values.service || S.sel }) }),
-  });
+  S.addBack = { page: S.page, view: S.view, sub: S.sub };
+  S.page = "addlead"; S.pbAdd = null; S.menu = false; window.scrollTo({ top: 0 }); render(); $("al-company")?.focus();
+}
+function addLeadPage() {
+  const pick = SERVICES.some((x) => x.id === S.sel) ? S.sel : SERVICES[0].id;
+  const f = (name, label, attrs = "", half = false) => `<label${half ? ' class="half"' : ""}><span>${label}</span><input name="${name}" ${attrs} autocomplete="off"></label>`;
+  return pbShell("Add a lead", "", `<form class="pb-form pb-leadf" id="al-form" novalidate>
+    <div class="pb-fgrp"><span class="pb-fl">For</span><div class="pb-chips" role="radiogroup" aria-label="Offering">${SERVICES.map((x) => `<label class="pb-chip"><input type="radio" name="service" value="${x.id}" ${x.id === pick ? "checked" : ""}><span>${esc(x.name)}</span></label>`).join("")}</div></div>
+    <p class="pb-fsec">Company</p>
+    ${f("company", "Name", 'id="al-company" required maxlength="200" enterkeyhint="next"')}
+    ${f("country", "Country", 'maxlength="100"', true)}${f("city", "City", 'maxlength="100"', true)}
+    ${f("website", "Website", 'maxlength="500" inputmode="url" autocapitalize="off" spellcheck="false"')}
+    <p class="pb-fsec">The person, if you know them</p>
+    ${f("contact_name", "Name", 'maxlength="200"', true)}${f("contact_title", "Role", 'maxlength="200"', true)}
+    ${f("email", "Work email", 'type="email" maxlength="254" inputmode="email" autocapitalize="off" spellcheck="false"')}
+    ${f("phone", "Phone or WhatsApp", 'type="tel" maxlength="100" inputmode="tel"')}
+    <p class="pb-hint pb-ferr" id="al-err" hidden></p>
+    <div class="pb-btns"><button type="button" class="pb-btn" data-act="al-close">Cancel</button><button type="submit" class="pb-btn pri">Add lead</button></div>
+  </form>`);
 }
 
 function reviewEditor(l, decision) {
@@ -3144,6 +3148,7 @@ async function act(el) {
     case "pb-rule-on": await run(async () => { S.pb = await api("/api/playbook/rules", { method: "POST", body: JSON.stringify({ key: d.key, on: d.on === "1" }) }); }, null).catch(() => {}); return;
     case "pb-rule-cancel": S.pbRuleEdit = null; render(); return;
     case "pb-add": S.pbAdd = S.pbAdd ? null : "pick"; S.pbRules = false; window.scrollTo({ top: 0 }); render(); return;
+    case "al-close": { const b = S.addBack || {}; S.page = b.page && b.page !== "addlead" ? b.page : "service"; S.view = b.view || S.view; S.sub = b.sub || null; window.scrollTo({ top: 0 }); render(); return; }
     case "pb-add-pick":
       if (d.kind === "heard") { S.pbAdd = "heard"; render(); $("pb-addin")?.focus(); return; }
       S.pbAdd = null; render();
@@ -3492,6 +3497,20 @@ document.addEventListener("submit", async (e) => {
     await run(async () => {
       S.pb = await call(); S.pbForm = null;
       if (kind === "update") { S.clTab = "week"; S.pbOpen = `e${S.pb.new_item}`; }
+    }, null).catch(() => {});
+    return;
+  }
+  if (e.target.id === "al-form") {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target).entries()), err = $("al-err");
+    Object.keys(f).forEach((k) => { f[k] = String(f[k] || "").trim(); });
+    const bad = !f.company ? ["company", "Add the company name."] : f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email) ? ["email", "That email doesn't look right."] : null;
+    if (bad) { err.textContent = bad[1]; err.hidden = false; e.target.querySelector(`[name="${bad[0]}"]`).focus(); return; }
+    if (f.website && !/^https?:\/\//i.test(f.website)) f.website = "https://" + f.website;
+    Object.keys(f).forEach((k) => { if (!f[k]) delete f[k]; });
+    await run(async () => {
+      const lead = await api("/api/growth/companies", { method: "POST", body: JSON.stringify(f) });
+      S.page = "service"; S.view = "leads"; S.sub = null; S.sel = f.service; S.lead = null; S.lf = "active"; S.listY = 0; S.leadOpen = lead?.id || null; S.leadMore = null; window.scrollTo({ top: 0 });
     }, null).catch(() => {});
     return;
   }
