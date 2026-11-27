@@ -77,27 +77,55 @@ class PlaybookTests(unittest.TestCase):
 
 
 class RulesAndNotesTests(PlaybookTests):
-    def test_rules_seeded_and_agent_rule_changes_at_once(self):
-        rules = {r["key"]: r for r in playbook.rules(self.db, run)}
-        self.assertEqual(rules["free_poc"]["value"], "Allowed")
-        out = playbook.set_rule(self.db, run, {"key": "ad_spend", "value": "Only ads you approve · cap 10,000 a week"})
-        rule = next(r for r in out["rules"] if r["key"] == "ad_spend")
-        self.assertEqual(rule["value"], "Only ads you approve · cap 10,000 a week")
-        self.assertEqual(out["feed"][0]["what"], "Rule changed: Ad spend → Only ads you approve · cap 10,000 a week")
+    def rule(self, key):
+        return next(r for r in playbook.rules(self.db, run) if r["key"] == key)
 
-    def test_code_rule_is_a_change_request(self):
-        out = playbook.set_rule(self.db, run, {"key": "posts", "value": "At most 3 a day"})
-        rule = next(r for r in out["rules"] if r["key"] == "posts")
-        self.assertEqual(rule["value"], "At most 4 a day, 2 hours apart, offerings mixed")
-        self.assertEqual(rule["asked"], "At most 3 a day")
-        self.assertIn("needs a code change", out["feed"][0]["what"])
+    def test_rules_seeded_and_a_text_rule_changes_at_once(self):
+        self.assertEqual(self.rule("free_poc")["value"], "Free POCs and free tools are allowed; never offer a discount")
+        out = playbook.set_rule(self.db, run, {"key": "ad_spend", "value": "Only ads you approve, at most 10,000 a week"})
+        self.assertEqual(self.rule("ad_spend")["value"], "Only ads you approve, at most 10,000 a week")
+        self.assertEqual(out["feed"][0]["what"], "Rule changed: Ad spend → Only ads you approve, at most 10,000 a week")
 
-    def test_bad_rule_or_note_is_refused(self):
-        for payload in ({"key": "nope", "value": "x"}, {"key": "posts", "value": ""}, {"key": "posts", "value": "x" * 301}):
+    def test_switch_off_and_writer_rules(self):
+        self.assertIn("One easy question", playbook.writer_rules(self.db, run, "Email writer"))
+        self.assertNotIn("Format mix", playbook.writer_rules(self.db, run, "Email writer"))
+        self.assertIn("Format mix", playbook.writer_rules(self.db, run, "Post writer"))
+        playbook.set_rule(self.db, run, {"key": "one_ask", "on": False})
+        self.assertNotIn("One easy question", playbook.writer_rules(self.db, run, "Email writer"))
+        self.assertIn("Never in an email", playbook.writer_rules(self.db, run, "Email writer"))  # fixed rules always apply
+
+    def test_fixed_rules_and_bad_values_are_refused(self):
+        for payload in ({"key": "nope", "value": "x"}, {"key": "approval", "value": "x"}, {"key": "posts_per_day", "value": "four"},
+                        {"key": "send_hours", "value": "nine to five"}, {"key": "workweek", "value": "Sun–Thu: Atlantis"}, {"key": "pauses", "value": "next week"},
+                        {"key": "one_ask", "on": "yes"}):
             with self.assertRaises(ValueError):
                 playbook.set_rule(self.db, run, payload)
         with self.assertRaises(ValueError):
             playbook.add_note(self.db, run, {"kind": "gossip", "text": "x"})
+
+    def test_numbers_feed_the_limits(self):
+        self.assertEqual(playbook.rule_int(self.db, run, "posts_per_day", 4), 4)
+        playbook.set_rule(self.db, run, {"key": "posts_per_day", "value": "3"})
+        self.assertEqual(playbook.rule_int(self.db, run, "posts_per_day", 4), 3)
+        playbook.set_rule(self.db, run, {"key": "posts_per_day", "on": False})
+        self.assertEqual(playbook.rule_int(self.db, run, "posts_per_day", 4), 4)
+
+    def test_working_days_by_country_hours_and_pauses(self):
+        import datetime
+        sr = playbook.send_rules(self.db, run)
+        riyadh, dubai = "Asia/Riyadh", "Asia/Dubai"
+        sunday, friday = datetime.datetime(2026, 11, 29, 10), datetime.datetime(2026, 11, 27, 10)
+        self.assertTrue(playbook.can_send_now(sr, riyadh, sunday))
+        self.assertFalse(playbook.can_send_now(sr, riyadh, friday))
+        self.assertFalse(playbook.can_send_now(sr, dubai, sunday))
+        self.assertTrue(playbook.can_send_now(sr, dubai, friday))
+        self.assertFalse(playbook.can_send_now(sr, dubai, friday.replace(hour=18)))
+        playbook.set_rule(self.db, run, {"key": "pauses", "value": "2026-11-29 to 2026-12-03: Saudi Arabia"})
+        sr = playbook.send_rules(self.db, run)
+        self.assertFalse(playbook.can_send_now(sr, riyadh, sunday))
+        self.assertTrue(playbook.can_send_now(sr, dubai, datetime.datetime(2026, 11, 30, 10)))
+        playbook.set_rule(self.db, run, {"key": "workweek", "on": False})
+        self.assertTrue(playbook.can_send_now(playbook.send_rules(self.db, run), dubai, datetime.datetime(2026, 11, 28, 10)))
 
     def test_note_from_add(self):
         out = playbook.add_note(self.db, run, {"kind": "heard", "text": "Gaurs is opening a second plant", "play": "r1"})
@@ -111,22 +139,46 @@ class RulesAndNotesTests(PlaybookTests):
 
 
 class RuleLibraryTests(unittest.TestCase):
-    def test_every_rule_is_complete_and_honest(self):
+    def test_every_rule_is_used_by_something(self):
         import rules_library
         keys = set()
         for r in playbook.RULES:
             self.assertNotIn(r["key"], keys); keys.add(r["key"])
             self.assertIn(r["area"], rules_library.AREAS)
-            self.assertIn(r["status"], ("code", "you", "planned"))
-            self.assertTrue(r["why"])
+            self.assertIn(r["kind"], ("fixed", "text", "number", "toggle", "hours", "workweek", "pauses"))
+            self.assertTrue(r["used_by"] and r["why"])
             if r["url"]:
                 self.assertTrue(r["url"].startswith("https://"))
-            if r["status"] == "planned":
-                self.assertIn(r["strength"], ("strong", "medium", "weak"))
-        self.assertEqual(next(r for r in playbook.RULES if r["key"] == "workweek")["status"], "planned")
+            if r["kind"] == "workweek":
+                playbook.parse_workweek(r["value"])
+
+    def test_email_word_count_ignores_optout_and_signoff(self):
+        import ai_draft
+        body = "Hi Ravi,\n\none two three four five.\n\nThe Voxel1 team\nIf you would rather not hear from us, reply and we will not contact you again."
+        self.assertEqual(ai_draft.words_before_optout(body), 7)
 
 
 class MoreTests(unittest.TestCase):
+    def test_a_client_company_is_recognised(self):
+        playbook.add_client(self.db, run, {"name": "My Home", "service": "vitals"})
+        self.assertTrue(playbook.is_client_company(self.db, run, " my home "))
+        self.assertFalse(playbook.is_client_company(self.db, run, "Brigade"))
+
+    def test_held_meeting_gets_a_follow_up_due(self):
+        ev = playbook.add_event(self.db, run, {"name": "Big 5"})["events"][0]
+        playbook.save_event(self.db, run, ev["id"], {"meeting": {"account": "Al Fanar"}})
+        out = playbook.save_event(self.db, run, ev["id"], {"meeting_state": [0, "Held"]})
+        m = out["events"][0]["meetings"][0]
+        self.assertEqual(m[4], "Held")
+        self.assertTrue(m[5] and m[6] and m[6] != "overdue")
+
+    def test_client_without_updates_is_flagged_after_the_rule_days(self):
+        import datetime
+        playbook.add_client(self.db, run, {"name": "Old Client", "service": "bim"})
+        old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=12)).isoformat()
+        run(self.db, "UPDATE pb_clients SET created_at=?", (old,))
+        self.assertGreaterEqual(playbook.snapshot(self.db, run)["clients"][0]["overdue_days"], 12)
+
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         self.db.row_factory = sqlite3.Row

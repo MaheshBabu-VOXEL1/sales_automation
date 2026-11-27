@@ -103,7 +103,14 @@ def search(server):
     if not server.search_lock.acquire(blocking=False):
         raise Busy()
     try:
-        run_id, allowance = server.reserve_search(SAVE_AS, provider_search.estimate_requests(want=PER_DAY))
+        want = PER_DAY
+        try:
+            import playbook
+            with closing(server.connect()) as rdb:
+                want = playbook.rule_int(rdb, server.run, "daily_leads", PER_DAY)
+        except Exception:
+            pass  # rules unavailable: the default applies
+        run_id, allowance = server.reserve_search(SAVE_AS, provider_search.estimate_requests(want=want))
         meter = provider_search.Meter(allowance)
         try:
             with closing(server.connect()) as db:
@@ -111,7 +118,7 @@ def search(server):
                 skip = {r["source_id"].split("/", 1)[1] for r in server.run(db, "SELECT source_id FROM leads")
                         if str(r["source_id"]).startswith("apollo/")}
             _, page = server.search_inputs(CURSOR)
-            found = provider_search.discover(PROFILE, "icp", meter, skip, page, want=PER_DAY, save_as=SAVE_AS)
+            found = provider_search.discover(PROFILE, "icp", meter, skip, page, want=want, save_as=SAVE_AS)
             saved = server.persist_discovery(SAVE_AS, found, cursor=CURSOR)
         except Exception as exc:
             server.finish_search(run_id, meter, str(exc)[:300] or type(exc).__name__)

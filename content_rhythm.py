@@ -527,6 +527,12 @@ def proposals(api, service, day=None):
             guidance += f" Every post's format must be \"{agent['formats'][0]}\"."
     try:
         api.reserve_ai_draft(operation="content_rhythm")
+        try:
+            import playbook
+            with closing(api.connect()) as rdb:
+                guidance += "\n" + playbook.writer_rules(rdb, api.run, "Post writer")
+        except Exception:
+            pass  # rules unavailable: the agent settings still apply
         result = draft_outputs.generate("content_rhythm", service, facts, guidance)
         rows = json.loads(result["body"])
         if not isinstance(rows, list) or not 1 <= len(rows) <= 6:

@@ -35,9 +35,10 @@ SEED = [
     ("C2", "Academy", "Engineering colleges", "Free certification track for one batch", "Email · campus visit", [["CEPT University", "Ahmedabad"]]),
 ]
 NOTE_KINDS = ("heard", "said")
-# Rules every play follows: researched, sourced, each marked enforced in code, set by you, or not built yet.
-from rules_library import AREAS as RULE_AREAS, LIBRARY as RULE_LIBRARY
-RULES = [dict(zip(("key", "area", "label", "value", "status", "why", "source", "url", "strength"), r)) for r in RULE_LIBRARY]
+# Rules every play follows. Each is used by something real (a writer's instructions or a check); see rules_library.
+from rules_library import AREAS as RULE_AREAS, LIBRARY as RULE_LIBRARY, COUNTRY_ZONES, DAYS
+RULES = [dict(zip(("key", "area", "label", "value", "kind", "used_by", "why", "url"), r)) for r in RULE_LIBRARY]
+RULE = {r["key"]: r for r in RULES}
 # The steps every play follows. live=1: the app does this today; 0: planned, not built yet.
 STEPS = [
     ("Before first contact", [("Day 0", "Research", "Leads finds the company, the people who decide and a verified email.", "Agent", "Web", 1),
@@ -68,6 +69,10 @@ def init(db, run, identity):
         id {identity} PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL, play TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
     run(db, """CREATE TABLE IF NOT EXISTS playbook_rules (
         key TEXT PRIMARY KEY, label TEXT NOT NULL, value TEXT NOT NULL, asked TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)""")
+    if os.environ.get("DATABASE_URL"):
+        run(db, "ALTER TABLE playbook_rules ADD COLUMN IF NOT EXISTS on_ INTEGER NOT NULL DEFAULT 1")
+    elif "on_" not in [c[1] for c in run(db, "PRAGMA table_info(playbook_rules)").fetchall()]:
+        run(db, "ALTER TABLE playbook_rules ADD COLUMN on_ INTEGER NOT NULL DEFAULT 1")
     for r in RULES:
         if not run(db, "SELECT key FROM playbook_rules WHERE key=?", (r["key"],)).fetchone():
             run(db, "INSERT INTO playbook_rules (key, label, value, asked, updated_at) VALUES (?, ?, ?, '', ?)", (r["key"], r["label"], r["value"], stamp()))
@@ -121,30 +126,165 @@ def messages(db, run, limit=60):
     return [dict(r) for r in reversed(got)]
 
 
+def _stored(db, run):
+    return {r["key"]: dict(r) for r in run(db, "SELECT key, value, on_ FROM playbook_rules").fetchall()}
+
+
 def rules(db, run):
-    stored = {r["key"]: dict(r) for r in run(db, "SELECT key, value, asked FROM playbook_rules").fetchall()}
+    stored = _stored(db, run)
     out = []
     for r in RULES:
         row = stored.get(r["key"], {})
-        # Your edits stick for rules you set; rules in code keep their real value and show the change you asked for.
-        value = row.get("value") if r["status"] == "you" and row.get("value") else r["value"]
-        out.append({**r, "value": value, "asked": row.get("asked") or "", "in_code": r["status"] == "code"})
+        value = r["value"] if r["kind"] == "fixed" else row.get("value", r["value"])
+        if r["kind"] == "number" and not re.fullmatch(r"\d{1,4}", str(value or "")):
+            value = r["value"]  # an old non-number value falls back to the default
+        on = True if r["kind"] == "fixed" else bool(row.get("on_", 1))
+        out.append({**r, "value": value, "on": on})
     return out
 
 
+def rule(db, run, key):
+    """(on, value) for one rule, with your edits applied."""
+    r = next(x for x in rules(db, run) if x["key"] == key)
+    return r["on"], r["value"]
+
+
+def rule_int(db, run, key, default):
+    on, value = rule(db, run, key)
+    try:
+        return int(value) if on else default
+    except (TypeError, ValueError):
+        return default
+
+
+def writer_rules(db, run, writer):
+    """The instructions a writer ('Email writer', 'Post writer', 'Client update writer', 'Agent') must follow."""
+    lines = [f"- {r['label']}: {r['value']}" for r in rules(db, run)
+             if r["on"] and writer in r["used_by"] and r["kind"] in ("text", "fixed") and r["value"]]
+    return ("Voxel1 rules (follow all of them):\n" + "\n".join(lines)) if lines else ""
+
+
+def parse_hours(value):
+    m = re.fullmatch(r"\s*(\d{1,2})(?::00)?\s*[–-]\s*(\d{1,2})(?::00)?\s*", value or "")
+    if not m or not 0 <= int(m.group(1)) < int(m.group(2)) <= 24:
+        raise ValueError("Write sending hours like 09:00–17:00.")
+    return int(m.group(1)), int(m.group(2))
+
+
+def _days(text):
+    m = re.fullmatch(r"\s*([A-Za-z]{3})\w*\s*[–-]\s*([A-Za-z]{3})\w*\s*", text)
+    if not m or m.group(1).lower() not in DAYS or m.group(2).lower() not in DAYS:
+        raise ValueError("Write days like Sun–Thu or Mon–Fri.")
+    i, j = DAYS.index(m.group(1).lower()), DAYS.index(m.group(2).lower())
+    out, k = set(), i
+    while True:
+        out.add(k)
+        if k == j:
+            return out
+        k = (k + 1) % 7
+
+
+def _countries(text):
+    zones = []
+    for name in [x.strip().lower() for x in text.split(",") if x.strip()]:
+        if name not in COUNTRY_ZONES:
+            raise ValueError(f"Unknown country: {name}. Use one of: Saudi Arabia, Qatar, Kuwait, Oman, Bahrain, UAE, India, Singapore, UK, USA.")
+        zones += COUNTRY_ZONES[name]
+    return zones
+
+
+def parse_workweek(value):
+    """Lines like 'Sun–Thu: Saudi Arabia, Qatar' plus 'Mon–Fri: everywhere else'. Returns (default days, {zone: days})."""
+    default, by_zone = {0, 1, 2, 3, 4}, {}
+    for line in [x for x in (value or "").splitlines() if x.strip()]:
+        if ":" not in line:
+            raise ValueError("Each line is days, a colon, then countries, e.g. Sun–Thu: Saudi Arabia, Qatar.")
+        days, where = line.split(":", 1)
+        d = _days(days)
+        if where.strip().lower() in ("everywhere else", "everywhere", "all", "others", "rest"):
+            default = d
+        else:
+            for z in _countries(where):
+                by_zone[z] = d
+    return default, by_zone
+
+
+def parse_pauses(value):
+    """Lines like '2027-02-08 to 2027-03-09: Saudi Arabia, UAE' (no countries = everywhere)."""
+    import datetime
+    out = []
+    for line in [x for x in (value or "").splitlines() if x.strip()]:
+        m = re.fullmatch(r"\s*(\d{4}-\d{2}-\d{2})\s*(?:to|–|-)\s*(\d{4}-\d{2}-\d{2})\s*(?::\s*(.*))?", line)
+        if not m:
+            raise ValueError("Write each pause like 2027-02-08 to 2027-03-09: Saudi Arabia, UAE.")
+        try:
+            start, end = datetime.date.fromisoformat(m.group(1)), datetime.date.fromisoformat(m.group(2))
+        except ValueError:
+            raise ValueError("Use real dates, like 2027-02-08.") from None
+        if end < start:
+            raise ValueError("A pause must end on or after its start.")
+        out.append((start, end, set(_countries(m.group(3))) if m.group(3) and m.group(3).strip() else None))
+    return out
+
+
+def send_rules(db, run):
+    """Everything the sender checks before an email goes out."""
+    r = {x["key"]: x for x in rules(db, run)}
+    hours = parse_hours(r["send_hours"]["value"]) if r["send_hours"]["on"] else (0, 24)
+    default, by_zone = parse_workweek(r["workweek"]["value"]) if r["workweek"]["on"] else (set(range(7)), {})
+    return {"hours": hours, "default_days": default, "days": by_zone, "pauses": parse_pauses(r["pauses"]["value"]) if r["pauses"]["on"] else [],
+            "cap": rule_int(db, run, "send_cap", 5) if r["send_cap"]["on"] else 10 ** 6,
+            "footer": r["footer"]["value"].strip() if r["footer"]["on"] else "", "no_clients_cold": r["no_clients_cold"]["on"]}
+
+
+def can_send_now(sr, zone, local):
+    """True when `local` (the recipient's local time) is a working day and hour there, outside any pause."""
+    if local.weekday() not in sr["days"].get(zone, sr["default_days"]):
+        return False
+    if not sr["hours"][0] <= local.hour < sr["hours"][1]:
+        return False
+    return not any(start <= local.date() <= end and (zones is None or zone in zones) for start, end, zones in sr["pauses"])
+
+
+def is_client_company(db, run, company):
+    name = (company or "").strip().lower()
+    return bool(name) and any(name == (c["name"] or "").strip().lower() for c in run(db, "SELECT name FROM pb_clients").fetchall())
+
+
+def _check_value(rule_def, value):
+    kind = rule_def["kind"]
+    if kind == "number":
+        if not re.fullmatch(r"\d{1,4}", value) or int(value) < 1:
+            raise ValueError("Write a whole number, 1 or more.")
+    elif kind == "hours":
+        parse_hours(value)
+    elif kind == "workweek":
+        parse_workweek(value)
+    elif kind == "pauses":
+        parse_pauses(value)
+    return value
+
+
 def set_rule(db, run, payload):
-    """Rules you set change at once; rules in code or not built yet are recorded as a change you asked for."""
-    key, value = payload.get("key"), payload.get("value")
-    rule = next((r for r in RULES if r["key"] == key), None)
-    if not rule or not isinstance(value, str) or not value.strip() or len(value) > 300:
-        raise ValueError("Choose a rule and write its new value (up to 300 characters).")
-    value = value.strip()
-    if rule["status"] == "you":
-        run(db, "UPDATE playbook_rules SET value=?, asked='', updated_at=? WHERE key=?", (value, stamp(), key))
-        add_note(db, run, {"kind": "said", "text": f"Rule changed: {rule['label']} → {value}"})
-    else:
-        run(db, "UPDATE playbook_rules SET asked=?, updated_at=? WHERE key=?", (value, stamp(), key))
-        add_note(db, run, {"kind": "said", "text": f"Rule change asked: {rule['label']} → {value} ({'needs a code change' if rule['status'] == 'code' else 'applies once it is built'})"})
+    """Change a rule's value, or switch it on or off. Fixed rules cannot be changed here."""
+    key = payload.get("key") if isinstance(payload, dict) else None
+    r = RULE.get(key)
+    if not r:
+        raise ValueError("Choose a rule.")
+    if r["kind"] == "fixed":
+        raise ValueError("This one is a standing rule and cannot be changed here.")
+    if "on" in payload:
+        if not isinstance(payload["on"], bool):
+            raise ValueError("Switch the rule on or off.")
+        run(db, "UPDATE playbook_rules SET on_=?, updated_at=? WHERE key=?", (int(payload["on"]), stamp(), key))
+        add_note(db, run, {"kind": "said", "text": f"Rule {'switched on' if payload['on'] else 'switched off'}: {r['label']}"})
+        return snapshot(db, run)
+    value = payload.get("value")
+    if not isinstance(value, str) or len(value) > 600 or (not value.strip() and r["kind"] != "pauses"):
+        raise ValueError("Write the rule (up to 600 characters).")
+    value = _check_value(r, value.strip())
+    run(db, "UPDATE playbook_rules SET value=?, updated_at=? WHERE key=?", (value, stamp(), key))
+    add_note(db, run, {"kind": "said", "text": f"Rule changed: {r['label']} → {value or '(none)'}"})
     return snapshot(db, run)
 
 
@@ -223,7 +363,7 @@ def chat(db, run, payload, waiting, ask=ask_gemini):
         reply = "I can't think right now: the Gemini key (GEMINI_API_KEY) is not set on the server. Your message is saved."
     else:
         context = {"plays": [{k: p[k] for k in ("code", "name", "offer", "status")} | {"accounts": [f"{a['name']} ({a['stage']})" for a in p["accounts"]]} for p in current],
-                   "waiting_for_owner": waiting, "rules": [f"{r['area']} · {r['label']}: {r['value']} ({ {'code': 'enforced', 'you': 'your setting', 'planned': 'not built yet'}[r['status']] })" for r in rules(db, run)], "recent": [f"{f['what']} {f['detail']}".strip() for f in feed(db, run, 15)]}
+                   "waiting_for_owner": waiting, "rules": [f"{r['area']} · {r['label']}: {r['value'] or '(none)'}{'' if r['on'] else ' (switched off)'}" for r in rules(db, run)], "recent": [f"{f['what']} {f['detail']}".strip() for f in feed(db, run, 15)]}
         history = [f"{m['role']}: {m['text']}" for m in messages(db, run, 12)[:-1]]
         try:
             answer = ask(prompt(context, history, text))
@@ -286,6 +426,16 @@ def more(db, run):
     for r in run(db, "SELECT * FROM pb_events ORDER BY id DESC").fetchall():
         e = dict(r)
         e["meetings"], e["prep"] = json.loads(e.pop("meetings_json") or "[]"), json.loads(e.pop("prep_json") or "[]")
+        hours = rule_int(db, run, "followup_hours", 24)
+        import datetime as _dt
+        now = _dt.datetime.now(_dt.timezone.utc)
+        for m in e["meetings"]:
+            held = m[5] if len(m) > 5 else ""
+            m_due = ""
+            if m[4] == "Held" and held:
+                due = _dt.datetime.fromisoformat(held) + _dt.timedelta(hours=hours)
+                m_due = "overdue" if now > due else due.isoformat(timespec="minutes")
+            m[5:] = [held, m_due]
         events.append(e)
     clients = []
     for r in run(db, "SELECT * FROM pb_clients ORDER BY id").fetchall():
@@ -293,6 +443,14 @@ def more(db, run):
         last = run(db, """SELECT u.item_id, u.created_at, g.state FROM pb_client_updates u LEFT JOIN growth_items g ON g.id=u.item_id
                           WHERE u.client_id=? ORDER BY u.id DESC LIMIT 1""", (c["id"],)).fetchone()
         c["last_update"] = dict(last) if last else None
+        flag_days = rule_int(db, run, "client_flag", 10)
+        since = (last["created_at"] if last else c["created_at"]) or ""
+        try:
+            import datetime as _dt
+            age = (_dt.datetime.now(_dt.timezone.utc) - _dt.datetime.fromisoformat(since)).days
+        except ValueError:
+            age = 0
+        c["overdue_days"] = age if age >= flag_days else 0
         clients.append(c)
     updates = {r["item_id"]: r["client_id"] for r in run(db, "SELECT item_id, client_id FROM pb_client_updates").fetchall()}
     questions = []
@@ -337,8 +495,9 @@ def save_event(db, run, event_id, payload):
         prep[payload["prep_done"]][2] = "Done" if prep[payload["prep_done"]][2] != "Done" else "To do"
     if isinstance(payload.get("meeting_state"), list) and len(payload["meeting_state"]) == 2:
         i, state = payload["meeting_state"]
-        if type(i) is int and 0 <= i < len(meetings) and state in ("Asked", "Confirmed", "Held", "Cancelled"):
+        if type(i) is int and 0 <= i < len(meetings) and state in ("Asked", "Confirmed", "Held", "Followed up", "Cancelled"):
             meetings[i][4] = state
+            meetings[i][5:] = [stamp() if state == "Held" else (meetings[i][5] if len(meetings[i]) > 5 else "")]
     run(db, "UPDATE pb_events SET status=?, result=?, meetings_json=?, prep_json=?, updated_at=? WHERE id=?",
         (row["status"], row["result"], json.dumps(meetings), json.dumps(prep), stamp(), event_id))
     return snapshot(db, run)
@@ -382,6 +541,7 @@ def draft_update(db, run, client_id, payload, ask=None):
                 "Under 110 words: a greeting by first name, two or three short lines on what changed this week using the numbers, "
                 "one line on the value it brought them, one easy question (for example the monthly review). No prices, no discounts, "
                 "no case studies. Sign off as 'The Voxel1 team'. Return JSON with subject (under 90 characters) and body (plain text).\n"
+                + writer_rules(db, run, "Client update writer") + "\n"
                 + json.dumps({"client": client["name"], "project": client["project"], "contact": client["contact"], "numbers": stats, "note": note}, ensure_ascii=False))
             s2, b2 = str(answer.get("subject") or "").strip(), str(answer.get("body") or "").strip()
             import ai_draft
@@ -445,7 +605,7 @@ def weekly_tick(db, run, today=None, ask=None):
     """Mondays (once a week): ask Gemini every tracked question. Capped at 20 questions."""
     import datetime
     day = today or datetime.date.today()
-    if day.weekday() != 0 or (not os.environ.get("GEMINI_API_KEY") and ask is None):
+    if day.weekday() != 0 or (not os.environ.get("GEMINI_API_KEY") and ask is None) or not rule(db, run, "weekly_check")[0]:
         return 0
     week = day.isoformat()
     if run(db, "SELECT last FROM pb_ticks WHERE name='visibility'").fetchone() and run(db, "SELECT last FROM pb_ticks WHERE name='visibility'").fetchone()["last"] == week:

@@ -1094,24 +1094,24 @@ function playbookPage() {
     ${add}${rules}${body}
   </div></div>`;
 }
-// Rules: researched, grouped by area; each says whether it is enforced in code, set by you, or not built yet.
-const RULE_STATUS = { code: ["In code", "code"], you: ["You set", "you"], planned: ["Not built yet", "plan"] };
+// Rules: grouped by area. Every rule is used by something (a writer's instructions or a check); edit it or switch it off.
 function pbRulesView(pb) {
   const all = pb.rules || [], areas = pb.rule_areas || [...new Set(all.map((r) => r.area))];
-  const count = (st) => all.filter((r) => r.status === st).length;
   const rowOf = (r) => {
-    const open = S.pbRuleOpen === r.key, [label, cls] = RULE_STATUS[r.status] || ["", ""];
-    if (S.pbRuleEdit === r.key) return `<form class="pb-redit" id="pb-rulef" data-key="${esc(r.key)}"><label for="pb-rulein">${esc(r.label)}</label><input id="pb-rulein" maxlength="300" value="${esc(r.asked || r.value)}" autocomplete="off">
-      ${r.status === "you" ? "" : `<p class="pb-hint">${r.status === "code" ? "Enforced in code: your change is recorded and needs a code update before it takes effect." : "Not built yet: your change is recorded and used when it is built."}</p>`}
-      <div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-rule-cancel">Cancel</button><button type="submit" class="pb-btn pri">Save</button></div></form>`;
-    return `<div class="pb-rrow${open ? " open" : ""}"><button type="button" class="pb-rhead" data-act="pb-rule-open" data-key="${esc(r.key)}"><span class="pb-rmain"><b>${esc(r.label)}</b><small>${esc(r.value)}</small>${r.asked ? `<small class="pb-asked">Change asked: ${esc(r.asked)}</small>` : ""}</span><span class="pb-sc ${cls}">${label}</span></button>
-      ${open ? `<div class="pb-rbody"><p>${esc(r.why)}</p>${r.url ? `<p class="pb-rsrc"><a href="${esc(safeUrl(r.url) || "#")}" target="_blank" rel="noopener noreferrer">${esc(r.source || "Source")} ↗</a>${r.strength ? ` · ${esc(r.strength)} evidence` : ""}</p>` : r.strength ? `<p class="pb-rsrc">${esc(r.strength)} evidence</p>` : ""}
-        <button type="button" class="pb-link" data-act="pb-rule-edit" data-key="${esc(r.key)}">Change this rule</button></div>` : ""}</div>`;
+    const editing = S.pbRuleEdit === r.key, fixed = r.kind === "fixed";
+    const sw = fixed ? `<span class="pb-sc">Always on</span>` : `<button type="button" class="pb-switch${r.on ? " on" : ""}" role="switch" aria-checked="${r.on}" aria-label="${esc(r.label)}" data-act="pb-rule-on" data-key="${esc(r.key)}" data-on="${r.on ? "0" : "1"}" data-busy="…"><i></i></button>`;
+    const multi = ["workweek", "pauses"].includes(r.kind) || (r.kind === "text" && r.value.length > 60);
+    const input = r.kind === "number" ? `<input id="pb-rulein" inputmode="numeric" maxlength="4" value="${esc(r.value)}" autocomplete="off">`
+      : multi ? `<textarea id="pb-rulein" rows="${r.kind === "pauses" || r.kind === "workweek" ? 3 : 2}" maxlength="600" placeholder="${r.kind === "pauses" ? "2027-02-08 to 2027-03-09: Saudi Arabia, UAE, Qatar" : ""}">${esc(r.value)}</textarea>`
+      : `<input id="pb-rulein" maxlength="600" value="${esc(r.value)}" autocomplete="off">`;
+    return `<div class="pb-rrow${editing ? " open" : ""}${r.on ? "" : " off"}"><div class="pb-rhead"><button type="button" class="pb-rmain" data-act="${fixed ? "pb-rule-why" : "pb-rule-edit"}" data-key="${esc(r.key)}"><b>${esc(r.label)}</b><small class="pb-rval">${esc(r.value || "None")}</small><small class="pb-ruse">Used by ${esc(r.used_by)}</small></button>${sw}</div>
+      ${editing ? `<form class="pb-redit" id="pb-rulef" data-key="${esc(r.key)}">${input}<div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-rule-cancel">Cancel</button><button type="submit" class="pb-btn pri">Save</button></div></form>` : ""}
+      ${editing || S.pbRuleOpen === r.key ? `<div class="pb-rbody"><p>${esc(r.why)}</p>${r.url ? `<p class="pb-rsrc"><a href="${esc(safeUrl(r.url) || "#")}" target="_blank" rel="noopener noreferrer">Source ↗</a></p>` : ""}</div>` : ""}</div>`;
   };
   return `<section class="pb-rules"><div class="pb-rules-h"><b>Rules</b><button type="button" class="pb-link" data-act="pb-rules">Close</button></div>
-    <p class="pb-hint" style="margin:0 0 6px">${all.length} rules from research, with sources. ${count("code")} enforced in code, ${count("you")} set by you, ${count("planned")} not built yet. Tap an area, then a rule.</p>
-    ${areas.map((area) => { const list = all.filter((r) => r.area === area), open = S.pbRuleArea === area, built = list.filter((r) => r.status !== "planned").length;
-      return `<div class="pb-rarea${open ? " open" : ""}"><button type="button" class="pb-rarea-h" data-act="pb-rule-area" data-area="${esc(area)}"><b>${esc(area)}</b><small>${list.length} rules · ${built} working today</small><span class="pb-chev">›</span></button>${open ? list.map(rowOf).join("") : ""}</div>`; }).join("")}</section>`;
+    <p class="pb-hint" style="margin:0 0 6px">The agents follow these when they write and send. Tap a rule to change it; use the switch to turn it off.</p>
+    ${areas.map((area) => { const list = all.filter((r) => r.area === area), open = S.pbRuleArea === area;
+      return `<div class="pb-rarea${open ? " open" : ""}"><button type="button" class="pb-rarea-h" data-act="pb-rule-area" data-area="${esc(area)}"><b>${esc(area)}</b><small>${list.length} ${list.length === 1 ? "rule" : "rules"}${list.some((r) => !r.on) ? ` · ${list.filter((r) => !r.on).length} off` : ""}</small><span class="pb-chev">›</span></button>${open ? list.map(rowOf).join("") : ""}</div>`; }).join("")}</section>`;
 }
 // ---------- Clients, Visibility, Events (27 Nov 2026) ----------
 const pbClientOf = (itemId) => { const cid = S.pb?.client_updates?.[String(itemId)]; return cid ? (S.pb.clients || []).find((c) => c.id === cid) : null; };
@@ -1139,7 +1139,7 @@ function eventsPage() {
     if (tab === "overview") body = [["When", open.when_text], ["Where", open.where_text], ["Kind", open.kind], ["For plays", open.plays], ["Who goes", open.who], ["Cost", open.cost], ["Why", open.note], ["Result", open.result]].filter(([, v]) => v).map(([k, v]) => `<div class="pb-bl"><small>${k}</small><p>${esc(v)}</p></div>`).join("")
       + `<div class="pb-btns${next.length === 1 ? " one" : ""}">${next.map(([st, label], i) => `<button type="button" class="pb-btn${i === next.length - 1 ? " pri" : ""}" data-act="ev-status" data-status="${st}" data-busy="Saving…">${label}</button>`).join("")}</div>`;
     else if (tab === "meetings") body = pbForm(`meeting:${open.id}`, "Add a meeting", [{ name: "account", label: "Company", req: true }, { name: "person", label: "Person" }, { name: "when", label: "When", half: true, ph: "Day 1 · 11:00" }, { name: "play", label: "Play", half: true, ph: "R1", max: 8 }])
-      + (open.meetings.length ? open.meetings.map(([when, acc, person, play, stt], i) => `<div class="pb-blk"><div class="pb-it static mrow"><span class="pb-mt">${esc(when || "—")}</span><span class="pb-rm"><b>${esc(acc)}</b><small>${esc([person, play].filter(Boolean).join(" · "))}</small></span><button type="button" class="pb-pill${stt === "Confirmed" || stt === "Held" ? " on" : ""}" data-act="ev-meet" data-i="${i}" title="Tap to change">${esc(stt)}</button></div></div>`).join("") : `<p class="pb-empty">No meetings yet.</p>`)
+      + (open.meetings.length ? open.meetings.map(([when, acc, person, play, stt, , due], i) => `<div class="pb-blk"><div class="pb-it static mrow"><span class="pb-mt">${esc(when || "—")}</span><span class="pb-rm"><b>${esc(acc)}</b><small>${esc([person, play].filter(Boolean).join(" · "))}</small>${stt === "Held" && due ? `<small class="${due === "overdue" ? "pb-late" : "pb-due"}">${due === "overdue" ? "Follow-up overdue" : `Follow up by ${esc(new Date(due).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }))}`}</small>` : ""}</span><button type="button" class="pb-pill${["Confirmed", "Held", "Followed up"].includes(stt) ? " on" : ""}" data-act="ev-meet" data-i="${i}" title="Tap to change">${esc(stt)}</button></div></div>`).join("") : `<p class="pb-empty">No meetings yet.</p>`)
       + (S.pbForm === `meeting:${open.id}` ? "" : `<button type="button" class="pb-addline" data-act="pb-form" data-form="meeting:${open.id}">+ Add a meeting</button>`);
     else body = pbForm(`prep:${open.id}`, "Add a prep item", [{ name: "what", label: "What", req: true, ph: "Visas, booth, slides…" }, { name: "detail", label: "Detail" }])
       + (open.prep.length ? open.prep.map(([what, detail, stt], i) => `<div class="pb-blk"><button type="button" class="pb-it" data-act="ev-prep" data-i="${i}"><span class="pb-ic">${pbSvg(stt === "Done" ? "check" : "clock")}</span><span class="pb-rm"><b>${esc(what)}</b><small>${esc(detail || "")}</small></span><span class="pb-pill${stt === "Done" ? " on" : ""}">${esc(stt)}</span></button></div>`).join("") : `<p class="pb-empty">Nothing to prepare yet.</p>`)
@@ -1171,7 +1171,7 @@ function clientsPage() {
   else if (tab === "clients") body = pbForm("client", "Add a client project", [{ name: "name", label: "Client", req: true, ph: "My Home" }, { name: "project", label: "Project", ph: "Vyoma towers" },
       { name: "service", label: "Offering", options: SERVICES.map((x) => [x.id, x.name]) }, { name: "contact", label: "Contact", half: true, ph: "Srinivas M" }, { name: "email", label: "Contact email", half: true, ph: "name@company.com" }, { name: "country", label: "Country", ph: "India" }])
     + (clients.length ? clients.map((c) => { const lu = c.last_update, open = S.clOpen === c.id;
-      return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="cl-open" data-id="${c.id}"><span class="pb-ic">${pbSvg("user")}</span><span class="pb-rm"><b>${esc(c.name)}${c.project ? " · " + esc(c.project) : ""}</b><small>${esc(svc(c.service)?.name || c.service)} · ${esc(c.contact || "no contact")}${c.email ? "" : " · no email yet"}</small></span><span class="pb-pill${lu?.state === "done" ? " on" : ""}">${lu ? { pending: "Update waiting", approved: "Update approved", done: "Update sent", rejected: "Update rejected" }[lu.state] || "Update drafted" : "No update yet"}</span></button>
+      return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="cl-open" data-id="${c.id}"><span class="pb-ic">${pbSvg("user")}</span><span class="pb-rm"><b>${esc(c.name)}${c.project ? " · " + esc(c.project) : ""}</b><small>${esc(svc(c.service)?.name || c.service)} · ${esc(c.contact || "no contact")}${c.email ? "" : " · no email yet"}</small></span>${c.overdue_days ? `<span class="pb-pill warn">No update for ${c.overdue_days} days</span>` : `<span class="pb-pill${lu?.state === "done" ? " on" : ""}">${lu ? { pending: "Update waiting", approved: "Update approved", done: "Update sent", rejected: "Update rejected" }[lu.state] || "Update drafted" : "No update yet"}</span>`}</button>
         ${open ? pbForm(`update:${c.id}`, "This week's update", [{ name: "v1", label: "Number", half: true, req: true, ph: "96%", max: 60 }, { name: "l1", label: "What it is", half: true, req: true, ph: "of spaces captured", max: 60 },
           { name: "v2", label: "Number", half: true, ph: "+2 days", max: 60 }, { name: "l2", label: "What it is", half: true, ph: "ahead of plan", max: 60 }, { name: "v3", label: "Number", half: true, ph: "14", max: 60 }, { name: "l3", label: "What it is", half: true, ph: "clashes caught", max: 60 },
           { name: "note", label: "What happened and the value", area: true, ph: "Level 15 slab is 2 days ahead; 14 sleeve clashes caught before the pour." }], "Draft the email")
@@ -2894,7 +2894,7 @@ async function act(el) {
     case "ev-tab": S.evTab = d.tab; S.pbForm = null; render(); return;
     case "ev-status": case "ev-meet": case "ev-prep": {
       const ev = (S.pb?.events || []).find((e) => e.id === S.evOpen); if (!ev) return;
-      const states = ["Asked", "Confirmed", "Held", "Cancelled"];
+      const states = ["Asked", "Confirmed", "Held", "Followed up", "Cancelled"];
       const body = d.act === "ev-status" ? { status: d.status } : d.act === "ev-prep" ? { prep_done: Number(d.i) } : { meeting_state: [Number(d.i), states[(states.indexOf(ev.meetings[Number(d.i)][4]) + 1) % states.length]] };
       await run(async () => { S.pb = await api(`/api/playbook/events/${ev.id}`, { method: "POST", body: JSON.stringify(body) }); }, null).catch(() => {});
       return;
@@ -2907,9 +2907,10 @@ async function act(el) {
     case "pb-ptab": S.pbPtab = d.tab; render(); return;
     case "pb-say": pbSay(d.text); return;
     case "pb-prefill": S.pbChat = true; pbDock(); $("pb-in").value = d.text; $("pb-in").focus(); return;
-    case "pb-rule-edit": S.pbRuleEdit = d.key; render(); $("pb-rulein")?.focus(); return;
+    case "pb-rule-edit": S.pbRuleEdit = S.pbRuleEdit === d.key ? null : d.key; S.pbRuleOpen = null; render(); $("pb-rulein")?.focus(); return;
     case "pb-rule-area": S.pbRuleArea = S.pbRuleArea === d.area ? null : d.area; S.pbRuleOpen = null; S.pbRuleEdit = null; render(); return;
-    case "pb-rule-open": S.pbRuleOpen = S.pbRuleOpen === d.key ? null : d.key; S.pbRuleEdit = null; render(); return;
+    case "pb-rule-open": case "pb-rule-why": S.pbRuleOpen = S.pbRuleOpen === d.key ? null : d.key; S.pbRuleEdit = null; render(); return;
+    case "pb-rule-on": await run(async () => { S.pb = await api("/api/playbook/rules", { method: "POST", body: JSON.stringify({ key: d.key, on: d.on === "1" }) }); }, null).catch(() => {}); return;
     case "pb-rule-cancel": S.pbRuleEdit = null; render(); return;
     case "pb-add": S.pbAdd = S.pbAdd ? null : "pick"; S.pbRules = false; window.scrollTo({ top: 0 }); render(); return;
     case "pb-add-pick":
@@ -3226,7 +3227,7 @@ $("editor-form").addEventListener("submit", async (e) => {
 document.addEventListener("submit", async (e) => {
   if (e.target.id === "pb-rulef") {
     e.preventDefault();
-    const value = $("pb-rulein").value.trim(); if (!value) return;
+    const value = $("pb-rulein").value.trim(); if (!value && e.target.dataset.key !== "pauses") return;
     await run(async () => { S.pb = await api("/api/playbook/rules", { method: "POST", body: JSON.stringify({ key: e.target.dataset.key, value }) }); S.pbRuleEdit = null; }, null).catch(() => {});
     return;
   }

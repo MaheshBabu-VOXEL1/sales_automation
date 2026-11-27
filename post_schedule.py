@@ -179,9 +179,20 @@ def compact_once(db, run, now=None):
     return moved
 
 
+def use_rules(db, run):
+    """Posts a day comes from Rules (default 4)."""
+    global PER_DAY
+    try:
+        import playbook
+        PER_DAY = playbook.rule_int(db, run, "posts_per_day", 4)
+    except Exception:
+        PER_DAY = 4
+
+
 def tick(api):
     """Worker step: plan the drafts that have no time yet, unless a try was made in the last 30 minutes."""
     with closing(api.connect()) as db, db:
+        use_rules(db, api.run)
         replan_once(db, api.run)
         compact_once(db, api.run)
     with closing(api.connect()) as db:
@@ -204,6 +215,7 @@ def schedule(api, payload):
         raise ValueError("Set GEMINI_API_KEY on the server to schedule with Gemini.")
     now = datetime.now(timezone.utc)
     with closing(api.connect()) as db:
+        use_rules(db, api.run)
         rows = [dict(r) for r in api.run(db, "SELECT id, service, title, plan, state, scheduled_at, stats, revision FROM own_posts WHERE state<>'rejected' ORDER BY scheduled_at, created_at")]
         usual = {}
         for r in api.run(db, "SELECT service, config FROM content_rhythm_config"):

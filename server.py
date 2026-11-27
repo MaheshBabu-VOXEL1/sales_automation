@@ -483,12 +483,13 @@ def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
         room = run(db, "SELECT room_notes FROM growth_leads WHERE lead_id=?", (lead_id,)).fetchone()
         campaign = run(db, "SELECT config FROM agent_campaigns WHERE service=?", (service,)).fetchone()
         focus = ai_draft.campaign_focus(json.loads(campaign["config"]) if campaign else {})
+        rules_text, max_words = playbook.writer_rules(db, run, "Email writer"), playbook.rule_int(db, run, "email_words", 150)
         earlier = [{"subject": r["title"], "status": r["state"], "text": r["body"][:600]}
                    for r in run(db, "SELECT title, body, state FROM growth_items WHERE lead_id=? AND kind='outreach' AND state IN ('approved', 'done') ORDER BY id DESC LIMIT 3", (lead_id,))]
     if purpose == "Follow-up" and not earlier:
         raise ValueError("There is no approved or sent message to follow up on yet. Draft a first contact instead.")
     reserve_ai_draft()
-    draft = ai_draft.write_draft(dict(lead), service, purpose, room["room_notes"] if room else "", earlier, guidance.strip(), focus)
+    draft = ai_draft.write_draft(dict(lead), service, purpose, room["room_notes"] if room else "", earlier, guidance.strip(), focus, rules_text, max_words)
     with connect() as db:
         item = growth.save_item(db, run, None, {"service": service, "kind": "outreach", "lead_id": lead_id, "title": draft["title"],
                                                 "body": draft["body"], "channel": "Email", "label": purpose, "due": datetime.now(timezone.utc).strftime("%Y-%m-%d")})

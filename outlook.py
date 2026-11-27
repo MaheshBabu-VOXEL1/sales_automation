@@ -180,6 +180,9 @@ def queue(api, payload):
             if not lead or lead["review_decision"] != "active" or lead["status"] == "not_interested":
                 raise ValueError("This lead is inactive or not interested.")
             recipient = str(lead["email"] or "").strip()
+            import playbook
+            if item["label"] == "First contact" and playbook.send_rules(db, api.run)["no_clients_cold"] and playbook.is_client_company(db, api.run, lead["company"]):
+                raise ValueError("This company is a client. Send them a client update instead of a first-contact email.")
         if not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", recipient) or payload.get("recipient") != recipient:
             raise ValueError("Confirm the lead's current business email address.")
         if payload.get("permission_confirmed") is not True:
@@ -194,9 +197,28 @@ def queue(api, payload):
             raise ValueError("This draft already has a delivery record. Do not queue it twice.")
         job_id = secrets.token_urlsafe(18)
         api.run(db, """INSERT INTO outlook_queue (id, item_id, revision, service, recipient, subject, body, timezone, state, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)""", (job_id, item["id"], item["revision"], item["service"], recipient, item["title"], item["body"], zone, api.now()))
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)""", (job_id, item["id"], item["revision"], item["service"], recipient, item["title"], with_signature(db, api.run, item["body"]), zone, api.now()))
         growth.event(db, api.run, item["service"], item["id"], item["lead_id"], "email_queued", {"recipient": recipient, "timezone": zone, "revision": item["revision"], "permission_confirmed": True})
     return {"message": "Queued for 09:00–17:00 weekdays in the recipient's timezone. Pause controls apply."}
+
+
+def with_signature(db, run, body):
+    """The signature from Rules goes under every email (who it is from), once."""
+    try:
+        import playbook
+        footer = playbook.send_rules(db, run)["footer"]
+    except Exception:
+        footer = ""
+    return body if not footer or footer in body else f"{body.rstrip()}\n\n{footer}"
+
+
+def sending_rules(api):
+    try:
+        import playbook
+        with closing(api.connect()) as db:
+            return playbook.send_rules(db, api.run)
+    except Exception:
+        return None  # rules unavailable: Monday–Friday 09:00–17:00, 5 a day
 
 
 def send(token, recipient, subject, body):
@@ -244,10 +266,16 @@ def tick(api, instant=None):
         if not account or not account["tested"]:
             return
         jobs = [dict(r) for r in api.run(db, "SELECT * FROM outlook_queue WHERE state='queued' ORDER BY created_at")]
+    sr = sending_rules(api)
     for job in jobs:
         local = instant.astimezone(ZoneInfo(job["timezone"]))
-        if local.weekday() >= 5 or not 9 <= local.hour < 17:
-            continue
+        if sr is None:
+            if local.weekday() >= 5 or not 9 <= local.hour < 17:
+                continue
+        else:
+            import playbook
+            if not playbook.can_send_now(sr, job["timezone"], local):
+                continue
         try:
             token = access_token(api)
         except (ValueError, RuntimeError):
@@ -270,7 +298,7 @@ def tick(api, instant=None):
             # UTC-day cap includes uncertain attempts; never reset on a restart.
             day = instant.astimezone(timezone.utc).date().isoformat()
             count = api.run(db, "SELECT COUNT(*) AS n FROM outlook_queue WHERE service=? AND attempted_at>=?", (job["service"], day)).fetchone()["n"]
-            if count >= 5:
+            if count >= (sr["cap"] if sr else 5):
                 continue
             claimed = api.run(db, "UPDATE outlook_queue SET state='sending', attempted_at=? WHERE id=? AND state='queued' RETURNING id", (instant.isoformat(), job["id"])).fetchone()
             if not claimed:

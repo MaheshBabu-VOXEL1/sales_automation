@@ -69,7 +69,8 @@ class OutlookTest(unittest.TestCase):
         with patch.object(outlook, "send") as send:
             outlook.tick(server, self.instant)
             outlook.tick(server, self.instant)
-            send.assert_called_once_with("access-secret", lead["email"], item["title"], item["body"])
+            # The signature from Rules goes under every email (who it is from).
+            send.assert_called_once_with("access-secret", lead["email"], item["title"], item["body"] + "\n\nVoxel1 · voxel1.com")
         self.assertEqual(self.sql("SELECT state FROM outlook_queue")[0]["state"], "accepted")
         self.assertEqual(self.sql("SELECT state FROM growth_items")[0]["state"], "done")
 

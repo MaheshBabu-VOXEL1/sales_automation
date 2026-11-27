@@ -441,7 +441,16 @@ def write_captions(api, post_id, payload):
         if not picture:
             raise ValueError("Upload an image first: Gemini writes the captions from it.")
         row = api.run(db, "SELECT config FROM content_rhythm_config WHERE service=?", (post["service"],)).fetchone()
-    agent = content_rhythm.agent_of(json.loads(row["config"]) if row else {}) or content_rhythm.AGENT_DEFAULTS
+    agent = dict(content_rhythm.agent_of(json.loads(row["config"]) if row else {}) or content_rhythm.AGENT_DEFAULTS)
+    try:
+        import playbook
+        with closing(api.connect()) as rdb:
+            agent["instructions"] = (agent.get("instructions", "") + "\n" + playbook.writer_rules(rdb, api.run, "Post writer")).strip()
+            on, tags = playbook.rule(rdb, api.run, "hashtags")
+            if on and str(tags).isdigit():
+                agent["max_hashtags"] = min(int(tags), int(agent.get("max_hashtags", 3) or 3)) if agent.get("max_hashtags") else int(tags)
+    except Exception:
+        pass  # rules unavailable: the agent settings still apply
     prompt = caption_prompt(post, agent, knowledge.facts_for(post["service"], "post"), note)
     api.reserve_ai_draft(operation="own_post_captions")
     request = urllib.request.Request(GEMINI + model + ":generateContent", method="POST",
