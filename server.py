@@ -37,6 +37,7 @@ import outlook
 import linkedin
 import daily_leads
 import playbook
+import web_watch
 import lead_fit
 import draft_outputs
 import rhythm_engine
@@ -228,6 +229,7 @@ def init_db() -> None:
         daily_leads.init(db, run)
         lead_fit.init(db, run)
         playbook.init(db, run, identity)
+        web_watch.init(db, run, identity)
         lead_fit.init_email_list(db, run)
         lead_fit.init_types(db, run)
         lead_fit.init_seen(db, run)
@@ -1217,6 +1219,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(502, {"error": str(exc)})
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
+        if parts == ["api", "playbook", "watch"]:
+            # "Check the web now" in What happened: one watch round today, within the Brave cap.
+            try:
+                out = web_watch.run_watch(sys.modules[__name__], force=True)
+                with connect() as db:
+                    return self.respond(200, {**playbook.snapshot(db, run), "watch": out})
+            except BudgetBlocked as exc:
+                return self.respond(409, {"error": str(exc)})
+            except (provider_search.ProviderError, OSError, ValueError) as exc:
+                return self.respond(502, {"error": f"The web watch could not finish: {exc}"})
         if parts[:3] == ["api", "playbook", "linkedin"] and len(parts) == 4 and parts[3].isdigit():
             try:
                 with connect() as db:
@@ -1620,6 +1632,10 @@ def record_heartbeat(error: str = "") -> None:
 
 
 def _playbook_tick() -> None:
+    try:
+        web_watch.run_watch(sys.modules[__name__])
+    except Exception as exc:
+        logging.warning("Web watch skipped this round: %s", type(exc).__name__)
     with connect() as db:
         playbook.scan_linkedin(db, run)
     with connect() as db:

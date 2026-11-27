@@ -2115,3 +2115,10 @@ button.pb-pill { border: 0; cursor: pointer; font: inherit; font-size: 11px; fon
 /* Contact routes and LinkedIn (27 Nov 2026) */
 .pb-linote { margin: 0 0 8px; padding: 10px 12px; border-radius: 10px; background: var(--u-fill, #f4f4f5); font-size: 13px; line-height: 19px; color: var(--v-ink); }
 .lead-list.pb { padding-top: 4px; }
+
+/* Web watch (27 Nov 2026) */
+.pb-so { display: block; margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--v-navy); }
+a.pb-it { text-decoration: none; color: inherit; } a.pb-it:hover b { text-decoration: underline; }
+.pb-ic .pb-svg-news { color: var(--v-navy); } .pb-ic .pb-svg-tender { color: #16a34a; } .pb-ic .pb-svg-job { color: #b45309; }
+.pb-watchbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 12px 0 2px; padding: 10px 12px; border-radius: 12px; background: var(--u-fill, #f4f4f5); font-size: 12.5px; color: var(--v-ink-2); }
+.pb-watchbar .pb-link { white-space: nowrap; }

@@ -114,6 +114,13 @@ def feed(db, run, limit=40):
         rows.append({"at": _when(r["updated_at"]), "kind": "did", "icon": "post", "what": f"Posted: {r['title']}", "detail": "", "service": ""})
     for r in run(db, "SELECT substr(discovered_at, 1, 10) AS day, COUNT(*) AS n FROM leads GROUP BY substr(discovered_at, 1, 10) ORDER BY day DESC LIMIT 7").fetchall():
         rows.append({"at": f"{r['day']}T23:59:59", "kind": "did", "icon": "lead", "what": f"Found {r['n']} new {'lead' if r['n'] == 1 else 'leads'}", "detail": "", "service": ""})
+    try:
+        labels = {"news": "News", "tender": "Tender or award", "job": "Job post"}
+        for r in run(db, "SELECT * FROM pb_watch ORDER BY id DESC LIMIT 30").fetchall():
+            rows.append({"at": _when(r["created_at"]), "kind": "saw", "icon": r["kind"], "what": r["title"], "so_what": r["so_what"], "url": r["url"],
+                         "detail": " · ".join(x for x in (labels.get(r["kind"], "News"), r["source"], r["play"]) if x), "service": ""})
+    except Exception:
+        pass  # the web watch table is created at server start
     for r in run(db, "SELECT kind, text, play, created_at FROM playbook_notes ORDER BY created_at DESC LIMIT 30").fetchall():
         rows.append({"at": _when(r["created_at"]), "kind": r["kind"], "icon": r["kind"], "what": r["text"],
                      "detail": ("Heard · not confirmed" if r["kind"] == "heard" else "You said") + (f" · {r['play']}" if r["play"] else ""), "service": ""})

@@ -1007,6 +1007,9 @@ const PB_PATHS = {
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
+  news: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
+  tender: '<rect x="5" y="4" width="14" height="18" rx="2"/><path d="M9 2h6v4H9zM9 12h6M9 16h4"/>',
+  job: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
@@ -1083,9 +1086,12 @@ function playbookPage() {
     let day = "";
     for (const f of pb.feed) {
       const d = pbDay(f.at); if (d !== day) { body += `<p class="pb-day">${d}</p>`; day = d; }
-      body += `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${PB_ICON[f.icon] || "•"}</span><span class="pb-rm"><b>${esc(f.what)}</b>${f.detail ? `<small class="${f.kind === "heard" ? "pb-heard" : ""}">${esc(f.detail)}</small>` : ""}</span><span></span></div></div>`;
+      const inner = `<span class="pb-ic">${PB_ICON[f.icon] || "•"}</span><span class="pb-rm"><b>${esc(f.what)}</b>${f.detail ? `<small class="${f.kind === "heard" ? "pb-heard" : ""}">${esc(f.detail)}</small>` : ""}${f.so_what ? `<span class="pb-so">→ ${esc(f.so_what)}</span>` : ""}</span>`;
+      body += f.url && safeUrl(f.url) ? `<div class="pb-blk"><a class="pb-it" href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener noreferrer">${inner}<span class="pb-chev">↗</span></a></div>`
+        : `<div class="pb-blk"><div class="pb-it static">${inner}<span></span></div></div>`;
     }
-    body = body || `<p class="pb-empty">Nothing yet. Sent emails, posts, new leads and notes appear here.</p>`;
+    body = `<div class="pb-watchbar"><span>News, tenders and job posts about your plays' accounts are checked every morning.</span><button type="button" class="pb-link" data-act="pb-watch" data-busy="Checking…">Check the web now</button></div>`
+      + (body || `<p class="pb-empty">Nothing yet. Sent emails, posts, new leads, notes and web finds appear here.</p>`);
   }
   const rules = S.pbRules ? pbRulesView(pb) : "";
   const add = !S.pbAdd ? "" : S.pbAdd === "heard" ? `<section class="pb-rules"><div class="pb-rules-h"><b>${pbSvg("heard")} Something you heard</b><button type="button" class="pb-link" data-act="pb-add">Close</button></div>
@@ -2916,6 +2922,8 @@ async function act(el) {
     case "em-more": S.emFull = S.emFull === Number(d.id) ? null : Number(d.id); render(); return;
     case "leads-earlier": S.leadsEarlier = true; render(); return;
     case "pb-tab": S.pbTab = d.tab; window.scrollTo({ top: 0 }); render(); return;
+    case "pb-watch": await run(async () => { const r = await api("/api/playbook/watch", { method: "POST" }); S.pb = r; return r.watch; },
+      (w) => w?.skipped || (w?.saved ? `${w.saved} new ${w.saved === 1 ? "find" : "finds"} added.` : "Nothing new on the web since the last check.")).catch(() => {}); return;
     case "pb-rules": S.pbRules = !S.pbRules; S.pbAdd = null; S.pbRuleEdit = null; render(); return;
     case "pb-open": S.pbOpen = S.pbOpen === d.key ? null : d.key; render(); return;
     case "pb-play": S.pbPlay = d.code; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); render(); return;

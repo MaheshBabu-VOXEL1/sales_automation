@@ -9,7 +9,7 @@ used_by: who applies it. Writers get the text in their instructions; the rest ar
 Research behind the rules (27 Nov 2026): see `why` and `url`.
 """
 
-AREAS = ["Approvals", "Leads", "Emails", "Sending", "Posts", "Clients", "Visibility", "Events"]
+AREAS = ["Approvals", "Leads", "Emails", "Sending", "Posts", "Clients", "Visibility", "Events", "Web watch"]
 
 # key, area, label, default value, kind, used_by, why, url
 LIBRARY = [
@@ -53,6 +53,9 @@ LIBRARY = [
 
     ("weekly_check", "Visibility", "Weekly check", "Ask every tracked question in Gemini every Monday", "toggle", "Visibility check", "Track how often AI tools name Voxel1, week by week.", "https://searchengineland.com/ai-recommendation-lists-rarely-repeat-study-468076"),
 
+    ("web_watch", "Web watch", "Morning web watch", "Every morning, search the past week's news, tenders and job posts about each play's accounts and topics", "toggle", "Web watch",
+     "Triggers (a contract won, a new plant, a hiring post) make outreach timely; they show up in What happened.", "https://martech.org/how-signal-based-outreach-is-changing-outbound/"),
+    ("watch_searches", "Web watch", "Web searches a day", "10", "number", "Web watch", "Each search is one Brave request against the monthly cap; accounts and topics take turns day by day.", ""),
     ("followup_hours", "Events", "Follow up a meeting within (hours)", "24", "number", "Events", "HBR: fast follow-up multiplies qualification.", "https://hbr.org/2011/03/the-short-life-of-online-sales-leads"),
     ("prebook", "Events", "Book before the show", "Book meetings with named accounts before every show; don't rely on booth traffic", "text", "Agent", "CEIR: only 1% of visitors came because of a generic invite.", "https://www.iaee.com/?p=27305"),
 ]
