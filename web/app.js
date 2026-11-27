@@ -3184,7 +3184,10 @@ async function act(el) {
       else itemEditor("outreach", S.sel || SERVICES[0].id);
       return;
     }
-    case "ag-open": S.menu = false; openAgent(S.feedTarget && S.feedTarget !== "all" ? S.feedTarget : SERVICES[0].id); return;
+    case "ag-open":
+      // Agent settings is drawn on Content > Social posts, so go there first (from any other screen it only closed the menu).
+      S.review = false; S.menu = false; S.page = "service"; S.view = "content"; S.sub = "posts"; S.subTab = null; S.lead = null; S.leadOpen = null; S.leadTools = false; S.pbOpen = null; S.outOpen = null;
+      openAgent(S.feedTarget && S.feedTarget !== "all" ? S.feedTarget : SERVICES[0].id); return;
     case "feed-tab": S.feedTab = d.tab; S.feedOpen = null; S.feedCur = null; S.feedIdx = 0; render(); return;
     case "feed-changes": S.feedOpen = Number(d.post); S.feedPick = null; S.feedDraft = ""; clearSamples(); render(); $(`rf-note-${d.post}`)?.focus(); return;
     case "feed-cancel": S.feedOpen = null; S.feedPick = null; S.feedDraft = ""; clearSamples(); render(); return;
