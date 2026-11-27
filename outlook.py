@@ -225,6 +225,18 @@ def sending_rules(api):
         return None
 
 
+def paused_play(api, job):
+    """True when the email's lead belongs to a paused play."""
+    try:
+        import playbook
+        with closing(api.connect()) as db:
+            item = api.run(db, "SELECT lead_id FROM growth_items WHERE id=?", (job["item_id"],)).fetchone()
+            play = playbook.play_for_lead(db, api.run, item["lead_id"]) if item and item["lead_id"] else None
+            return bool(play and play["status"] == "paused")
+    except Exception:
+        return False
+
+
 def send(token, recipient, subject, body):
     code, _ = http("https://graph.microsoft.com/v1.0/me/sendMail", token=token, data={"message": {
         "subject": subject, "body": {"contentType": "Text", "content": body},
@@ -278,6 +290,8 @@ def tick(api, instant=None):
         local = instant.astimezone(ZoneInfo(job["timezone"]))
         if not playbook.can_send_now(sr, job["timezone"], local):
             continue
+        if paused_play(api, job):
+            continue  # its play is paused: the email waits in the queue until the play runs again
         try:
             token = access_token(api)
         except (ValueError, RuntimeError):

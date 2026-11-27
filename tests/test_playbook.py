@@ -135,11 +135,12 @@ class RulesAndNotesTests(PlaybookTests):
         out = playbook.add_note(self.db, run, {"kind": "heard", "text": "Gaurs is opening a second plant", "play": "r1"})
         self.assertEqual(out["feed"][0]["detail"], "Heard · not confirmed · R1")
 
-    def test_steps_say_what_runs_today(self):
+    def test_steps_only_show_what_runs_and_where(self):
         steps = playbook.snapshot(self.db, run)["steps"]
-        live = {st["title"]: st["live"] for ph in steps for st in ph["steps"]}
-        self.assertEqual(live["First email"], 1)
-        self.assertEqual(live["Warm up with ads"], 0)
+        where = {st["title"]: st["view"] for ph in steps for st in ph["steps"]}
+        self.assertEqual(where["First email"], "emails")
+        self.assertEqual(where["LinkedIn"], "leads:linkedin")
+        self.assertNotIn("Warm up with ads", where)
 
 
 class RuleLibraryTests(unittest.TestCase):
@@ -289,7 +290,7 @@ class LinkedInRouteTests(unittest.TestCase):
         self.db.row_factory = sqlite3.Row
         run(self.db, """CREATE TABLE leads (id INTEGER PRIMARY KEY, service TEXT, company TEXT, status TEXT, review_decision TEXT, review_reason TEXT,
             discovered_at TEXT, updated_at TEXT, email TEXT, phone TEXT, contact_phone TEXT, contact_name TEXT, contact_title TEXT,
-            contact_linkedin TEXT, company_linkedin TEXT, company_size TEXT, country TEXT)""")
+            contact_linkedin TEXT, company_linkedin TEXT, company_size TEXT, country TEXT, category TEXT DEFAULT '', match_reason TEXT DEFAULT '')""")
         run(self.db, "CREATE TABLE outlook_queue (recipient TEXT, subject TEXT, service TEXT, state TEXT, attempted_at TEXT, created_at TEXT)")
         run(self.db, "CREATE TABLE own_posts (title TEXT, state TEXT, updated_at TEXT)")
         run(self.db, "CREATE TABLE growth_items (id INTEGER PRIMARY KEY, state TEXT)")
@@ -326,6 +327,37 @@ class LinkedInRouteTests(unittest.TestCase):
         playbook.linkedin_step(self.db, run, ids[0], {"stage": "email", "email": "asha@co0.example"})
         lead = run(self.db, "SELECT email, review_decision, review_reason FROM leads WHERE id=?", (ids[0],)).fetchone()
         self.assertEqual(tuple(lead), ("asha@co0.example", "active", ""))
+
+    def test_leads_belong_to_plays_and_plays_count_real_activity(self):
+        named = self.lead(company="PSP Projects", review_decision="active", review_reason="", email="a@psp.example")
+        barrier = self.lead(company="Highway Co", category="precast crash barrier maker", review_decision="active", review_reason="", email="b@hw.example")
+        vitals = self.lead(service="vitals", company="Tower Dev", category="developer towers under construction", review_decision="active", review_reason="", email="c@t.example")
+        links = playbook.play_links(self.db, run)
+        self.assertEqual(links["lead_plays"][str(named)], "R1")
+        self.assertEqual(links["lead_plays"][str(barrier)], "R3")
+        self.assertTrue(links["lead_plays"][str(vitals)].startswith("V"))
+        self.assertEqual(links["play_stats"]["R1"]["leads"], 1)
+        self.assertEqual(links["play_leads"]["R1"][0]["company"], "PSP Projects")
+        playbook._apply(self.db, run, [{"type": "pause_play", "play": "R1"}], {"R1"})
+        self.assertEqual(playbook.play_for_lead(self.db, run, named)["status"], "paused")
+
+    def test_chat_adds_plays_clients_events_questions_and_settings(self):
+        done = playbook._apply(self.db, run, [
+            {"type": "add_play", "name": "UK housing groups over 18 m", "offering": "VITALS", "offer": "Free POC: one building's handover record", "accounts": ["L&Q", "Wates"]},
+            {"type": "add_client", "name": "Prestige", "project": "Lakeside", "offering": "VITALS", "phone": "+91 98480 12345"},
+            {"type": "add_event", "name": "Big 5 Qatar", "when": "12-14 May", "where": "Doha"},
+            {"type": "add_question", "text": "Who does BBS for precast in Qatar?", "play": "R1"},
+            {"type": "set_rule", "key": "posts_per_day", "value": "3"},
+            {"type": "add_client", "name": "Bad", "offering": "Nope"},
+        ], {"R1"})
+        snap = playbook.snapshot(self.db, run)
+        new_play = next(p for p in snap["plays"] if p["name"] == "UK housing groups over 18 m")
+        self.assertEqual((new_play["code"], [a["name"] for a in new_play["accounts"]]), ("V4", ["L&Q", "Wates"]))
+        self.assertEqual(snap["clients"][0]["channel"], "WhatsApp")
+        self.assertEqual(snap["events"][0]["name"], "Big 5 Qatar")
+        self.assertEqual(snap["questions"][0]["play"], "R1")
+        self.assertEqual(playbook.rule_int(self.db, run, "posts_per_day", 4), 3)
+        self.assertTrue(any(d.startswith("could not add client") for d in done))
 
     def test_switched_off_means_no_route(self):
         self.lead(contact_title="Director", company_size="500", contact_linkedin="https://www.linkedin.com/in/z")

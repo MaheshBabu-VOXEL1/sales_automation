@@ -1034,7 +1034,7 @@ function pbWaitRow(w, next) {
   }
   if (w.i) {
     const i = w.i, l = i.lead_id ? lead(i.lead_id) : null, cl = pbClientOf(i.id), name = l?.contact_name || l?.company || (cl ? `${cl.contact || cl.name}${cl.contact ? ", " + cl.name : ""}` : "No lead linked");
-    ic = PB_ICON.mail; title = i.title; sub = `${cl ? `Client update${i.channel !== "Email" ? " by " + i.channel : ""}` : "Email"} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${svc(i.service)?.code || ""}`;
+    ic = PB_ICON.mail; title = i.title; sub = `${cl ? `Client update${i.channel !== "Email" ? " by " + i.channel : ""}` : "Email"} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${S.pb?.lead_plays?.[String(i.lead_id)] || svc(i.service)?.code || ""}`;
     if (open) body = `<div class="pb-body">${emWho(i)}<div class="em-text">${esc(i.body.trim())}</div>
       <div class="pb-btns"><button type="button" class="pb-btn" data-item="reject" data-id="${i.id}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-item="approve" data-id="${i.id}" ${nx} data-busy="Approving…">Approve</button></div>
       <p class="pb-hint">To change the wording, edit it in Emails.</p></div>`;
@@ -1047,23 +1047,27 @@ function pbWaitRow(w, next) {
   }
   return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="pb-open" data-key="${w.key}" aria-expanded="${open}"><span class="pb-ic">${ic}</span><span class="pb-rm"><b>${esc(title)}</b><small>${esc(sub)}</small></span><span class="pb-chev">›</span></button>${body}</div>`;
 }
+const pbStats = (code) => S.pb?.play_stats?.[code] || { leads: 0, drafts: 0, sent: 0, meetings: 0, linkedin: 0, finds: 0 };
 function pbPlay(p) {
-  const found = p.accounts.filter((a) => a.stage === "In Leads").length, paused = p.status === "paused";
-  return `<div class="pb-blk"><button type="button" class="pb-it" data-act="pb-play" data-code="${esc(p.code)}"><span class="pb-code">${esc(p.code)}</span><span class="pb-rm"><b>${esc(p.name)}</b><small>${esc(p.offering)} · ${esc(p.offer)}</small><span class="pb-mini">${paused ? `<span class="pb-paused">Paused</span>` : ""}<span>${p.accounts.length} accounts</span><span>${found} in Leads</span></span></span><span class="pb-chev">›</span></button></div>`;
+  const paused = p.status === "paused", st = pbStats(p.code);
+  return `<div class="pb-blk"><button type="button" class="pb-it" data-act="pb-play" data-code="${esc(p.code)}"><span class="pb-code">${esc(p.code)}</span><span class="pb-rm"><b>${esc(p.name)}</b><small>${esc(p.offering)} · ${esc(p.offer)}</small><span class="pb-mini">${paused ? `<span class="pb-paused">Paused</span>` : ""}<span>${st.leads} leads</span><span>${st.sent} emails sent</span><span>${st.meetings} ${st.meetings === 1 ? "meeting" : "meetings"}</span>${st.finds ? `<span>${st.finds} web finds</span>` : ""}</span></span><span class="pb-chev">›</span></button></div>`;
 }
 const PB_PTABS = [["brief", "Brief"], ["steps", "Steps"], ["accounts", "Accounts"]];
 function pbPlayScreen(p) {
-  const tab = PB_PTABS.some(([id]) => id === S.pbPtab) ? S.pbPtab : "brief", paused = p.status === "paused", steps = S.pb?.steps || [];
-  const found = p.accounts.filter((a) => a.stage === "In Leads").length;
-  const chips = PB_PTABS.map(([id, label]) => `<button type="button" data-act="pb-ptab" data-tab="${id}" aria-pressed="${tab === id}">${label}${id === "accounts" ? `<span>${p.accounts.length}</span>` : id === "steps" ? `<span>${steps.reduce((a, x) => a + x.steps.length, 0)}</span>` : ""}</button>`).join("");
+  const tab = PB_PTABS.some(([id]) => id === S.pbPtab) ? S.pbPtab : "brief", paused = p.status === "paused", steps = S.pb?.steps || [], st = pbStats(p.code);
+  const leads = S.pb?.play_leads?.[p.code] || [];
+  const chips = PB_PTABS.map(([id, label]) => `<button type="button" data-act="pb-ptab" data-tab="${id}" aria-pressed="${tab === id}">${label}${id === "accounts" ? `<span>${p.accounts.length + st.leads}</span>` : id === "steps" ? `<span>${steps.reduce((a, x) => a + x.steps.length, 0)}</span>` : ""}</button>`).join("");
   let body = "";
-  if (tab === "brief") body = `<section class="pb-pcard"><div class="pb-pch"><span class="pb-code">${esc(p.code)}</span><span><b>${esc(p.name)}</b><small>${esc(p.offering)} · ${paused ? `<span class="pb-paused">Paused</span>` : "Running"}</small></span></div>
-      <div class="pb-pfun"><span><b>${p.accounts.length}</b>Named accounts</span><span><b>${found}</b>Found in Leads</span><span><b>${p.accounts.length - found}</b>Not found yet</span></div></section>
+  if (tab === "brief") body = `<section class="pb-pcard"><div class="pb-pch"><span class="pb-code">${esc(p.code)}</span><span><b>${esc(p.name)}</b><small>${esc(p.offering)} · ${paused ? `<span class="pb-paused">Paused: its emails wait</span>` : "Running"}</small></span></div>
+      <div class="pb-pfun four"><span><b>${st.leads}</b>Leads</span><span><b>${st.drafts}</b>Emails waiting</span><span><b>${st.sent}</b>Emails sent</span><span><b>${st.meetings}</b>Meetings</span></div>
+      ${st.linkedin || st.finds ? `<p class="pb-hint" style="margin:8px 0 0">${[st.linkedin ? `${st.linkedin} on the LinkedIn route` : "", st.finds ? `${st.finds} web finds` : ""].filter(Boolean).join(" · ")}</p>` : ""}</section>
     ${[["What we offer", p.offer], ["Channels", p.channels]].map(([k, v]) => `<div class="pb-bl"><small>${k}</small><p>${esc(v)}</p></div>`).join("")}
     <div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-say" data-text="${paused ? "Resume" : "Pause"} ${esc(p.code)}">${paused ? "Resume play" : "Pause play"}</button><button type="button" class="pb-btn pri" data-act="pb-prefill" data-text="In ${esc(p.code)}, ">Change something</button></div>`;
-  else if (tab === "steps") body = `<p class="pb-hint" style="margin-top:12px">The steps every account in ${esc(p.code)} goes through. Steps marked “Not built yet” are planned; today the app finds leads and drafts emails for your approval.</p>`
-    + steps.map(({ phase, steps: list }) => `<p class="pb-phase">${esc(phase)}</p><div class="pb-steps">${list.map((x) => `<div class="pb-step${x.live ? "" : " off"}"><span class="pb-sday">${esc(x.day)}</span><span class="pb-smain"><b>${esc(x.title)}</b><small>${esc(x.what)}</small><span class="pb-schips"><span class="pb-sc${/you|owner/i.test(x.who) ? " you" : ""}">${esc(x.who)}</span><span class="pb-sc">${esc(x.channel)}</span><span class="pb-sc ${x.live ? "live" : "plan"}">${x.live ? "Runs today" : "Not built yet"}</span></span></span></div>`).join("")}</div>`).join("");
-  else body = p.accounts.map((a) => `<div class="pb-acc pb-acc-wide"><span><b>${esc(a.name)}</b><small>${esc(a.city)}</small></span><span class="pb-pill${a.stage === "In Leads" ? " on" : ""}">${esc(a.stage)}</span></div>`).join("")
+  else if (tab === "steps") body = `<p class="pb-hint" style="margin-top:12px">What happens for every account in ${esc(p.code)}, and where to see it.</p>`
+    + steps.map(({ phase, steps: list }) => `<p class="pb-phase">${esc(phase)}</p><div class="pb-steps">${list.map((x) => `<div class="pb-step"><span class="pb-sday">${esc(x.day)}</span><span class="pb-smain"><b>${esc(x.title)}</b><small>${esc(x.what)}</small><span class="pb-schips"><span class="pb-sc${/you|team|owner/i.test(x.who) ? " you" : ""}">${esc(x.who)}</span><button type="button" class="pb-sc go" data-act="pb-goto" data-goto-view="${esc(x.view)}">Open ${esc(x.where)} ›</button></span></span></div>`).join("")}</div>`).join("");
+  else body = `<p class="pb-phase">Named accounts · ${p.accounts.length}</p>` + p.accounts.map((a) => `<div class="pb-acc pb-acc-wide"><span><b>${esc(a.name)}</b><small>${esc(a.city)}</small></span><span class="pb-pill${a.stage === "In Leads" ? " on" : ""}">${esc(a.stage)}</span></div>`).join("")
+    + `<p class="pb-phase">Leads in this play · ${st.leads}</p>` + (leads.length ? leads.map((l) => `<button type="button" class="pb-acc pb-acc-wide pb-accbtn" data-goto="${esc(l.service)}:${l.id}"><span><b>${esc(l.company)}</b><small>${esc([l.contact, l.title].filter(Boolean).join(" · ") || "Contact being found")}</small></span><span class="pb-chev">›</span></button>`).join("")
+      + (st.leads > leads.length ? `<p class="pb-hint">Showing ${leads.length} of ${st.leads}. All of them are in Leads.</p>` : "") : `<p class="pb-empty">No leads matched to ${esc(p.code)} yet.</p>`)
     + `<p class="pb-hint">To add an account, tell the agent, like “add L&amp;T to ${esc(p.code)}”.</p>`;
   return `<button type="button" class="pb-back" data-act="pb-play-close">${pbSvg("back")}Plays</button><h2 class="pb-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>
     <nav class="own-seg pb-subseg" aria-label="${esc(p.code)}">${chips}</nav>${body}`;
@@ -1284,7 +1288,8 @@ function emWho(i) {
   const name = l?.contact_name || l?.company || pbClientOf(i.id)?.contact || pbClientOf(i.id)?.name || "No lead linked";
   const cl = !l ? pbClientOf(i.id) : null;
   const sub = (cl ? [cl.name, cl.project, cl.email] : [l?.contact_title, l?.contact_name ? l?.company : "", l?.email]).filter(Boolean).map(esc).join(" · ");
-  return `<div class="em-to"><span class="em-av">${esc(emInitials(name))}</span><span><b>${esc(name)}</b><small>${sub || "No email address"}</small></span><span class="em-tag">${esc(s.code)}</span></div>`;
+  const play = S.pb?.lead_plays?.[String(i.lead_id)];
+  return `<div class="em-to"><span class="em-av">${esc(emInitials(name))}</span><span><b>${esc(name)}</b><small>${sub || "No email address"}</small></span><span class="em-tag">${esc(play || s.code)}</span></div>`;
 }
 function emReview(list) {
   let at = list.findIndex((i) => i.id === S.emCur);
@@ -2928,6 +2933,7 @@ async function act(el) {
     case "pb-open": S.pbOpen = S.pbOpen === d.key ? null : d.key; render(); return;
     case "pb-play": S.pbPlay = d.code; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); render(); return;
     case "pb-play-close": S.pbPlay = null; render(); return;
+    case "pb-goto": { const [view, sub] = d.gotoView.split(":"); S.page = "service"; S.view = view; S.lead = null; if (view === "leads") S.lf = sub || "active"; window.scrollTo({ top: 0 }); render(); return; }
     case "pb-form": S.pbForm = d.form; render(); document.querySelector(`[data-pbform="${d.form}"] input, [data-pbform="${d.form}"] textarea`)?.focus(); return;
     case "pb-form-close": S.pbForm = null; render(); return;
     case "ev-list": S.evList = d.tab; S.pbForm = null; render(); return;

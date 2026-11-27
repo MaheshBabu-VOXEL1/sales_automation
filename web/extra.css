@@ -2122,3 +2122,8 @@ a.pb-it { text-decoration: none; color: inherit; } a.pb-it:hover b { text-decora
 .pb-ic .pb-svg-news { color: var(--v-navy); } .pb-ic .pb-svg-tender { color: #16a34a; } .pb-ic .pb-svg-job { color: #b45309; }
 .pb-watchbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 12px 0 2px; padding: 10px 12px; border-radius: 12px; background: var(--u-fill, #f4f4f5); font-size: 12.5px; color: var(--v-ink-2); }
 .pb-watchbar .pb-link { white-space: nowrap; }
+
+/* Plays linked to the product (27 Nov 2026) */
+.pb-pfun.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+button.pb-sc.go { border: 0; cursor: pointer; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--v-navy); background: var(--v-navy-soft); }
+.pb-accbtn { width: 100%; border: 0; border-bottom: 1px solid var(--v-line); background: none; text-align: left; font: inherit; cursor: pointer; }
