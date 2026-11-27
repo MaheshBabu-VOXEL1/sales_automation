@@ -15,6 +15,17 @@ class WorkerRuntimeTest(unittest.TestCase):
             content.assert_called_once_with(server)
             tasks.assert_not_called()
             sales.assert_not_called()
+    def test_queued_emails_go_out_in_content_only_mode_on_the_signed_in_app_only(self):
+        quiet = [patch.object(content_rhythm, "prepare_approved"), patch.object(server, "record_heartbeat"),
+                 patch.object(server.lead_fit, "tick"), patch.object(server, "_playbook_tick")]
+        for p in quiet:
+            p.start()
+            self.addCleanup(p.stop)
+        for public, user, runs in ((False, "owner", True), (True, "owner", False), (False, "", False)):
+            with patch.dict(os.environ, {"VOXEL1_CONTENT_ONLY_WORKER": "1"}), patch.object(server, "PUBLIC_NO_AUTH", public),                     patch.object(server, "AUTH_USER", user), patch.object(server, "AUTH_PASSWORD", "x" if user else ""),                     patch.object(server.outlook, "tick") as sender:
+                server.worker_tick()
+            self.assertEqual(sender.called, runs, (public, user))
+
     def test_runtime_reports_busy_during_tick_and_stopped_after_shutdown(self):
         entered, release, stop = threading.Event(), threading.Event(), threading.Event()
 

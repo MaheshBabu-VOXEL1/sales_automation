@@ -13,6 +13,7 @@ All of these are environment variables on the server (Vercel → Project → Set
    - `OUTLOOK_CLIENT_ID`: Application (client) ID
    - `OUTLOOK_CLIENT_SECRET`: the secret value
    - `OUTLOOK_TENANT_ID`: Directory (tenant) ID
+   - `OUTLOOK_SENDER` (optional): the sending mailbox; without it the app uses `info@voxel1.com`
    - `OUTLOOK_REDIRECT_URI`: the redirect URI from step 2
    - `OUTLOOK_TOKEN_KEY`: an encryption key for the stored login. Create one with
      `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`

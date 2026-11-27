@@ -1659,7 +1659,9 @@ def worker_tick() -> None:
              ("content_rhythm.prepare", lambda: content_rhythm.prepare_approved(sys.modules[__name__]))]
     if os.environ.get("VOXEL1_CONTENT_ONLY_WORKER") == "1":
         steps = [("content_rhythm.prepare", lambda: content_rhythm.prepare_approved(sys.modules[__name__]))]
-    elif not PUBLIC_NO_AUTH and AUTH_USER and AUTH_PASSWORD:
+    # Queued emails go out in every worker mode (content-only too, which the live server uses): the sender only sends
+    # emails a person approved and queued, after the mailbox passed its self-test, inside the sending rules.
+    if not PUBLIC_NO_AUTH and AUTH_USER and AUTH_PASSWORD:
         steps.append(("outlook.tick", lambda: outlook.tick(sys.modules[__name__])))
     # Every lead gets Gemini's Yes / No for each offering, a few leads a minute (sir, 21 Nov); nothing to do once all are checked.
     steps.append(("lead_fit.tick", lambda: lead_fit.tick(sys.modules[__name__])))

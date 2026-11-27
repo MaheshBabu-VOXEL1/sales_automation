@@ -1,6 +1,6 @@
 # Connect Outlook for Voxel1 Growth Engine
 
-Sending mailbox: **maheshbabu.d@voxel1.com**
+Sending mailbox: **info@voxel1.com** (set `OUTLOOK_SENDER` on the server to use another one). It must be a mailbox that can sign in to Microsoft 365, not a shared mailbox or alias.
 
 The app now supports Microsoft sign-in, an email self-test, and an explicit queue
 for approved outreach. A Microsoft application registration must be configured
@@ -14,7 +14,7 @@ source files, screenshots, or campaign fields.
 2. Under App registrations, create an application named **Voxel1 Growth Engine**.
    Use the organization's single tenant for this company mailbox.
 3. Add a **Web** redirect URI exactly matching:
-   `https://sales-automation-u8lk.onrender.com/api/outlook/callback`
+   `https://voxel1-growthengine.vercel.app/api/outlook/callback`
 4. Record the Application (client) ID and Directory (tenant) ID.
 5. Add Microsoft Graph **delegated** permissions `User.Read` and `Mail.Send`.
    The sign-in flow also requests `offline_access` for background token renewal.
@@ -35,7 +35,7 @@ Open the existing Render web service's Environment page and add:
 | `OUTLOOK_CLIENT_ID` | Application (client) ID from Entra |
 | `OUTLOOK_CLIENT_SECRET` | Client secret **value**, not the secret ID |
 | `OUTLOOK_TENANT_ID` | Directory (tenant) ID from Entra |
-| `OUTLOOK_REDIRECT_URI` | `https://sales-automation-u8lk.onrender.com/api/outlook/callback` |
+| `OUTLOOK_REDIRECT_URI` | `https://voxel1-growthengine.vercel.app/api/outlook/callback` |
 | `OUTLOOK_TOKEN_KEY` | A generated Fernet encryption key; retain it across redeploys |
 
 Generate the encryption key privately on an administrator's computer:
@@ -59,7 +59,7 @@ Save the environment settings and redeploy.
 
 1. Sign in to Growth Engine and click **Outlook** in the top bar.
 2. Click **Connect Outlook**. Sign in to Microsoft as
-   **maheshbabu.d@voxel1.com** and grant the requested permissions.
+   **info@voxel1.com** and grant the requested permissions.
 3. Microsoft returns you to the app. If the app login appears again, sign back in;
    the Outlook connection is saved separately.
 4. Clear the global pause for the self-test. Individual service pauses can remain.

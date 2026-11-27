@@ -16,7 +16,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import growth
 
-SENDER = "maheshbabu.d@voxel1.com"
+# The one mailbox allowed to send. OUTLOOK_SENDER on the server changes it without a code change.
+SENDER = (os.environ.get("OUTLOOK_SENDER", "").strip() or "info@voxel1.com").lower()
 SCOPES = "offline_access User.Read Mail.Send"
 LOCK = threading.RLock()
 REQUIRED = ("OUTLOOK_CLIENT_ID", "OUTLOOK_CLIENT_SECRET", "OUTLOOK_TENANT_ID", "OUTLOOK_REDIRECT_URI", "OUTLOOK_TOKEN_KEY")

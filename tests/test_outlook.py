@@ -205,5 +205,17 @@ class OutlookTest(unittest.TestCase):
         self.assertEqual(json.loads(outlook.cipher().decrypt(encrypted.encode()))["refresh_token"], "rotated")
 
 
+class SenderSettingTest(unittest.TestCase):
+    def test_info_mailbox_sends_unless_outlook_sender_names_another(self):
+        import importlib
+        try:
+            with patch.dict(os.environ, {"OUTLOOK_SENDER": ""}):
+                self.assertEqual(importlib.reload(outlook).SENDER, "info@voxel1.com")
+            with patch.dict(os.environ, {"OUTLOOK_SENDER": " Sales@Voxel1.com "}):
+                self.assertEqual(importlib.reload(outlook).SENDER, "sales@voxel1.com")
+        finally:
+            importlib.reload(outlook)
+
+
 if __name__ == "__main__":
     unittest.main()

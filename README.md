@@ -28,7 +28,7 @@ The interface follows the Voxel1 Growth Engine design (top bar, service sidebar,
 - **Lead room** sets the sales stage (New → Won, or Lost), owner and a private room outline, and plans linked tasks and message drafts. It also shows why the lead is listed, its source, contacts, interest and review, and its full history. Rooms are internal: no client page is shared and no opens are tracked.
 - **Content** plans drafts by channel and purpose. Reach, enquiries and meetings are not measured, because no social, email or analytics account is connected.
 - **Approvals** lists pending drafts. **Approving never sends or posts anything.** After approval, choose **Send with Outlook** to explicitly queue an email, or send manually and use *Record as sent*. Editing returns the draft to *Needs approval* and invalidates a queued revision.
-- **Outlook** in the top bar connects `maheshbabu.d@voxel1.com`, sends a self-test, and shows the delivery queue. It requires private sign-in and one-time Microsoft app registration; see [OUTLOOK_SETUP.md](OUTLOOK_SETUP.md). Submission acceptance is recorded separately from confirmed delivery.
+- **Outlook** in the top bar connects `info@voxel1.com` (or `OUTLOOK_SENDER`), sends a self-test, and shows the delivery queue. It requires private sign-in and one-time Microsoft app registration; see [OUTLOOK_SETUP.md](OUTLOOK_SETUP.md). Submission acceptance is recorded separately from confirmed delivery.
 - **Pause workspace / Pause all** blocks new searches, approvals and task completion until resumed. A search already running is not cancelled. Draft editing stays possible.
 - **Dark mode** is remembered in this browser only.
 
