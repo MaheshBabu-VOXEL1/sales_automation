@@ -1133,7 +1133,7 @@ function playbookPage() {
   const add = !S.pbAdd ? "" : S.pbAdd === "heard" ? `<section class="pb-rules"><div class="pb-rules-h"><b>${pbSvg("heard")} Something you heard</b><button type="button" class="pb-link" data-act="pb-add">Close</button></div>
       <form id="pb-addf"><textarea id="pb-addin" rows="3" maxlength="1000" placeholder="e.g. Al Fanar's detailer is slow and they're looking around"></textarea><div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-add">Cancel</button><button type="submit" class="pb-btn pri">Add</button></div></form></section>`
     : `<section class="pb-rules"><div class="pb-rules-h"><b>Add</b><button type="button" class="pb-link" data-act="pb-add">Close</button></div>
-      ${[["play", "target", "A play", "Something new to go after; the agent drafts it with you"], ["heard", "heard", "Something you heard", "Saved as a tip; the agent uses it"], ["company", "building", "A company", "Added to Leads"], ["content", "post", "Content", "Photos or a zip; becomes posts for your approval"], ["event", "calendar", "An event", "A show, visit or webinar"], ["client", "user", "A client project", "Starts its weekly update"], ["question", "help", "A question buyers ask", "Checked in Gemini every Monday"]]
+      ${[["company", "building", "A lead", "A company, and the person if you know them"], ["play", "target", "A play", "Something new to go after; the agent drafts it with you"], ["heard", "heard", "Something you heard", "Saved as a tip; the agent uses it"], ["content", "post", "Content", "Photos or a zip; becomes posts for your approval"], ["event", "calendar", "An event", "A show, visit or webinar"], ["client", "user", "A client project", "Starts its weekly update"], ["question", "help", "A question buyers ask", "Checked in Gemini every Monday"]]
         .map(([k, ic, label, sub]) => `<button type="button" class="pb-addrow" data-act="pb-add-pick" data-kind="${k}"><span class="pb-ic">${pbSvg(ic)}</span><span class="pb-rm"><b>${label}</b><small>${sub}</small></span><span class="pb-chev">›</span></button>`).join("")}</section>`;
   return `<div class="rf em pb-page"><header class="rf-top"><nav class="own-seg" aria-label="Playbook">${chips}</nav></header>
     <div class="pb">${revBtn}
@@ -2830,9 +2830,10 @@ async function search() {
 
 function addCompany() {
   openEditor({
-    title: `Add a company to ${svc(S.sel).name}`,
-    help: "For companies your team found itself. No provider is contacted.",
+    title: "Add a lead",
+    help: "Only the company is needed. Add the person and their email or phone if you have them.",
     fields: [
+      { name: "service", label: "For", type: "select", options: SERVICES.map((x) => [x.id, x.name]), value: S.sel || SERVICES[0].id, full: true },
       { name: "company", label: "Company", required: true, max: 200, full: true },
       { name: "website", label: "Website", type: "url", placeholder: "https://", max: 500, optional: true, full: true },
       { name: "category", label: "Industry", max: 100, optional: true },
@@ -2843,8 +2844,8 @@ function addCompany() {
       { name: "email", label: "Business email", type: "email", max: 254, optional: true },
       { name: "phone", label: "Phone", max: 100, optional: true },
     ],
-    submitLabel: "Add company",
-    submit: (values) => api("/api/growth/companies", { method: "POST", body: JSON.stringify({ ...values, service: S.sel }) }),
+    submitLabel: "Add lead",
+    submit: (values) => api("/api/growth/companies", { method: "POST", body: JSON.stringify({ ...values, service: values.service || S.sel }) }),
   });
 }
 
