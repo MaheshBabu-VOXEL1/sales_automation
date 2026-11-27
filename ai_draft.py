@@ -27,9 +27,8 @@ OFFER = {
 }
 # Hard rules from the build spec, enforced in code rather than trusted to the prompt.
 RULES = (
-    (re.compile(r"\b(free|complimentary|no[- ]cost)\b.{0,30}\b(pilot|trial|session|workshop|audit|demo)\b"
-                r"|\b(pilot|trial)\b.{0,15}\b(free|at no cost)\b|\bfree trial\b|\bdiscount", re.I),
-     "it offers a free pilot, trial or discount"),
+    # Free POCs, pilots and tools are allowed (owner, 27 Nov 2026); discounts are not.
+    (re.compile(r"\bdiscount", re.I), "it offers a discount"),
     (re.compile(r"(?:[$€£₹]|\b(?:usd|inr|aed|sar|sgd|rs\.?)\s?)\s?\d", re.I), "it quotes a price"),
     (re.compile(r"\bhyderabad\b", re.I), "it names a city instead of India"),
     (re.compile(r"\b(case stud(?:y|ies)|testimonial|we (?:recently )?(?:delivered|completed|worked) (?:for|with|on))\b", re.I),
@@ -140,7 +139,7 @@ def write_draft(lead, service, purpose, room_notes="", history=(), guidance="", 
         + (knowledge.INSTRUCTION if facts.get("voxel1_company_facts") else "") +
         "If campaign_service_focus is given, the email body must be about that service and use those exact words; the subject alone is not enough. "
         "Do not claim to have noticed or researched anything about the company beyond the facts given. "
-        "Do not mention prices, discounts, free pilots, trials or other concessions. "
+        "Do not mention prices or discounts. A free proof of concept on one element, zone or tower may be offered. "
         "Do not cite case studies, references or past projects. Say India, never a city. "
         "Simple, professional tone, under 150 words, one clear question asking whether a short call would be useful. "
         "End with this line exactly: 'If you would rather not hear from us, reply and we will not contact you again.' "

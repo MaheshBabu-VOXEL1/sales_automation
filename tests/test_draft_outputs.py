@@ -206,7 +206,7 @@ class DraftOutputsTest(unittest.TestCase):
         self.assertEqual(self.sql("SELECT * FROM growth_items"), [])
 
     def test_unsafe_generated_copy_is_rejected(self):
-        answer = {"title": "Special offer", "body": "Get a free trial for your team."}
+        answer = {"title": "Special offer", "body": "Get a discount for your team."}
         response = {"candidates": [{"content": {"parts": [{"text": json.dumps(answer)}]}}]}
         with patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(response).encode())):
             with self.assertRaises(ProviderError):

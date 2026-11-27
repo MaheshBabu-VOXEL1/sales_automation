@@ -14,7 +14,7 @@ const SECTIONS = [["leads", "Leads"], ["emails", "Emails"], ["content", "Content
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
 const STAGE_NAMES = { new: "New", engaged: "Engaged", meeting: "Meeting", proposal: "Proposal", negotiation: "Negotiation", won: "Won", lost: "Lost" };
 // Times and task rationale from Voxel1 Growth EngineV2.html; sample results are excluded.
-const CONTENT_RULES = ["Simple, professional tone", "No invented case studies", "Only projects you approve", "No free pilots or trial offers", "Messages only to people who opted in", "You approve every post before it goes out"];
+const CONTENT_RULES = ["Simple, professional tone", "No invented case studies", "Only projects you approve", "Messages only to people who opted in", "You approve every post before it goes out"];
 const CHANNEL_ICON = { Internal: ["·", "#5B6879"], Email: ["@", "#4A6785"], LinkedIn: ["in", "#0A66C2"], Instagram: ["IG", "#B1306E"], Facebook: ["f", "#1877F2"], YouTube: ["YT", "#C4302B"], WhatsApp: ["WA", "#1F7A5C"], Phone: ["☎", "#2B3A50"], Website: ["W", "#0B2545"], Event: ["EV", "#7A5C2E"] };
 
 const S = {

@@ -335,7 +335,7 @@ AGENT_DEFAULTS = {
     "mix": {"educational": 50, "capability": 30, "cta": 20},
     "formats": ["single", "carousel"], "image_size": "4:5",
     "tone": "Simple, professional, never aggressive",
-    "never_mention": "Pricing, discounts, free pilots or trials, client names without approval",
+    "never_mention": "Pricing, discounts, client names without approval",
     "instructions": "",  # sir's standing rules in his own words, for every caption and image
     "max_hashtags": 3,
 }

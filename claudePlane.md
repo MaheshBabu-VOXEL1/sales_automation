@@ -219,7 +219,7 @@ The architecture separates drafting from delivery: agents write drafts, and appr
 
 - Approval for every external message, room, post, proposal, and ad budget.
 - At most five new conversations and one partner touch per agent per day.
-- No free pilots, trial offers, or unapproved concessions.
+- Free POCs and free tools are allowed; no discounts or unapproved concessions.
 - No invented projects, references, case studies, or numbers.
 - Client consent for examples of delivered work.
 - Public copy uses India, professional language, and approved pricing only.

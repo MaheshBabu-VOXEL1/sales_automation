@@ -48,7 +48,7 @@ must never appear in posts or emails.
 * **Focus countries, all offerings:** USA, UK, UAE, Saudi Arabia, Singapore, India, Germany (Qatar kept; leads elsewhere welcome).
 * **Size, all offerings:** large-scale developments, or clients already using BIM.
 * **Public copy rules:** say India or worldwide, never Hyderabad; no client or project names; never the word "build";
-  "autonomous", not "agentic"; no free pilots or trials.
+  "autonomous", not "agentic". Free POCs and free tools are allowed (owner, 27 Nov 2026).
 
 ## The daily lead search (sir, 25 Nov 2026)
 

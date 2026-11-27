@@ -103,13 +103,13 @@ class AiDraftTest(unittest.TestCase):
         write.assert_not_called()
 
     def test_hard_rules_discard_unsafe_drafts(self):
-        for text in ("We offer a free pilot workshop.", "Rates start at $40 per hour.", "Our Hyderabad team can help.",
+        for text in ("We offer a 20% discount.", "Rates start at $40 per hour.", "Our Hyderabad team can help.",
                      "See our case study for Acme."):
             self.assertTrue(ai_draft.check_rules("Subject", text), text)
         self.assertFalse(ai_draft.check_rules("BIM support", "Would a short call be useful? The Voxel1 team, India."))
 
     def test_unsafe_model_output_raises_and_hidden_names_are_dropped(self):
-        reply = {"candidates": [{"content": {"parts": [{"text": json.dumps({"subject": "Hi", "body": "Free trial for you!"})}]}}]}
+        reply = {"candidates": [{"content": {"parts": [{"text": json.dumps({"subject": "Hi", "body": "A discount for you!"})}]}}]}
 
         class Response(io.BytesIO):
             def __enter__(self): return self
