@@ -215,7 +215,7 @@ function topbar() {
     + (SUBS[id] || []).map(([sid, sl]) => `<button type="button" class="sec sub" data-view="${id}" data-sub="${sid}" aria-current="${S.page === "service" && section() === id && subOf() === sid ? "page" : "false"}">${sl}${tick}</button>`).join("")).join("");
   const sec = section();
   S.feedTarget = "all";  // the menu has no offering picker; every post shows its offering
-  $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : esc(subOf() ? (SUBS[sec].find(([id]) => id === subOf()) || [])[1] : SECTIONS.find(([id]) => id === sec)[1]);
+  $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : S.page === "outlook" ? "Outlook" : esc(subOf() ? (SUBS[sec].find(([id]) => id === subOf()) || [])[1] : SECTIONS.find(([id]) => id === sec)[1]);
   $("drawer").hidden = $("veil").hidden = !S.menu;
   $("tb-add").hidden = S.page !== "service";
   $("tb-add").setAttribute("aria-label", { content: "Add posts", leads: "Add a company", emails: "Write an email", plan: "Add an action" }[sec] || "Add");
@@ -1107,7 +1107,8 @@ function playbookPage() {
   if (S.review) return pbReview();
   const pb = S.pb || { plays: [], feed: [] }, waiting = pbWaiting();
   const tab = PB_TABS.some(([id]) => id === S.pbTab) ? S.pbTab : waiting.length ? "wait" : "plays";
-  const goal = SERVICES.reduce((a, x) => a + settings(x.id).goal, 0), won = SERVICES.reduce((a, x) => a + wonCount(x.id), 0);
+  const goalRule = (pb.rules || []).find((r) => r.key === "goal_projects");
+  const goal = Number(goalRule?.value) || SERVICES.reduce((a, x) => a + settings(x.id).goal, 0), won = SERVICES.reduce((a, x) => a + wonCount(x.id), 0);
   const outreach = SERVICES.flatMap((x) => items(x.id, "outreach")), posts = S.growth.own_posts || [];
   const stats = [["Leads", SERVICES.reduce((a, x) => a + activeLeads(x.id).length, 0)], ["Emails sent", outreach.filter((i) => i.state === "done").length],
     ["Posts out", posts.filter((x) => x.state === "done").length], ["Plays live", pb.plays.filter((x) => x.status !== "paused").length]];
@@ -1137,7 +1138,9 @@ function playbookPage() {
         .map(([k, ic, label, sub]) => `<button type="button" class="pb-addrow" data-act="pb-add-pick" data-kind="${k}"><span class="pb-ic">${pbSvg(ic)}</span><span class="pb-rm"><b>${label}</b><small>${sub}</small></span><span class="pb-chev">›</span></button>`).join("")}</section>`;
   return `<div class="rf em pb-page"><header class="rf-top"><nav class="own-seg" aria-label="Playbook">${chips}</nav></header>
     <div class="pb">${revBtn}
-    <section class="pb-goal"><div class="pb-goal-h"><small>Projects won${goal ? " · goal " + goal : ""}</small><button type="button" class="pb-rules-btn" data-act="pb-rules">Rules</button></div><div class="pb-row"><b>${won}</b><span>${goal ? `of ${goal}` : "won so far"}</span></div>
+    <section class="pb-goal"><div class="pb-goal-h"><small>Won this quarter</small><button type="button" class="pb-rules-btn" data-act="pb-rules">Rules</button></div>
+      ${S.goalEdit ? `<form class="pb-goalf" id="pb-goalf"><input id="pb-goalin" inputmode="numeric" maxlength="3" value="${goal || ""}" placeholder="e.g. 4" aria-label="Projects to win this quarter"><button type="submit" class="pb-rules-btn">Save</button><button type="button" class="pb-goalx" data-act="pb-goal">Cancel</button></form>`
+        : `<div class="pb-row"><b>${won}</b><span>${goal ? `of ${goal}` : "won so far"}</span><button type="button" class="pb-goalset" data-act="pb-goal">${goal ? "Edit goal" : "Set a goal"}</button></div>`}
       ${goal ? `<div class="pb-bar"><i style="width:${Math.min(100, Math.round(100 * won / goal))}%"></i></div>` : ""}
       <div class="pb-stats">${stats.map(([l, v]) => `<span><b>${v}</b>${l}</span>`).join("")}</div></section>
     ${add}${rules}${body}
@@ -2412,14 +2415,22 @@ function approvalRows() {
 
 function outlookPage() {
   const o = S.growth.outlook;
-  if (!o) return '<section class="panel"><div class="panel-b">The Outlook server update is not ready. Refresh after deployment.</div></section>';
-  return `<div class="ph"><div><h1>Outlook email</h1><p>Sending account: ${esc(o.sender)}</p></div></div>
-  <section class="panel"><div class="panel-b"><h2>${o.connected ? "Outlook connected" : "Connect your Outlook account"}</h2>
-    ${o.missing.length ? `<p class="blocked">Microsoft app setup required on the hosting server: ${o.missing.map(esc).join(", ")}. <a href="/outlook-setup" target="_blank" rel="noopener">Open setup instructions</a> for your Microsoft 365 administrator. No password is needed in this app.</p>` : ""}
-    <p>${o.connected ? (o.tested ? "Microsoft accepted the self-test. Review your Inbox and Sent Items before lead outreach." : "Send a test email to your own address before queuing lead outreach.") : "Sign in as " + esc(o.sender) + " and allow this app to send mail on your behalf. Existing approved drafts stay unsent until you select Send with Outlook."}</p>
-    <div class="actions"><button class="btn pri" data-act="outlook-connect" ${o.missing.length ? "disabled" : ""}>${o.connected ? "Reconnect Outlook" : "Connect Outlook"}</button>${o.connected ? '<button class="btn" data-act="outlook-test">Send test email to myself</button><button class="btn" data-act="outlook-disconnect">Disconnect</button>' : ""}<button class="btn" data-act="refresh-jobs">Refresh status</button></div>
-    <p class="note">Queued lead emails are submitted during 09:00–17:00 weekdays in the chosen recipient timezone, up to five per service per UTC day. Paused workspaces wait. Microsoft acceptance does not confirm delivery. Failed or uncertain submissions are never retried automatically.</p></div>
-    <div class="tw"><table><thead><tr><th>Recipient</th><th>Status</th><th>Result</th><th>Action</th></tr></thead><tbody>${o.queue.map((q) => `<tr><td>${esc(q.recipient)}<span class="sub">${esc(q.timezone)}</span></td><td>${esc(q.state)}</td><td>${esc(q.result || "Waiting for a recipient working-hour window")}</td><td>${q.state === "queued" ? `<button class="btn" data-act="outlook-cancel" data-queue="${esc(q.id)}">Cancel</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="4" class="empty-cell">No email submissions yet.</td></tr>'}</tbody></table></div></section>`;
+  if (!o) return pbShell("Outlook", "", `<p class="pb-empty">Outlook is not ready on the server yet. Refresh after the next deploy.</p>`);
+  const auto = ((S.pb?.rules || []).find((r) => r.key === "auto_send") || {}).on !== false;
+  const state = !o.connected ? ["Not connected", false] : !o.tested ? ["Test needed", false] : ["Connected", true];
+  const STATE = { queued: "Waiting", sending: "Sending", sent: "Sent", failed: "Failed", uncertain: "Check Sent Items", cancelled: "Cancelled" };
+  const rows = o.queue.map((q) => `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${pbSvg(q.state === "sent" ? "check" : "clock")}</span><span class="pb-rm"><b>${esc(q.recipient)}</b><small>${esc(q.result || `Goes out in their working hours · ${q.timezone}`)}</small></span>${q.state === "queued"
+    ? `<button type="button" class="pb-pill" data-act="outlook-cancel" data-queue="${esc(q.id)}" data-busy="…">Cancel</button>` : `<span class="pb-pill${q.state === "sent" ? " on" : ""}">${esc(STATE[q.state] || q.state)}</span>`}</div></div>`).join("");
+  const step = !o.connected
+    ? `<p class="pb-hint">${o.missing.length ? `Your Microsoft 365 admin has to add the app keys on the server first (${o.missing.length} missing). <a href="/outlook-setup" target="_blank" rel="noopener">Setup steps</a>` : `Sign in as ${esc(o.sender)} and allow this app to send mail. No password is stored here.`}</p>
+       <div class="pb-btns one"><button type="button" class="pb-btn pri" data-act="outlook-connect" ${o.missing.length ? "disabled" : ""}>Connect Outlook</button></div>`
+    : !o.tested ? `<p class="pb-hint">Send one test email to yourself. Emails to leads start after it arrives.</p><div class="pb-btns"><button type="button" class="pb-btn" data-act="outlook-disconnect">Disconnect</button><button type="button" class="pb-btn pri" data-act="outlook-test" data-busy="Sending…">Send test email</button></div>`
+    : `<div class="pb-btns"><button type="button" class="pb-btn" data-act="outlook-disconnect">Disconnect</button><button type="button" class="pb-btn" data-act="outlook-test" data-busy="Sending…">Send test email</button></div>`;
+  return pbShell("Outlook", "", `<div class="pb-blk" style="margin-top:8px"><div class="pb-it static"><span class="pb-ic">${pbSvg("said")}</span><span class="pb-rm"><b>${esc(o.sender)}</b><small>Sends your approved emails</small></span><span class="pb-pill${state[1] ? " on" : ""}">${state[0]}</span></div></div>
+    ${step}
+    <div class="pb-bl"><small>How sending works</small><p>${auto ? "An approved email goes out on its own" : "Approved emails wait for you to press Send"}, inside each recipient's working hours. Change this in Playbook → Rules → Sending. Failed sends are never retried on their own.</p></div>
+    <div class="pb-revh" style="margin:14px 0 4px"><span>Going out and sent</span><button type="button" class="pb-link" data-act="refresh-jobs">Refresh</button></div>
+    ${rows || `<p class="pb-empty">Nothing sent yet.</p>`}`);
 }
 
 function approvalsPage() {
@@ -2858,8 +2869,7 @@ async function act(el) {
   if (d.act?.startsWith("own-")) { await ownAct(d); return; }
   const s = svc(S.sel);
   if (el.id === "outlook") { S.page = "outlook"; S.lead = null; render(); return; }
-  if (el.id === "approvals" && (S.growth.own_posts || []).some((p) => p.state === "draft")) { S.menu = false; S.page = "service"; S.view = "content"; S.feedTab = "review"; S.feedTarget = "all"; window.scrollTo({ top: 0 }); render(); return; }
-  if (el.id === "approvals") { S.menu = false; S.page = "approvals"; S.lead = null; window.scrollTo({ top: 0 }); render(); return; }
+  if (el.id === "approvals") { S.menu = false; S.page = "service"; S.view = "playbook"; S.sub = null; S.pbTab = "wait"; S.lead = null; S.review = false; window.scrollTo({ top: 0 }); render(); return; }
   if (el.id === "theme") {
     const dark = $("theme").textContent === "Dark mode";
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -3084,6 +3094,7 @@ async function act(el) {
     case "pb-review-skip": S.revSkip = [...(S.revSkip || []), d.key]; window.scrollTo({ top: 0 }); render(); return;
     case "pb-watch": await run(async () => { const r = await api("/api/playbook/watch", { method: "POST" }); S.pb = r; return r.watch; },
       (w) => w?.skipped || (w?.saved ? `${w.saved} new ${w.saved === 1 ? "find" : "finds"} added.` : "Nothing new on the web since the last check.")).catch(() => {}); return;
+    case "pb-goal": S.goalEdit = !S.goalEdit; render(); $("pb-goalin")?.focus(); return;
     case "pb-rules": S.pbRules = !S.pbRules; S.pbAdd = null; S.pbRuleEdit = null; render(); return;
     case "pb-open": S.pbOpen = S.pbOpen === d.key ? null : d.key; render(); return;
     case "pb-play": S.pbPlay = d.code; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); render(); return;
@@ -3447,6 +3458,12 @@ $("editor-form").addEventListener("submit", async (e) => {
   }
 });
 document.addEventListener("submit", async (e) => {
+  if (e.target.id === "pb-goalf") {
+    e.preventDefault();
+    const value = $("pb-goalin").value.trim(); if (!/^\d{1,3}$/.test(value) || Number(value) < 1) { $("pb-goalin").focus(); return; }
+    await run(async () => { S.pb = await api("/api/playbook/rules", { method: "POST", body: JSON.stringify({ key: "goal_projects", value }) }); S.goalEdit = false; }, null).catch(() => {});
+    return;
+  }
   if (e.target.id === "pb-rulef") {
     e.preventDefault();
     const value = $("pb-rulein").value.trim(); if (!value && e.target.dataset.key !== "pauses") return;

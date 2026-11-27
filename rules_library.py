@@ -9,10 +9,11 @@ used_by: who applies it. Writers get the text in their instructions; the rest ar
 Research behind the rules (27 Nov 2026): see `why` and `url`.
 """
 
-AREAS = ["Approvals", "Leads", "Emails", "Sending", "Posts", "Clients", "Visibility", "Events", "Web watch"]
+AREAS = ["Goal", "Approvals", "Leads", "Emails", "Sending", "Posts", "Clients", "Visibility", "Events", "Web watch"]
 
 # key, area, label, default value, kind, used_by, why, url
 LIBRARY = [
+    ("goal_projects", "Goal", "Projects to win this quarter", "", "number", "Playbook", "Shown on the Playbook against projects won; the agent works towards it.", ""),
     ("approval", "Approvals", "Approval", "Each channel below says whether it needs your approval. Anything that does waits in To approve.", "fixed", "Sending", "Your rule.", ""),
     ("approve_emails", "Approvals", "Emails need my approval", "Emails to leads wait for you before they go out", "toggle", "Sending", "Off: drafts that pass the email rules are approved on their own.", ""),
     ("approve_posts", "Approvals", "Social posts need my approval", "Posts wait for you before they are published", "toggle", "Post schedule", "Off: posts are approved on their own and published at their time.", ""),

@@ -2175,3 +2175,13 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 
 .pb-chev { display: inline-block; width: 16px; text-align: center; transform-origin: 50% 50%; }
 .pb-it { overflow: hidden; }
+
+/* Quarterly goal on the Playbook (27 Nov 2026) */
+.pb-row .pb-goalset { margin-left: auto; align-self: center; padding: 4px 12px; border: 1px solid rgba(255,255,255,.25); border-radius: 999px; background: none; color: #fff; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.pb-goalf { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.pb-goalf input { width: 90px; height: 40px; padding: 0 12px; border: 0; border-radius: 10px; font: inherit; font-size: 20px; font-weight: 600; color: #18181b; }
+.pb-goalx { border: 0; background: none; color: #d4d4d8; font: inherit; font-size: 13px; cursor: pointer; }
+
+/* Playbook pages use the full phone width (the page wrapper is a flex row) */
+.pb-page > .pb { flex: 1 1 auto; width: 100%; min-width: 0; box-sizing: border-box; }
+.pb-goal-h small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
