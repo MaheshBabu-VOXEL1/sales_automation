@@ -992,69 +992,86 @@ const emInitials = (name) => (name || "?").replace(/\*+/g, "").split(/\s+/).filt
 const emWhen = (i) => { if (!i.due) return "No time set"; const d = new Date(`${i.due}T${i.due_time || "10:00"}:00+05:30`);
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   return `${i.due === today ? "Today" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}`; };
-// Plan: the strategy as bets and action items, each owned by an agent or by you, with a due date and status.
-// SAMPLE data (sir, 27 Nov 2026: "let me see how it looks"); the agents will keep it current once it is live.
-const PLAN = {
-  goal: { won: 1, target: 4, value: "₹18L", pipeline: "₹48L", meetings: 5, daysLeft: 34 },
-  bets: [
-    { id: "rebar", name: "Rebar Studio head on: Elematic, consultants, Tekla detailers", why: "137 of 138 bar marks matched against Elematic's own Grava Tekla schedules", items: [
-      ["you", "Ask My Home for permission to name the Grava and Vyoma results", "2026-12-01", "todo"],
-      ["agent", "Turn the Grava and Vyoma checks into a one-page case study", "2026-12-02", "running"],
-      ["agent", "List 25 precast plants (Elematic and Vollert customers) with plant heads and emails", "2026-11-28", "done"],
-      ["agent", "Send the free-POC email sequence to plant heads in India, UAE, Saudi Arabia", "2026-12-03", "todo"],
-      ["you", "Review the first free POC on the plant's own yard", "2026-12-15", "todo"]] },
-    { id: "nhai", name: "NHAI precast mandate: projects over ₹300 crore", why: "Precast is mandatory on new NH packages; quantities and drawings go to NHAI's data lake", items: [
-      ["agent", "Find Head of Precast and QA heads at G R, H.G. Infra, Ceigall, Ashoka, Dilip, PNC, KNR, GPT, DRA", "2026-12-02", "running"],
-      ["agent", "Email each contractor about their awarded package with a free POC on box culverts", "2026-12-04", "todo"],
-      ["agent", "Make a data-lake-ready BBS and quantity template", "2026-12-08", "todo"],
-      ["you", "Pitch NHBF for a session on precast QA and data-lake compliance", "2026-12-10", "todo"]] },
-    { id: "aeo", name: "Be the AI answer for five narrow questions", why: "51% of B2B buyers now start research in an AI chatbot", items: [
-      ["agent", "Publish the answer page: BBS reconciliation, manual vs model", "2026-12-01", "running"],
-      ["agent", "Publish answer pages: NHAI precast drawings, CORENET X, Dubai IFC permits, UK golden thread", "2026-12-12", "todo"],
-      ["agent", "Ask ChatGPT, Perplexity, Gemini and AI Overviews 50 buyer questions; track how often Voxel1 is named", "2026-11-30", "running"],
-      ["you", "Record two engineer videos for YouTube (BBS check, Vitals site walk)", "2026-12-12", "todo"]] },
-    { id: "proof", name: "Publish what we measured", why: "AI answers and the press cite whoever owns the numbers", items: [
-      ["agent", "Write the 'steel accounted for' findings report", "2026-12-15", "todo"],
-      ["agent", "Pitch the findings to Construction Week and Construction World India", "2026-12-18", "todo"]] },
-    { id: "tool", name: "Free BBS Check tool", why: "Turns visitors into leads with their own drawings", items: [
-      ["agent", "Spec the BBS Check: upload GFC drawings, get a tonnage and bar-mark report", "2026-12-06", "todo"],
-      ["agent", "Launch it on voxel1.com and in every Rebar Studio email", "2026-12-20", "todo"]] },
-    { id: "field", name: "Meet in person: plant visits, breakfasts", why: "In construction, buyers decide after seeing it on site", items: [
-      ["agent", "Plan a Hyderabad and Ahmedabad plant-visit trip once 3 plants engage", "2026-12-09", "todo"],
-      ["you", "Host a technical breakfast for plant heads in Dubai", "2027-01-14", "todo"]] },
-    { id: "eco", name: "Ecosystems", why: "Clients can buy through platforms they already pay for", items: [
-      ["you", "Apply for the Autodesk Construction Cloud partner programme", "2026-12-10", "todo"],
-      ["agent", "Prepare the XIM listing for the Azure Marketplace", "2027-01-31", "todo"]] },
-    { id: "voice", name: "Founder and engineer voice", why: "Personal posts reach far more people than the company page", items: [
-      ["agent", "Write 3 founder posts a week and 10 comments a day on target people's posts", "2026-11-30", "running"]] },
-  ],
-};
-const PLAN_TABS = [["todo", "To do"], ["running", "Running"], ["done", "Done"]];
-const planDue = (d) => { const t = new Date(`${d}T12:00:00+05:30`), today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-  const days = Math.round((t - new Date(`${today}T12:00:00+05:30`)) / 86400000);
-  return days < 0 ? [`${-days} day${days === -1 ? "" : "s"} late`, "late"] : days === 0 ? ["Today", "soon"] : days === 1 ? ["Tomorrow", "soon"] : [t.toLocaleDateString("en-GB", { day: "numeric", month: "short" }), ""]; };
+// Plan: Goal → Offering → Play → Named accounts → Actions. Every play runs in parallel; each meeting goes to
+// whoever fits (sir, 27 Nov 2026). SAMPLE data so the owner can judge the layout; the agents fill it once live.
+const STAGES_P = ["Research", "Contacted", "Engaged", "Meeting", "POC", "Won"];
+// [account, city, stage, owner, next step]
+const PLAYS = [
+  { off: "Rebar Studio", code: "R1", name: "Precast plants (Elematic and Vollert lines)", offer: "Free POC: one element family in 5 days", ch: "Email · plant visit · LinkedIn ads", accounts: [
+    ["My Home (Grava plant)", "Hyderabad", "Meeting", "Marathi", "Plant visit Tue 10 AM"], ["PSP Projects", "Ahmedabad", "Contacted", "Agent", "Follow-up Mon"],
+    ["Gaurs Group", "Greater Noida", "Engaged", "Agent", "Book the visit"], ["Sobha", "Bengaluru", "Contacted", "Agent", "Follow-up Wed"],
+    ["Precast India Infrastructures", "Mumbai", "Research", "Agent", "First email Mon"], ["Dubai Precast", "Dubai", "Contacted", "Agent", "Follow-up Thu"],
+    ["Al Fanar Precast", "Riyadh", "Research", "Agent", "First email Tue"], ["Smeet Precast", "Mesaieed", "Research", "Agent", "First email Tue"]] },
+  { off: "Rebar Studio", code: "R2", name: "NHAI contractors (precast over ₹300 crore)", offer: "Free POC on box culverts, data-lake ready", ch: "Email · NHBF session · yard visit", accounts: [
+    ["G R Infraprojects", "Gurugram", "Engaged", "Marathi", "Call Thu 11 AM"], ["Ceigall India", "Ludhiana", "Contacted", "Agent", "Follow-up Mon"],
+    ["Ashoka Buildcon", "Nashik", "Contacted", "Agent", "Follow-up Tue"], ["DRA Infracon", "Ahmedabad", "Research", "Agent", "First email Mon"],
+    ["KNR Constructions", "Hyderabad", "POC", "Marathi", "POC review Fri"]] },
+  { off: "Rebar Studio", code: "R3", name: "Highway precast makers", offer: "Free POC on crash barriers", ch: "Email · plant visit", accounts: [
+    ["L&T Precast", "Mumbai", "Research", "Agent", "First email Tue"], ["Fuji Silvertech", "Mumbai", "Contacted", "Agent", "Follow-up Wed"]] },
+  { off: "Rebar Studio", code: "R4", name: "Singapore DfMA and PPVC builders", offer: "Free POC on one PPVC module", ch: "Email · Autodesk Singapore intro", accounts: [
+    ["Greyform", "Singapore", "Contacted", "Agent", "Follow-up Thu"], ["HL-Sunway Prefab Hub", "Singapore", "Research", "Agent", "First email Wed"]] },
+  { off: "VITALS", code: "V1", name: "Multi-tower developers under construction (India)", offer: "Free POC: one tower, 4 weekly reports", ch: "Email · site visit · WhatsApp", accounts: [
+    ["Prestige Group", "Bengaluru", "Contacted", "Agent", "Follow-up Mon"], ["Godrej Properties", "Mumbai", "Research", "Agent", "First email Tue"],
+    ["Brigade Group", "Bengaluru", "Engaged", "You", "Site visit Wed"]] },
+  { off: "VITALS", code: "V2", name: "Existing clients' other projects", offer: "Vitals on the next tower", ch: "Meeting · weekly report", accounts: [
+    ["My Home (Vyoma)", "Hyderabad", "Meeting", "You", "Review Mon 4 PM"], ["Aparna Constructions", "Hyderabad", "Engaged", "You", "Proposal Fri"], ["Bagmane", "Bengaluru", "Contacted", "Agent", "Follow-up Thu"]] },
+  { off: "VITALS", code: "V3", name: "UK golden-thread handover", offer: "Free POC: one building's handover record", ch: "Email · LinkedIn ads", accounts: [
+    ["L&Q", "London", "Research", "Agent", "First email Wed"], ["Wates", "Leatherhead", "Research", "Agent", "First email Wed"]] },
+  { off: "XIM", code: "X1", name: "Next project of Vitals clients, at design stage", offer: "Free POC: one floor's drawings and BOQ", ch: "Meeting · savings calculator", accounts: [
+    ["My Home (next launch)", "Hyderabad", "Engaged", "You", "Demo Thu 3 PM"], ["Omrania", "Riyadh", "Meeting", "Team", "Demo Tue 3 PM"]] },
+  { off: "XIM", code: "X2", name: "Consultants paying heavily for BIM tools and man-days", offer: "Free POC on one live sheet set", ch: "Email · webinar", accounts: [
+    ["Khatib & Alami", "Dubai", "Contacted", "Agent", "Follow-up Tue"]] },
+  { off: "Building Services", code: "B1", name: "Dubai IFC permit models", offer: "Free POC: one floor permit-ready", ch: "Email · Google ads · AEO page", accounts: [
+    ["DAMAC", "Dubai", "Engaged", "Team", "Call Mon 11 AM"], ["Majid Al Futtaim", "Dubai", "Contacted", "Agent", "Follow-up Fri"]] },
+  { off: "Building Services", code: "B2", name: "Singapore CORENET X submissions", offer: "Free POC: IFC-SG check on one model", ch: "Email · AEO page", accounts: [
+    ["City Developments", "Singapore", "Research", "Agent", "First email Mon"], ["Frasers Property", "Singapore", "Research", "Agent", "First email Mon"]] },
+  { off: "Building Services", code: "B3", name: "US and UK scan-to-BIM of existing buildings", offer: "Free POC: one floor from their scan", ch: "Email · Google ads", accounts: [
+    ["AECOM (past client)", "Los Angeles", "Contacted", "You", "Reconnect call"]] },
+  { off: "AI Agents", code: "A1", name: "BIM managers on ISO 19650 projects", offer: "Free POC: Model Guardian for 2 weeks", ch: "Email · LinkedIn", accounts: [
+    ["Dar Engineering", "Dubai", "Engaged", "Team", "Demo Wed"]] },
+  { off: "Academy", code: "C1", name: "HR teams hiring BIM staff", offer: "Free assessment of 10 candidates", ch: "Email · Meta ads", accounts: [
+    ["Tata Projects", "Mumbai", "Contacted", "Agent", "Follow-up Tue"]] },
+  { off: "Academy", code: "C2", name: "Engineering colleges", offer: "Free certification track for one batch", ch: "Email · campus visit", accounts: [
+    ["CEPT University", "Ahmedabad", "Research", "Agent", "First email Wed"]] },
+];
+const PLAN_GOAL = { won: 1, target: 4, value: "₹18L", pipeline: "₹48L", meetings: 9, daysLeft: 34 };
+const PLAN_TABS = [["plays", "Plays"], ["accounts", "Accounts"], ["you", "Needs people"]];
+const stageCls = (st) => ({ Research: "r", Contacted: "c", Engaged: "e", Meeting: "m", POC: "p", Won: "w" })[st] || "r";
+const ownerCls = (o) => ({ Agent: "agent", You: "you", Marathi: "person", Team: "team" })[o] || "person";
+function planAcc([name, city, st, owner, next], code) {
+  return `<div class="pl-acc"><span class="pl-acc-main"><b>${esc(name)}</b><small>${esc(city)}${code ? ` · ${esc(code)}` : ""} · ${esc(next)}</small></span><span class="pl-acc-r"><span class="pl-st ${stageCls(st)}">${esc(st)}</span><span class="pl-own ${ownerCls(owner)}">${esc(owner)}</span></span></div>`;
+}
 function planPage() {
-  const tab = PLAN_TABS.some(([id]) => id === S.planTab) ? S.planTab : "todo", g = PLAN.goal;
-  const all = PLAN.bets.flatMap((b) => b.items);
-  const chips = PLAN_TABS.map(([id, label]) => { const n = all.filter((i) => i[3] === id).length;
-    return `<button type="button" data-act="plan-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n ? `<span>${n}</span>` : ""}</button>`; }).join("");
-  const mine = all.filter((i) => i[0] === "you" && i[3] !== "done").length;
-  const bets = PLAN.bets.map((b) => {
-    const items = b.items.filter((i) => i[3] === tab);
-    if (!items.length) return "";
-    const done = b.items.filter((i) => i[3] === "done").length;
-    return `<div class="pl-bet"><div class="pl-bh"><b>${esc(b.name)}</b><span>${done}/${b.items.length}</span></div><small>${esc(b.why)}</small>
-      <div class="pl-bar"><i style="width:${Math.round(100 * done / b.items.length)}%"></i></div>
-      ${items.map(([who, what, due, st]) => { const [dl, dc] = planDue(due);
-        return `<div class="pl-item"><span class="pl-who ${who}">${who === "you" ? "You" : "Agent"}</span><span class="pl-what">${esc(what)}</span><span class="pl-due ${st === "done" ? "" : dc}">${st === "done" ? "Done" : st === "running" ? "Running" : esc(dl)}</span></div>`; }).join("")}</div>`;
-  }).join("");
-  return `<div class="rf pl"><header class="rf-top"><nav class="own-seg" aria-label="Action status">${chips}</nav></header>
+  const tab = PLAN_TABS.some(([id]) => id === S.planTab) ? S.planTab : "plays", g = PLAN_GOAL;
+  const accs = PLAYS.flatMap((pl) => pl.accounts.map((a) => [a, pl.code]));
+  const people = accs.filter(([a]) => a[3] !== "Agent");
+  const n = { plays: PLAYS.length, accounts: accs.length, you: people.length };
+  const chips = PLAN_TABS.map(([id, label]) => `<button type="button" data-act="plan-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}<span>${n[id]}</span></button>`).join("");
+  let body = "";
+  if (tab === "plays") {
+    let last = "";
+    body = PLAYS.map((pl) => {
+      const head = pl.off !== last ? `<h2 class="pub-title pl-off">${esc(pl.off)}</h2>` : ""; last = pl.off;
+      const open = S.planOpen === pl.code, counts = STAGES_P.map((st) => pl.accounts.filter((a) => a[2] === st).length);
+      const meet = pl.accounts.filter((a) => ["Meeting", "POC", "Won"].includes(a[2])).length;
+      return head + `<div class="pl-play${open ? " open" : ""}"><button type="button" class="pl-prow" data-act="plan-open" data-code="${pl.code}" aria-expanded="${open}">
+          <span class="pl-code">${esc(pl.code)}</span><span class="pl-pmain"><b>${esc(pl.name)}</b><small>${esc(pl.offer)}</small>
+          <span class="pl-funnel">${counts.map((c, i) => `<i class="${stageCls(STAGES_P[i])}" style="flex:${c || 0.0001}" title="${STAGES_P[i]} ${c}"></i>`).join("")}</span></span>
+          <span class="pl-pn"><b>${pl.accounts.length}</b><small>${meet ? `${meet} in talks` : "accounts"}</small></span></button>
+        ${open ? `<div class="pl-pdetail"><p class="pl-ch">${esc(pl.ch)}</p>${pl.accounts.map((a) => planAcc(a)).join("")}</div>` : ""}</div>`;
+    }).join("");
+  } else {
+    const list = tab === "you" ? people : accs;
+    const order = (st) => STAGES_P.length - STAGES_P.indexOf(st);
+    body = [...list].sort((x, y) => order(x[0][2]) - order(y[0][2])).map(([a, code]) => planAcc(a, code)).join("");
+  }
+  return `<div class="rf pl"><header class="rf-top"><nav class="own-seg" aria-label="Plan">${chips}</nav></header>
     <div class="pl-main">
       <div class="pl-goal"><small>Goal · projects won this quarter</small><div class="pl-row"><b>${g.won}</b><span>of ${g.target} · ${esc(g.value)} won</span></div>
         <div class="pl-gbar"><i style="width:${Math.round(100 * g.won / g.target)}%"></i></div>
-        <div class="pl-sub"><span>Pipeline <b>${esc(g.pipeline)}</b></span><span>Meetings <b>${g.meetings}</b></span><span><b>${g.daysLeft}</b> days left</span></div></div>
-      <p class="pl-note">${mine} actions need you · everything else is run by the agents · <i>sample plan</i></p>
-      ${bets || `<div class="rf-empty"><b>Nothing here</b><span>No actions in this list.</span></div>`}
+        <div class="pl-sub"><span>Pipeline <b>${esc(g.pipeline)}</b></span><span>Meetings <b>${g.meetings}</b></span><span><b>${PLAYS.length}</b> plays live</span></div></div>
+      <p class="pl-note">All plays run in parallel · each meeting goes to whoever fits · <i>sample</i></p>
+      ${body}
     </div></div>`;
 }
 function emailsPage() {
@@ -2708,6 +2725,7 @@ async function act(el) {
     case "em-more": S.emFull = S.emFull === Number(d.id) ? null : Number(d.id); render(); return;
     case "leads-earlier": S.leadsEarlier = true; render(); return;
     case "plan-tab": S.planTab = d.tab; window.scrollTo({ top: 0 }); render(); return;
+    case "plan-open": S.planOpen = S.planOpen === d.code ? null : d.code; render(); return;
     case "lf-open": S.lfOpen = !S.lfOpen; render(); return;
     case "lf-clear": S.lcountry = ""; S.lsize = ""; S.lphone = false; render(); return;
     case "lf-country": S.lcountry = d.v || ""; render(); return;

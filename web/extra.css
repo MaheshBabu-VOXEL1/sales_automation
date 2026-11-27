@@ -1951,3 +1951,30 @@ html body .std-top .own-seg.own-seg { padding: 0 8px !important; }
 .pl-due.late { color: #dc2626; font-weight: 600; }
 .pl-bar + .pl-item { border-top: 0; }
 .pl-due:not(.soon):not(.late) { color: var(--v-muted); }
+
+/* Plan v2: plays grouped by offering, a stage strip per play, named accounts with stage and owner */
+.pl .pl-off { margin: 22px 0 4px !important; }
+.pl .pl-play { border-bottom: 1px solid var(--v-line); }
+.pl .pl-prow { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: start; width: 100%; padding: 12px 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.pl-code { font-size: 12px; font-weight: 600; color: var(--v-navy); background: var(--v-navy-soft); border-radius: 8px; padding: 4px 0; text-align: center; margin-top: 1px; }
+.pl-pmain { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pl-pmain b { font-size: 15px; font-weight: 600; line-height: 20px; color: var(--v-ink); }
+.pl-pmain small { font-size: 13px; color: var(--v-muted); line-height: 18px; }
+.pl-funnel { display: flex; gap: 2px; height: 6px; margin-top: 8px; border-radius: 3px; overflow: hidden; }
+.pl-funnel i { display: block; min-width: 0; }
+.pl-funnel .r, .pl-st.r { background: #e4e4e7; } .pl-funnel .c, .pl-st.c { background: #dbeafe; } .pl-funnel .e, .pl-st.e { background: #fde68a; }
+.pl-funnel .m, .pl-st.m { background: #93c5fd; } .pl-funnel .p, .pl-st.p { background: #c4b5fd; } .pl-funnel .w, .pl-st.w { background: #86efac; }
+.pl-pn { text-align: right; } .pl-pn b { display: block; font-size: 17px; font-weight: 600; color: var(--v-ink); } .pl-pn small { font-size: 12px; color: var(--v-muted); white-space: nowrap; }
+.pl-pdetail { padding: 0 0 10px 46px; }
+.pl-ch { margin: 0 0 4px; font-size: 12.5px; color: var(--v-faint); }
+.pl-acc { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--v-line); }
+.pl-pdetail .pl-acc:last-child { border-bottom: 0; }
+.pl-acc-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pl-acc-main b { font-size: 14.5px; font-weight: 600; color: var(--v-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-acc-main small { font-size: 12.5px; color: var(--v-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-acc-r { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.pl-st { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 6px; color: #27272a; }
+.pl-own { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 6px; }
+.pl-own.agent { background: var(--v-navy-soft); color: var(--v-navy); } .pl-own.you { background: #fff7ed; color: #c2410c; }
+.pl-own.person { background: #ecfdf3; color: #15803d; } .pl-own.team { background: var(--u-fill); color: var(--v-ink-2); }
+@media (max-width: 420px) { .pl-pdetail { padding-left: 0; } }
