@@ -10,7 +10,7 @@ const SERVICES = [
   { id: "training", name: "Academy", code: "ACA" },
 ];
 // Top menu, in the order work flows: find leads, email them, publish content.
-const SECTIONS = [["leads", "Leads"], ["emails", "Emails"], ["content", "Content"]];
+const SECTIONS = [["plan", "Plan"], ["leads", "Leads"], ["emails", "Emails"], ["content", "Content"]];
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
 const STAGE_NAMES = { new: "New", engaged: "Engaged", meeting: "Meeting", proposal: "Proposal", negotiation: "Negotiation", won: "Won", lost: "Lost" };
 // Times and task rationale from Voxel1 Growth EngineV2.html; sample results are excluded.
@@ -209,7 +209,7 @@ function topbar() {
   $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : SECTIONS.find(([id]) => id === sec)[1];
   $("drawer").hidden = $("veil").hidden = !S.menu;
   $("tb-add").hidden = S.page !== "service";
-  $("tb-add").setAttribute("aria-label", { content: "Add posts", leads: "Add a company", emails: "Write an email" }[sec] || "Add");
+  $("tb-add").setAttribute("aria-label", { content: "Add posts", leads: "Add a company", emails: "Write an email", plan: "Add an action" }[sec] || "Add");
   $("hamb").setAttribute("aria-expanded", String(Boolean(S.menu)));
   $("approvals").className = "apbtn" + (need ? " warn" : "") + (S.page === "approvals" ? " on" : "");
   $("approvals").setAttribute("aria-pressed", String(S.page === "approvals"));
@@ -992,6 +992,71 @@ const emInitials = (name) => (name || "?").replace(/\*+/g, "").split(/\s+/).filt
 const emWhen = (i) => { if (!i.due) return "No time set"; const d = new Date(`${i.due}T${i.due_time || "10:00"}:00+05:30`);
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   return `${i.due === today ? "Today" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}`; };
+// Plan: the strategy as bets and action items, each owned by an agent or by you, with a due date and status.
+// SAMPLE data (sir, 27 Nov 2026: "let me see how it looks"); the agents will keep it current once it is live.
+const PLAN = {
+  goal: { won: 1, target: 4, value: "₹18L", pipeline: "₹48L", meetings: 5, daysLeft: 34 },
+  bets: [
+    { id: "rebar", name: "Rebar Studio head on: Elematic, consultants, Tekla detailers", why: "137 of 138 bar marks matched against Elematic's own Grava Tekla schedules", items: [
+      ["you", "Ask My Home for permission to name the Grava and Vyoma results", "2026-12-01", "todo"],
+      ["agent", "Turn the Grava and Vyoma checks into a one-page case study", "2026-12-02", "running"],
+      ["agent", "List 25 precast plants (Elematic and Vollert customers) with plant heads and emails", "2026-11-28", "done"],
+      ["agent", "Send the free-POC email sequence to plant heads in India, UAE, Saudi Arabia", "2026-12-03", "todo"],
+      ["you", "Review the first free POC on the plant's own yard", "2026-12-15", "todo"]] },
+    { id: "nhai", name: "NHAI precast mandate: projects over ₹300 crore", why: "Precast is mandatory on new NH packages; quantities and drawings go to NHAI's data lake", items: [
+      ["agent", "Find Head of Precast and QA heads at G R, H.G. Infra, Ceigall, Ashoka, Dilip, PNC, KNR, GPT, DRA", "2026-12-02", "running"],
+      ["agent", "Email each contractor about their awarded package with a free POC on box culverts", "2026-12-04", "todo"],
+      ["agent", "Make a data-lake-ready BBS and quantity template", "2026-12-08", "todo"],
+      ["you", "Pitch NHBF for a session on precast QA and data-lake compliance", "2026-12-10", "todo"]] },
+    { id: "aeo", name: "Be the AI answer for five narrow questions", why: "51% of B2B buyers now start research in an AI chatbot", items: [
+      ["agent", "Publish the answer page: BBS reconciliation, manual vs model", "2026-12-01", "running"],
+      ["agent", "Publish answer pages: NHAI precast drawings, CORENET X, Dubai IFC permits, UK golden thread", "2026-12-12", "todo"],
+      ["agent", "Ask ChatGPT, Perplexity, Gemini and AI Overviews 50 buyer questions; track how often Voxel1 is named", "2026-11-30", "running"],
+      ["you", "Record two engineer videos for YouTube (BBS check, Vitals site walk)", "2026-12-12", "todo"]] },
+    { id: "proof", name: "Publish what we measured", why: "AI answers and the press cite whoever owns the numbers", items: [
+      ["agent", "Write the 'steel accounted for' findings report", "2026-12-15", "todo"],
+      ["agent", "Pitch the findings to Construction Week and Construction World India", "2026-12-18", "todo"]] },
+    { id: "tool", name: "Free BBS Check tool", why: "Turns visitors into leads with their own drawings", items: [
+      ["agent", "Spec the BBS Check: upload GFC drawings, get a tonnage and bar-mark report", "2026-12-06", "todo"],
+      ["agent", "Launch it on voxel1.com and in every Rebar Studio email", "2026-12-20", "todo"]] },
+    { id: "field", name: "Meet in person: plant visits, breakfasts", why: "In construction, buyers decide after seeing it on site", items: [
+      ["agent", "Plan a Hyderabad and Ahmedabad plant-visit trip once 3 plants engage", "2026-12-09", "todo"],
+      ["you", "Host a technical breakfast for plant heads in Dubai", "2027-01-14", "todo"]] },
+    { id: "eco", name: "Ecosystems", why: "Clients can buy through platforms they already pay for", items: [
+      ["you", "Apply for the Autodesk Construction Cloud partner programme", "2026-12-10", "todo"],
+      ["agent", "Prepare the XIM listing for the Azure Marketplace", "2027-01-31", "todo"]] },
+    { id: "voice", name: "Founder and engineer voice", why: "Personal posts reach far more people than the company page", items: [
+      ["agent", "Write 3 founder posts a week and 10 comments a day on target people's posts", "2026-11-30", "running"]] },
+  ],
+};
+const PLAN_TABS = [["todo", "To do"], ["running", "Running"], ["done", "Done"]];
+const planDue = (d) => { const t = new Date(`${d}T12:00:00+05:30`), today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const days = Math.round((t - new Date(`${today}T12:00:00+05:30`)) / 86400000);
+  return days < 0 ? [`${-days} day${days === -1 ? "" : "s"} late`, "late"] : days === 0 ? ["Today", "soon"] : days === 1 ? ["Tomorrow", "soon"] : [t.toLocaleDateString("en-GB", { day: "numeric", month: "short" }), ""]; };
+function planPage() {
+  const tab = PLAN_TABS.some(([id]) => id === S.planTab) ? S.planTab : "todo", g = PLAN.goal;
+  const all = PLAN.bets.flatMap((b) => b.items);
+  const chips = PLAN_TABS.map(([id, label]) => { const n = all.filter((i) => i[3] === id).length;
+    return `<button type="button" data-act="plan-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n ? `<span>${n}</span>` : ""}</button>`; }).join("");
+  const mine = all.filter((i) => i[0] === "you" && i[3] !== "done").length;
+  const bets = PLAN.bets.map((b) => {
+    const items = b.items.filter((i) => i[3] === tab);
+    if (!items.length) return "";
+    const done = b.items.filter((i) => i[3] === "done").length;
+    return `<div class="pl-bet"><div class="pl-bh"><b>${esc(b.name)}</b><span>${done}/${b.items.length}</span></div><small>${esc(b.why)}</small>
+      <div class="pl-bar"><i style="width:${Math.round(100 * done / b.items.length)}%"></i></div>
+      ${items.map(([who, what, due, st]) => { const [dl, dc] = planDue(due);
+        return `<div class="pl-item"><span class="pl-who ${who}">${who === "you" ? "You" : "Agent"}</span><span class="pl-what">${esc(what)}</span><span class="pl-due ${st === "done" ? "" : dc}">${st === "done" ? "Done" : st === "running" ? "Running" : esc(dl)}</span></div>`; }).join("")}</div>`;
+  }).join("");
+  return `<div class="rf pl"><header class="rf-top"><nav class="own-seg" aria-label="Action status">${chips}</nav></header>
+    <div class="pl-main">
+      <div class="pl-goal"><small>Goal · projects won this quarter</small><div class="pl-row"><b>${g.won}</b><span>of ${g.target} · ${esc(g.value)} won</span></div>
+        <div class="pl-gbar"><i style="width:${Math.round(100 * g.won / g.target)}%"></i></div>
+        <div class="pl-sub"><span>Pipeline <b>${esc(g.pipeline)}</b></span><span>Meetings <b>${g.meetings}</b></span><span><b>${g.daysLeft}</b> days left</span></div></div>
+      <p class="pl-note">${mine} actions need you · everything else is run by the agents · <i>sample plan</i></p>
+      ${bets || `<div class="rf-empty"><b>Nothing here</b><span>No actions in this list.</span></div>`}
+    </div></div>`;
+}
 function emailsPage() {
   const all = SERVICES.flatMap((x) => items(x.id, "outreach"));
   const tab = EM_TABS.some(([id]) => id === S.emTab) ? S.emTab : "review";
@@ -2047,6 +2112,7 @@ function main() {
   if (section() === "content") { $("main").innerHTML = feed(); return; }
   if (section() === "leads") { $("main").innerHTML = leadList(); return; }
   if (section() === "emails") { $("main").innerHTML = emailsPage(); return; }
+  if (section() === "plan") { $("main").innerHTML = planPage(); return; }
   h += section() === "emails" ? emails(s) : content(s);
   $("main").innerHTML = h;
 }
@@ -2641,6 +2707,7 @@ async function act(el) {
     case "em-open": S.emOpen = S.emOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "em-more": S.emFull = S.emFull === Number(d.id) ? null : Number(d.id); render(); return;
     case "leads-earlier": S.leadsEarlier = true; render(); return;
+    case "plan-tab": S.planTab = d.tab; window.scrollTo({ top: 0 }); render(); return;
     case "lf-open": S.lfOpen = !S.lfOpen; render(); return;
     case "lf-clear": S.lcountry = ""; S.lsize = ""; S.lphone = false; render(); return;
     case "lf-country": S.lcountry = d.v || ""; render(); return;
@@ -2650,6 +2717,7 @@ async function act(el) {
       // The + on every page: add posts (Content), add a company by hand (Leads), write an email (Emails).
       S.menu = false;
       const sec = section();
+      if (sec === "plan") { notice("In this sample the agents add the actions. Adding your own comes with the live plan."); return; }
       if (sec === "content") $("own-files").click();
       else if (sec === "leads") addCompany();
       else itemEditor("outreach", S.sel || SERVICES[0].id);
