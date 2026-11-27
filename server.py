@@ -1216,6 +1216,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(502, {"error": str(exc)})
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
+        if parts[:2] == ["api", "playbook"] and parts[2:] in (["rules"], ["notes"]):
+            try:
+                payload = self.read_json()
+                with connect() as db:
+                    return self.respond(200, (playbook.set_rule if parts[2] == "rules" else playbook.add_note)(db, run, payload))
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
         if parts == ["api", "playbook", "chat"]:
             # The owner talks to the agent; it answers and may pause/resume a play, file a note or add an account.
             try:

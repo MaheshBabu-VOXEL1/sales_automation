@@ -76,5 +76,39 @@ class PlaybookTests(unittest.TestCase):
         self.assertIn("couldn't reach Gemini", out["messages"][-1]["text"])
 
 
+class RulesAndNotesTests(PlaybookTests):
+    def test_rules_seeded_and_agent_rule_changes_at_once(self):
+        rules = {r["key"]: r for r in playbook.rules(self.db, run)}
+        self.assertEqual(rules["free_poc"]["value"], "Allowed")
+        out = playbook.set_rule(self.db, run, {"key": "ad_spend", "value": "Only ads you approve · cap 10,000 a week"})
+        rule = next(r for r in out["rules"] if r["key"] == "ad_spend")
+        self.assertEqual(rule["value"], "Only ads you approve · cap 10,000 a week")
+        self.assertEqual(out["feed"][0]["what"], "Rule changed: Ad spend → Only ads you approve · cap 10,000 a week")
+
+    def test_code_rule_is_a_change_request(self):
+        out = playbook.set_rule(self.db, run, {"key": "posts", "value": "At most 3 a day"})
+        rule = next(r for r in out["rules"] if r["key"] == "posts")
+        self.assertEqual(rule["value"], "At most 4 a day, 2 hours apart, offerings mixed")
+        self.assertEqual(rule["asked"], "At most 3 a day")
+        self.assertIn("needs a code change", out["feed"][0]["what"])
+
+    def test_bad_rule_or_note_is_refused(self):
+        for payload in ({"key": "nope", "value": "x"}, {"key": "posts", "value": ""}, {"key": "posts", "value": "x" * 301}):
+            with self.assertRaises(ValueError):
+                playbook.set_rule(self.db, run, payload)
+        with self.assertRaises(ValueError):
+            playbook.add_note(self.db, run, {"kind": "gossip", "text": "x"})
+
+    def test_note_from_add(self):
+        out = playbook.add_note(self.db, run, {"kind": "heard", "text": "Gaurs is opening a second plant", "play": "r1"})
+        self.assertEqual(out["feed"][0]["detail"], "Heard · not confirmed · R1")
+
+    def test_steps_say_what_runs_today(self):
+        steps = playbook.snapshot(self.db, run)["steps"]
+        live = {st["title"]: st["live"] for ph in steps for st in ph["steps"]}
+        self.assertEqual(live["First email"], 1)
+        self.assertEqual(live["Warm up with ads"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

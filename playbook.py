@@ -35,6 +35,31 @@ SEED = [
     ("C2", "Academy", "Engineering colleges", "Free certification track for one batch", "Email · campus visit", [["CEPT University", "Ahmedabad"]]),
 ]
 NOTE_KINDS = ("heard", "said")
+# Rules every play follows. code=1: enforced in code today, so editing it records a change request until the code follows.
+RULES = [
+    ("approval", "Emails and posts", "Nothing goes out until you approve it", 1),
+    ("email_content", "Emails", "No prices, no discounts, no case studies; India, never a city", 1),
+    ("free_poc", "Free POCs and free tools", "Allowed", 0),
+    ("optout", "Every email ends with", "\"If you would rather not hear from us, reply and we will not contact you again.\"", 1),
+    ("leads_email", "Leads", "Kept only with a verified email", 1),
+    ("daily_leads", "Daily lead search", "5 leads a day", 1),
+    ("posts", "Posts", "At most 4 a day, 2 hours apart, offerings mixed", 1),
+    ("ad_spend", "Ad spend", "Only ads you approve", 0),
+    ("agent", "The agent", "Can pause or resume a play, save a note, add an account; never sends or posts", 1),
+]
+# The steps every play follows. live=1: the app does this today; 0: planned, not built yet.
+STEPS = [
+    ("Before first contact", [("Day 0", "Research", "Leads finds the company, the people who decide and a verified email.", "Agent", "Web", 1),
+                              ("Day 0", "Warm up with ads", "Their decision makers see our proof on LinkedIn.", "Agent · you approve each ad", "LinkedIn ads", 0)]),
+    ("Reaching out", [("Day 1", "First email", "Opens with the proof and offers a free POC.", "Agent drafts · you approve", "Email", 1),
+                      ("Day 3", "Comment on their post", "A short, useful comment on the decision maker's latest post.", "You", "LinkedIn", 0),
+                      ("Day 4", "Second email", "One question about their work.", "Agent drafts · you approve", "Email", 1),
+                      ("Day 8", "Last email", "Closes the loop; then they rest.", "Agent drafts · you approve", "Email", 1)]),
+    ("When they reply", [("Same day", "Call", "Answer questions and book a visit or meeting.", "You (AI call not built yet)", "Phone", 0),
+                         ("Meeting", "Visit or meeting", "The owner presents; the brief is ready the day before.", "Owner", "In person", 0),
+                         ("+5 days", "Free POC results", "Model, drawings and numbers, side by side with theirs.", "Agent + owner", "Review", 0),
+                         ("Accepted", "Proposal", "From the rate card. You sign.", "You", "Email", 0)]),
+]
 TEXT_MAX = 1000
 
 
@@ -50,6 +75,11 @@ def init(db, run, identity):
         position INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)""")
     run(db, f"""CREATE TABLE IF NOT EXISTS playbook_notes (
         id {identity} PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL, play TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
+    run(db, """CREATE TABLE IF NOT EXISTS playbook_rules (
+        key TEXT PRIMARY KEY, label TEXT NOT NULL, value TEXT NOT NULL, asked TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)""")
+    for key, label, value, _ in RULES:
+        if not run(db, "SELECT key FROM playbook_rules WHERE key=?", (key,)).fetchone():
+            run(db, "INSERT INTO playbook_rules (key, label, value, asked, updated_at) VALUES (?, ?, ?, '', ?)", (key, label, value, stamp()))
     run(db, f"""CREATE TABLE IF NOT EXISTS agent_messages (
         id {identity} PRIMARY KEY, role TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL)""")
     if not run(db, "SELECT code FROM plays LIMIT 1").fetchone():
@@ -99,8 +129,42 @@ def messages(db, run, limit=60):
     return [dict(r) for r in reversed(got)]
 
 
+def rules(db, run):
+    stored = {r["key"]: dict(r) for r in run(db, "SELECT key, value, asked FROM playbook_rules").fetchall()}
+    out = []
+    for key, label, value, code in RULES:
+        row = stored.get(key, {})
+        out.append({"key": key, "label": label, "value": row.get("value") or value, "asked": row.get("asked") or "", "in_code": bool(code)})
+    return out
+
+
+def set_rule(db, run, payload):
+    """A rule the agent follows is changed at once; a rule enforced in code is recorded as a change request."""
+    key, value = payload.get("key"), payload.get("value")
+    rule = next((r for r in RULES if r[0] == key), None)
+    if not rule or not isinstance(value, str) or not value.strip() or len(value) > 300:
+        raise ValueError("Choose a rule and write its new value (up to 300 characters).")
+    value = value.strip()
+    if rule[3]:
+        run(db, "UPDATE playbook_rules SET asked=?, updated_at=? WHERE key=?", (value, stamp(), key))
+        add_note(db, run, {"kind": "said", "text": f"Rule change asked: {rule[1]} → {value} (needs a code change)"})
+    else:
+        run(db, "UPDATE playbook_rules SET value=?, asked='', updated_at=? WHERE key=?", (value, stamp(), key))
+        add_note(db, run, {"kind": "said", "text": f"Rule changed: {rule[1]} → {value}"})
+    return snapshot(db, run)
+
+
+def add_note(db, run, payload):
+    kind, text, play = payload.get("kind"), payload.get("text"), str(payload.get("play") or "").upper()
+    if kind not in NOTE_KINDS or not isinstance(text, str) or not text.strip() or len(text) > TEXT_MAX:
+        raise ValueError(f"Write the note (up to {TEXT_MAX} characters).")
+    run(db, "INSERT INTO playbook_notes (kind, text, play, created_at) VALUES (?, ?, ?, ?)", (kind, text.strip(), play[:8], stamp()))
+    return snapshot(db, run)
+
+
 def snapshot(db, run):
-    return {"plays": plays(db, run), "feed": feed(db, run), "messages": messages(db, run),
+    return {"plays": plays(db, run), "feed": feed(db, run), "messages": messages(db, run), "rules": rules(db, run),
+            "steps": [{"phase": ph, "steps": [dict(zip(("day", "title", "what", "who", "channel", "live"), st)) for st in steps]} for ph, steps in STEPS],
             "agent_ready": bool(os.environ.get("GEMINI_API_KEY"))}
 
 
@@ -165,7 +229,7 @@ def chat(db, run, payload, waiting, ask=ask_gemini):
         reply = "I can't think right now: the Gemini key (GEMINI_API_KEY) is not set on the server. Your message is saved."
     else:
         context = {"plays": [{k: p[k] for k in ("code", "name", "offer", "status")} | {"accounts": [f"{a['name']} ({a['stage']})" for a in p["accounts"]]} for p in current],
-                   "waiting_for_owner": waiting, "recent": [f"{f['what']} {f['detail']}".strip() for f in feed(db, run, 15)]}
+                   "waiting_for_owner": waiting, "rules": [f"{r['label']}: {r['value']}" for r in rules(db, run)], "recent": [f"{f['what']} {f['detail']}".strip() for f in feed(db, run, 15)]}
         history = [f"{m['role']}: {m['text']}" for m in messages(db, run, 12)[:-1]]
         try:
             answer = ask(prompt(context, history, text))
