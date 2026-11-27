@@ -10,7 +10,7 @@ const SERVICES = [
   { id: "training", name: "Academy", code: "ACA" },
 ];
 // Top menu, in the order work flows: find leads, email them, publish content.
-const SECTIONS = [["plan", "Plan"], ["leads", "Leads"], ["emails", "Emails"], ["content", "Content"]];
+const SECTIONS = [["playbook", "Playbook"], ["leads", "Leads"], ["emails", "Emails"], ["content", "Content"]];
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
 const STAGE_NAMES = { new: "New", engaged: "Engaged", meeting: "Meeting", proposal: "Proposal", negotiation: "Negotiation", won: "Won", lost: "Lost" };
 // Times and task rationale from Voxel1 Growth EngineV2.html; sample results are excluded.
@@ -19,7 +19,7 @@ const CHANNEL_ICON = { Internal: ["·", "#5B6879"], Email: ["@", "#4A6785"], Lin
 
 const S = {
   growth: null, icp: {}, leads: {}, budget: null,
-  page: "service", sel: "bim", view: "content", lead: null,
+  page: "service", sel: "bim", view: "playbook", lead: null,
   feedNav: true,  // the top menu (Waiting for you; Leads, Emails, Content) shows by default; the V1 button hides it
   lf: "active", q: "", showDoneTasks: false,
   lsvc: "all",  // Leads: one list for every offering, filtered by offering (sir, 21 Nov)
@@ -76,6 +76,7 @@ async function api(path, options = {}) {
 
 async function load() {
   // The budget is fetched alongside the rest; it is shown only when a provider search mode is set.
+  const pb = api("/api/playbook").catch(() => S.pb || null);
   const [growth, budget, ...rest] = await Promise.all([
     api("/api/growth"),
     api("/api/budget").catch(() => null),
@@ -86,6 +87,7 @@ async function load() {
   S.growth = growth;
   SERVICES.forEach((s, i) => { S.icp[s.id] = rest[i]; S.leads[s.id] = rest[SERVICES.length + i]; });
   S.budget = providerMode() ? budget : null;
+  S.pb = await pb;
   if (S.lead && !lead(S.lead)) S.lead = null;
   S.history = S.lead ? { [S.lead]: await api(`/api/services/${S.sel}/leads/${S.lead}/history`).catch(() => []) } : {};
 }
@@ -992,87 +994,84 @@ const emInitials = (name) => (name || "?").replace(/\*+/g, "").split(/\s+/).filt
 const emWhen = (i) => { if (!i.due) return "No time set"; const d = new Date(`${i.due}T${i.due_time || "10:00"}:00+05:30`);
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   return `${i.due === today ? "Today" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}`; };
-// Plan: Goal → Offering → Play → Named accounts → Actions. Every play runs in parallel; each meeting goes to
-// whoever fits (sir, 27 Nov 2026). SAMPLE data so the owner can judge the layout; the agents fill it once live.
-const STAGES_P = ["Research", "Contacted", "Engaged", "Meeting", "POC", "Won"];
-// [account, city, stage, owner, next step]
-const PLAYS = [
-  { off: "Rebar Studio", code: "R1", name: "Precast plants (Elematic and Vollert lines)", offer: "Free POC: one element family in 5 days", ch: "Email · plant visit · LinkedIn ads", accounts: [
-    ["My Home (Grava plant)", "Hyderabad", "Meeting", "Marathi", "Plant visit Tue 10 AM"], ["PSP Projects", "Ahmedabad", "Contacted", "Agent", "Follow-up Mon"],
-    ["Gaurs Group", "Greater Noida", "Engaged", "Agent", "Book the visit"], ["Sobha", "Bengaluru", "Contacted", "Agent", "Follow-up Wed"],
-    ["Precast India Infrastructures", "Mumbai", "Research", "Agent", "First email Mon"], ["Dubai Precast", "Dubai", "Contacted", "Agent", "Follow-up Thu"],
-    ["Al Fanar Precast", "Riyadh", "Research", "Agent", "First email Tue"], ["Smeet Precast", "Mesaieed", "Research", "Agent", "First email Tue"]] },
-  { off: "Rebar Studio", code: "R2", name: "NHAI contractors (precast over ₹300 crore)", offer: "Free POC on box culverts, data-lake ready", ch: "Email · NHBF session · yard visit", accounts: [
-    ["G R Infraprojects", "Gurugram", "Engaged", "Marathi", "Call Thu 11 AM"], ["Ceigall India", "Ludhiana", "Contacted", "Agent", "Follow-up Mon"],
-    ["Ashoka Buildcon", "Nashik", "Contacted", "Agent", "Follow-up Tue"], ["DRA Infracon", "Ahmedabad", "Research", "Agent", "First email Mon"],
-    ["KNR Constructions", "Hyderabad", "POC", "Marathi", "POC review Fri"]] },
-  { off: "Rebar Studio", code: "R3", name: "Highway precast makers", offer: "Free POC on crash barriers", ch: "Email · plant visit", accounts: [
-    ["L&T Precast", "Mumbai", "Research", "Agent", "First email Tue"], ["Fuji Silvertech", "Mumbai", "Contacted", "Agent", "Follow-up Wed"]] },
-  { off: "Rebar Studio", code: "R4", name: "Singapore DfMA and PPVC builders", offer: "Free POC on one PPVC module", ch: "Email · Autodesk Singapore intro", accounts: [
-    ["Greyform", "Singapore", "Contacted", "Agent", "Follow-up Thu"], ["HL-Sunway Prefab Hub", "Singapore", "Research", "Agent", "First email Wed"]] },
-  { off: "VITALS", code: "V1", name: "Multi-tower developers under construction (India)", offer: "Free POC: one tower, 4 weekly reports", ch: "Email · site visit · WhatsApp", accounts: [
-    ["Prestige Group", "Bengaluru", "Contacted", "Agent", "Follow-up Mon"], ["Godrej Properties", "Mumbai", "Research", "Agent", "First email Tue"],
-    ["Brigade Group", "Bengaluru", "Engaged", "You", "Site visit Wed"]] },
-  { off: "VITALS", code: "V2", name: "Existing clients' other projects", offer: "Vitals on the next tower", ch: "Meeting · weekly report", accounts: [
-    ["My Home (Vyoma)", "Hyderabad", "Meeting", "You", "Review Mon 4 PM"], ["Aparna Constructions", "Hyderabad", "Engaged", "You", "Proposal Fri"], ["Bagmane", "Bengaluru", "Contacted", "Agent", "Follow-up Thu"]] },
-  { off: "VITALS", code: "V3", name: "UK golden-thread handover", offer: "Free POC: one building's handover record", ch: "Email · LinkedIn ads", accounts: [
-    ["L&Q", "London", "Research", "Agent", "First email Wed"], ["Wates", "Leatherhead", "Research", "Agent", "First email Wed"]] },
-  { off: "XIM", code: "X1", name: "Next project of Vitals clients, at design stage", offer: "Free POC: one floor's drawings and BOQ", ch: "Meeting · savings calculator", accounts: [
-    ["My Home (next launch)", "Hyderabad", "Engaged", "You", "Demo Thu 3 PM"], ["Omrania", "Riyadh", "Meeting", "Team", "Demo Tue 3 PM"]] },
-  { off: "XIM", code: "X2", name: "Consultants paying heavily for BIM tools and man-days", offer: "Free POC on one live sheet set", ch: "Email · webinar", accounts: [
-    ["Khatib & Alami", "Dubai", "Contacted", "Agent", "Follow-up Tue"]] },
-  { off: "Building Services", code: "B1", name: "Dubai IFC permit models", offer: "Free POC: one floor permit-ready", ch: "Email · Google ads · AEO page", accounts: [
-    ["DAMAC", "Dubai", "Engaged", "Team", "Call Mon 11 AM"], ["Majid Al Futtaim", "Dubai", "Contacted", "Agent", "Follow-up Fri"]] },
-  { off: "Building Services", code: "B2", name: "Singapore CORENET X submissions", offer: "Free POC: IFC-SG check on one model", ch: "Email · AEO page", accounts: [
-    ["City Developments", "Singapore", "Research", "Agent", "First email Mon"], ["Frasers Property", "Singapore", "Research", "Agent", "First email Mon"]] },
-  { off: "Building Services", code: "B3", name: "US and UK scan-to-BIM of existing buildings", offer: "Free POC: one floor from their scan", ch: "Email · Google ads", accounts: [
-    ["AECOM (past client)", "Los Angeles", "Contacted", "You", "Reconnect call"]] },
-  { off: "AI Agents", code: "A1", name: "BIM managers on ISO 19650 projects", offer: "Free POC: Model Guardian for 2 weeks", ch: "Email · LinkedIn", accounts: [
-    ["Dar Engineering", "Dubai", "Engaged", "Team", "Demo Wed"]] },
-  { off: "Academy", code: "C1", name: "HR teams hiring BIM staff", offer: "Free assessment of 10 candidates", ch: "Email · Meta ads", accounts: [
-    ["Tata Projects", "Mumbai", "Contacted", "Agent", "Follow-up Tue"]] },
-  { off: "Academy", code: "C2", name: "Engineering colleges", offer: "Free certification track for one batch", ch: "Email · campus visit", accounts: [
-    ["CEPT University", "Ahmedabad", "Research", "Agent", "First email Wed"]] },
-];
-const PLAN_GOAL = { won: 1, target: 4, value: "₹18L", pipeline: "₹48L", meetings: 9, daysLeft: 34 };
-const PLAN_TABS = [["plays", "Plays"], ["accounts", "Accounts"], ["you", "Needs people"]];
-const stageCls = (st) => ({ Research: "r", Contacted: "c", Engaged: "e", Meeting: "m", POC: "p", Won: "w" })[st] || "r";
-const ownerCls = (o) => ({ Agent: "agent", You: "you", Marathi: "person", Team: "team" })[o] || "person";
-function planAcc([name, city, st, owner, next], code) {
-  return `<div class="pl-acc"><span class="pl-acc-main"><b>${esc(name)}</b><small>${esc(city)}${code ? ` · ${esc(code)}` : ""} · ${esc(next)}</small></span><span class="pl-acc-r"><span class="pl-st ${stageCls(st)}">${esc(st)}</span><span class="pl-own ${ownerCls(owner)}">${esc(owner)}</span></span></div>`;
+// Playbook: the owner's home (sir, 27 Nov 2026). One page: what is waiting for you, the plays, and what happened.
+// The agent is docked at the bottom of every screen; nothing goes out without an approval here or in Emails/Content.
+const PB_ICON = { mail: "✉️", post: "🖼️", lead: "👥", heard: "👂", said: "💬" };
+function pbWaiting() {
+  const emails = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => i.state === "pending" && (i.body || "").trim()).sort(byDue).map((i) => ({ key: `e${i.id}`, i }));
+  const posts = (S.growth.own_posts || []).filter((p) => p.state === "draft").map((p) => ({ key: `p${p.id}`, p }));
+  return [...emails, ...posts];
 }
-function planPage() {
-  const tab = PLAN_TABS.some(([id]) => id === S.planTab) ? S.planTab : "plays", g = PLAN_GOAL;
-  const accs = PLAYS.flatMap((pl) => pl.accounts.map((a) => [a, pl.code]));
-  const people = accs.filter(([a]) => a[3] !== "Agent");
-  const n = { plays: PLAYS.length, accounts: accs.length, you: people.length };
-  const chips = PLAN_TABS.map(([id, label]) => `<button type="button" data-act="plan-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}<span>${n[id]}</span></button>`).join("");
-  let body = "";
-  if (tab === "plays") {
-    let last = "";
-    body = PLAYS.map((pl) => {
-      const head = pl.off !== last ? `<h2 class="pub-title pl-off">${esc(pl.off)}</h2>` : ""; last = pl.off;
-      const open = S.planOpen === pl.code, counts = STAGES_P.map((st) => pl.accounts.filter((a) => a[2] === st).length);
-      const meet = pl.accounts.filter((a) => ["Meeting", "POC", "Won"].includes(a[2])).length;
-      return head + `<div class="pl-play${open ? " open" : ""}"><button type="button" class="pl-prow" data-act="plan-open" data-code="${pl.code}" aria-expanded="${open}">
-          <span class="pl-code">${esc(pl.code)}</span><span class="pl-pmain"><b>${esc(pl.name)}</b><small>${esc(pl.offer)}</small>
-          <span class="pl-funnel">${counts.map((c, i) => `<i class="${stageCls(STAGES_P[i])}" style="flex:${c || 0.0001}" title="${STAGES_P[i]} ${c}"></i>`).join("")}</span></span>
-          <span class="pl-pn"><b>${pl.accounts.length}</b><small>${meet ? `${meet} in talks` : "accounts"}</small></span></button>
-        ${open ? `<div class="pl-pdetail"><p class="pl-ch">${esc(pl.ch)}</p>${pl.accounts.map((a) => planAcc(a)).join("")}</div>` : ""}</div>`;
-    }).join("");
+function pbWaitRow(w, next) {
+  const open = S.pbOpen === w.key, nx = `data-next="${esc(next || "")}"`;
+  let ic, title, sub, body = "";
+  if (w.i) {
+    const i = w.i, l = i.lead_id ? lead(i.lead_id) : null, name = l?.contact_name || l?.company || "No lead linked";
+    ic = PB_ICON.mail; title = i.title; sub = `Email · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${svc(i.service)?.code || ""}`;
+    if (open) body = `<div class="pb-body">${emWho(i)}<div class="em-text">${esc(i.body.trim())}</div>
+      <div class="pb-btns"><button type="button" class="pb-btn" data-item="reject" data-id="${i.id}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-item="approve" data-id="${i.id}" ${nx} data-busy="Approving…">Approve</button></div>
+      <p class="pb-hint">To change the wording, edit it in Emails.</p></div>`;
   } else {
-    const list = tab === "you" ? people : accs;
-    const order = (st) => STAGES_P.length - STAGES_P.indexOf(st);
-    body = [...list].sort((x, y) => order(x[0][2]) - order(y[0][2])).map(([a, code]) => planAcc(a, code)).join("");
+    const p = w.p, at = p.scheduled_at ? new Date(p.scheduled_at).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "time not set";
+    ic = PB_ICON.post; title = p.title; sub = `Post · ${at} · ${svc(p.service)?.code || ""}`;
+    if (open) body = `<div class="pb-body rf">${ownCard(p)}
+      <div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-post-reject" data-id="${esc(p.id)}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-act="pb-post-approve" data-id="${esc(p.id)}" ${nx} data-busy="Approving…">Approve</button></div>
+      <p class="pb-hint">To change captions or the date, open it in Content.</p></div>`;
   }
-  return `<div class="rf pl"><header class="rf-top"><nav class="own-seg" aria-label="Plan">${chips}</nav></header>
-    <div class="pl-main">
-      <div class="pl-goal"><small>Goal · projects won this quarter</small><div class="pl-row"><b>${g.won}</b><span>of ${g.target} · ${esc(g.value)} won</span></div>
-        <div class="pl-gbar"><i style="width:${Math.round(100 * g.won / g.target)}%"></i></div>
-        <div class="pl-sub"><span>Pipeline <b>${esc(g.pipeline)}</b></span><span>Meetings <b>${g.meetings}</b></span><span><b>${PLAYS.length}</b> plays live</span></div></div>
-      <p class="pl-note">All plays run in parallel · each meeting goes to whoever fits · <i>sample</i></p>
-      ${body}
-    </div></div>`;
+  return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="pb-open" data-key="${w.key}" aria-expanded="${open}"><span class="pb-ic">${ic}</span><span class="pb-rm"><b>${esc(title)}</b><small>${esc(sub)}</small></span><span class="pb-chev">›</span></button>${body}</div>`;
+}
+function pbPlay(p) {
+  const open = S.pbPlay === p.code, found = p.accounts.filter((a) => a.stage === "In Leads").length, paused = p.status === "paused";
+  const body = open ? `<div class="pb-body"><dl class="pb-kv"><dt>Offer</dt><dd>${esc(p.offer)}</dd><dt>Channels</dt><dd>${esc(p.channels)}</dd><dt>Status</dt><dd>${paused ? "Paused" : "Running"}</dd></dl>
+      <p class="pb-lbl">Accounts · ${p.accounts.length}</p>${p.accounts.map((a) => `<div class="pb-acc"><span><b>${esc(a.name)}</b><small>${esc(a.city)}</small></span><span class="pb-pill${a.stage === "In Leads" ? " on" : ""}">${esc(a.stage)}</span></div>`).join("")}
+      <p class="pb-hint">To change ${esc(p.code)}, tell the agent below, like “pause ${esc(p.code)}” or “add L&amp;T to ${esc(p.code)}”.</p></div>` : "";
+  return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="pb-play" data-code="${esc(p.code)}" aria-expanded="${open}"><span class="pb-code">${esc(p.code)}</span><span class="pb-rm"><b>${esc(p.name)}</b><small>${esc(p.offering)} · ${esc(p.offer)}</small><span class="pb-mini">${paused ? `<span class="pb-paused">Paused</span>` : ""}<span>${p.accounts.length} accounts</span><span>${found} in Leads</span></span></span><span class="pb-chev">›</span></button>${body}</div>`;
+}
+const pbDay = (at) => { const d = String(at || "").slice(0, 10), t = today(), y = new Date(Date.now() - 864e5).toISOString().slice(0, 10); return d === t ? "Today" : d === y ? "Yesterday" : d ? fmtDate(d) : "Earlier"; };
+function playbookPage() {
+  const pb = S.pb || { plays: [], feed: [] }, waiting = pbWaiting();
+  const goal = SERVICES.reduce((a, x) => a + settings(x.id).goal, 0), won = SERVICES.reduce((a, x) => a + wonCount(x.id), 0);
+  const outreach = SERVICES.flatMap((x) => items(x.id, "outreach")), posts = S.growth.own_posts || [];
+  const stats = [["Leads", SERVICES.reduce((a, x) => a + activeLeads(x.id).length, 0)], ["Emails sent", outreach.filter((i) => i.state === "done").length],
+    ["Posts out", posts.filter((x) => x.state === "done").length], ["Plays live", pb.plays.filter((x) => x.status !== "paused").length]];
+  let day = "", feed = "";
+  for (const f of pb.feed) {
+    const d = pbDay(f.at); if (d !== day) { feed += `<p class="pb-day">${d}</p>`; day = d; }
+    feed += `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${PB_ICON[f.icon] || "•"}</span><span class="pb-rm"><b>${esc(f.what)}</b>${f.detail ? `<small class="${f.kind === "heard" ? "pb-heard" : ""}">${esc(f.detail)}</small>` : ""}</span><span></span></div></div>`;
+  }
+  return `<div class="pb">
+    <section class="pb-goal"><small>Projects won${goal ? " · goal " + goal : ""}</small><div class="pb-row"><b>${won}</b><span>${goal ? `of ${goal}` : "won so far"}</span></div>
+      ${goal ? `<div class="pb-bar"><i style="width:${Math.min(100, Math.round(100 * won / goal))}%"></i></div>` : ""}
+      <div class="pb-stats">${stats.map(([l, n]) => `<span><b>${n}</b>${l}</span>`).join("")}</div></section>
+    <div class="pb-sh"><h2>Waiting for you</h2><span class="pb-n">${waiting.length}</span></div>
+    ${waiting.length ? waiting.map((w, n) => pbWaitRow(w, (waiting[n + 1] || waiting[n - 1] || {}).key)).join("") : `<p class="pb-empty">Nothing waiting. Nothing goes out without you.</p>`}
+    <div class="pb-sh"><h2>Plays</h2><span class="pb-n">${pb.plays.length}</span></div>
+    ${pb.plays.map(pbPlay).join("") || `<p class="pb-empty">No plays yet. Tell the agent what to go after.</p>`}
+    <div class="pb-sh"><h2>What happened</h2></div>
+    ${feed || `<p class="pb-empty">Nothing yet. Sent emails, posts, new leads and notes appear here.</p>`}
+  </div>`;
+}
+// The agent, docked on every screen.
+function pbDock() {
+  const dock = $("pb-dock"); if (!dock || !S.growth) return;
+  const msgs = S.pb?.messages || [], open = Boolean(S.pbChat);
+  dock.classList.toggle("open", open);
+  const last = [...msgs].reverse().find((m) => m.role === "agent");
+  $("pb-peek-t").textContent = S.pbBusy ? "Thinking…" : last ? last.text : "Tell me anything: “pause R2”, “heard Al Fanar is unhappy with their detailer”, “add L&T to R2”.";
+  $("pb-msgs").innerHTML = (msgs.length ? msgs : [{ role: "agent", text: "Tell me what to change in the plays, something you heard, or ask how anything is going." }])
+    .map((m) => `<div class="pb-msg ${m.role === "you" ? "you" : "agent"}"><p>${esc(m.text)}</p></div>`).join("") + (S.pbBusy ? `<div class="pb-msg agent"><p>…</p></div>` : "");
+  if (open) $("pb-msgs").scrollTop = $("pb-msgs").scrollHeight;
+  document.documentElement.style.setProperty("--pb-dock-h", `${dock.offsetHeight}px`);
+}
+async function pbSay(text) {
+  text = String(text || "").trim();
+  if (!text || S.pbBusy) return;
+  S.pbChat = true; S.pbBusy = true;
+  S.pb = { ...(S.pb || { plays: [], feed: [] }), messages: [...(S.pb?.messages || []), { role: "you", text }] };
+  pbDock();
+  try { S.pb = await api("/api/playbook/chat", { method: "POST", body: JSON.stringify({ text }) }); }
+  catch (error) { S.pb.messages = [...S.pb.messages, { role: "agent", text: error.message }]; }
+  finally { S.pbBusy = false; render(); }
 }
 function emailsPage() {
   const all = SERVICES.flatMap((x) => items(x.id, "outreach"));
@@ -2129,7 +2128,7 @@ function main() {
   if (section() === "content") { $("main").innerHTML = feed(); return; }
   if (section() === "leads") { $("main").innerHTML = leadList(); return; }
   if (section() === "emails") { $("main").innerHTML = emailsPage(); return; }
-  if (section() === "plan") { $("main").innerHTML = planPage(); return; }
+  if (section() === "playbook") { $("main").innerHTML = playbookPage(); return; }
   h += section() === "emails" ? emails(s) : content(s);
   $("main").innerHTML = h;
 }
@@ -2140,7 +2139,7 @@ function render() {
   const caret = focus === "lead-q" ? document.activeElement.selectionStart : null;
   // Keep the reading position when the same post is drawn again (auto-refresh, opening Changes).
   const read = $("rf-scroll") && [S.feedCur, $("rf-scroll").scrollTop];
-  topbar(); side(); main();
+  topbar(); side(); main(); pbDock();
   if (read && read[0] === S.feedCur && $("rf-scroll")) $("rf-scroll").scrollTop = read[1];
   // The Content feed uses the whole screen; tapping V1 shows the app's top bar again.
   document.body.classList.toggle("rf-full", Boolean(document.querySelector(".rf")) && !S.feedNav);
@@ -2418,7 +2417,7 @@ async function itemAction(action, id, data = {}) {
   };
   if (action === "complete" && i.kind !== "task" && !confirm(`Record “${i.title}” as ${i.kind === "content" ? "posted" : "sent"}? Only do this after you have actually ${i.kind === "content" ? "posted" : "sent"} it yourself.`)) return;
   // An email decided in the Emails review screen: the next one simply appears, no message (sir, 26 Nov).
-  const quiet = i.kind === "outreach" && ["approve", "reject"].includes(action) && section() === "emails";
+  const quiet = i.kind === "outreach" && ["approve", "reject"].includes(action) && ["emails", "playbook"].includes(section());
   await run(() => api(`/api/growth/items/${id}`, { method: "PATCH", body: JSON.stringify({ action, revision: i.revision }) }), quiet ? null : messages[action]).catch(() => {});
 }
 
@@ -2581,6 +2580,7 @@ async function act(el) {
   if (d.tsvc) { S.sel = d.tsvc; render(); return; }
   if (d.af) { const [k, v] = d.af.split(":"); S.af[k] = v; render(); return; }
   if (d.item) {
+    if (d.next !== undefined) S.pbOpen = d.next || null;
     // In the one-post view, a decision that went through moves on to the next post.
     const id = Number(d.id), before = FEED_DECISIONS.includes(d.item) && el.closest(".rf-card") ? item(id) : null;
     const list = before ? feedList() : [], after = list[list.findIndex((i) => i.id === id) + 1];
@@ -2724,8 +2724,15 @@ async function act(el) {
     case "em-open": S.emOpen = S.emOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "em-more": S.emFull = S.emFull === Number(d.id) ? null : Number(d.id); render(); return;
     case "leads-earlier": S.leadsEarlier = true; render(); return;
-    case "plan-tab": S.planTab = d.tab; window.scrollTo({ top: 0 }); render(); return;
-    case "plan-open": S.planOpen = S.planOpen === d.code ? null : d.code; render(); return;
+    case "pb-open": S.pbOpen = S.pbOpen === d.key ? null : d.key; render(); return;
+    case "pb-play": S.pbPlay = S.pbPlay === d.code ? null : d.code; render(); return;
+    case "pb-chat": S.pbChat = !S.pbChat; pbDock(); if (S.pbChat) $("pb-in").focus(); return;
+    case "pb-post-approve": case "pb-post-reject": {
+      const post = ownPost(d.id); if (!post) return;
+      S.pbOpen = d.next || null;
+      await run(() => api(`/api/growth/own-posts/${post.id}/${d.act === "pb-post-approve" ? "approve" : "reject"}`, { method: "POST", body: JSON.stringify({ revision: post.revision, note: "" }) }), null).catch(() => {});
+      return;
+    }
     case "lf-open": S.lfOpen = !S.lfOpen; render(); return;
     case "lf-clear": S.lcountry = ""; S.lsize = ""; S.lphone = false; render(); return;
     case "lf-country": S.lcountry = d.v || ""; render(); return;
@@ -2735,7 +2742,7 @@ async function act(el) {
       // The + on every page: add posts (Content), add a company by hand (Leads), write an email (Emails).
       S.menu = false;
       const sec = section();
-      if (sec === "plan") { notice("In this sample the agents add the actions. Adding your own comes with the live plan."); return; }
+      if (sec === "playbook") { S.pbChat = true; pbDock(); $("pb-in").focus(); return; }
       if (sec === "content") $("own-files").click();
       else if (sec === "leads") addCompany();
       else itemEditor("outreach", S.sel || SERVICES[0].id);
@@ -3013,6 +3020,12 @@ $("editor-form").addEventListener("submit", async (e) => {
     $("editor-error").hidden = false;
   }
 });
+document.addEventListener("submit", (e) => {
+  if (e.target.id !== "pb-chatf") return;
+  e.preventDefault();
+  const v = $("pb-in").value; $("pb-in").value = ""; pbSay(v);
+});
+$("pb-in")?.addEventListener("focus", () => { if (!S.pbChat) { S.pbChat = true; pbDock(); } });
 document.addEventListener("submit", async (e) => {
   if (e.target.id !== "room-form") return;
   e.preventDefault();

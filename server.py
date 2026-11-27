@@ -36,6 +36,7 @@ import automation
 import outlook
 import linkedin
 import daily_leads
+import playbook
 import lead_fit
 import draft_outputs
 import rhythm_engine
@@ -226,6 +227,7 @@ def init_db() -> None:
         linkedin.init(db, run)
         daily_leads.init(db, run)
         lead_fit.init(db, run)
+        playbook.init(db, run, identity)
         lead_fit.init_email_list(db, run)
         lead_fit.init_types(db, run)
         lead_fit.init_seen(db, run)
@@ -1025,6 +1027,9 @@ class Handler(BaseHTTPRequestHandler):
                             "VOXEL1_MONTHLY_BRAVE_REQUESTS", "VOXEL1_MONTHLY_GEMINI_REQUESTS")
                 snapshot["automation_missing"] = [name for name in required if not os.environ.get(name)]
                 return self.respond(200, snapshot)
+        if parts == ["api", "playbook"]:
+            with connect() as db:
+                return self.respond(200, playbook.snapshot(db, run))
         if parts == ["api", "budget"]:
             with connect() as db:
                 return self.respond(200, budget_status(db))
@@ -1209,6 +1214,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(409, {"error": str(exc)})
             except provider_search.ProviderError as exc:
                 return self.respond(502, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
+        if parts == ["api", "playbook", "chat"]:
+            # The owner talks to the agent; it answers and may pause/resume a play, file a note or add an account.
+            try:
+                payload = self.read_json()
+                with connect() as db:
+                    waiting = {"emails": run(db, "SELECT COUNT(*) AS n FROM growth_items WHERE kind='outreach' AND state='pending'").fetchone()["n"],
+                               "posts": run(db, "SELECT COUNT(*) AS n FROM own_posts WHERE state='draft'").fetchone()["n"]}
+                    return self.respond(200, playbook.chat(db, run, payload, waiting))
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
         if self.growth_write("POST"):
