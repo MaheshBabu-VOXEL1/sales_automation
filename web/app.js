@@ -10,7 +10,7 @@ const SERVICES = [
   { id: "training", name: "Academy", code: "ACA" },
 ];
 // Top menu, in the order work flows: find leads, email them, publish content.
-const SECTIONS = [["playbook", "Playbook"], ["leads", "Leads"], ["emails", "Emails"], ["content", "Content"]];
+const SECTIONS = [["playbook", "Playbook"], ["leads", "Leads"], ["emails", "Emails"], ["content", "Content"], ["clients", "Clients"], ["visibility", "Visibility"], ["events", "Events"]];
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
 const STAGE_NAMES = { new: "New", engaged: "Engaged", meeting: "Meeting", proposal: "Proposal", negotiation: "Negotiation", won: "Won", lost: "Lost" };
 // Times and task rationale from Voxel1 Growth EngineV2.html; sample results are excluded.
@@ -1005,6 +1005,12 @@ const PB_PATHS = {
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
 };
 const pbSvg = (n) => `<svg class="pb-svg pb-svg-${n}" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PB_PATHS[n] || ""}</svg>`;
 const PB_ICON = Object.fromEntries(Object.keys(PB_PATHS).map((k) => [k, pbSvg(k)]));
@@ -1017,8 +1023,8 @@ function pbWaitRow(w, next) {
   const open = S.pbOpen === w.key, nx = `data-next="${esc(next || "")}"`;
   let ic, title, sub, body = "";
   if (w.i) {
-    const i = w.i, l = i.lead_id ? lead(i.lead_id) : null, name = l?.contact_name || l?.company || "No lead linked";
-    ic = PB_ICON.mail; title = i.title; sub = `Email · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${svc(i.service)?.code || ""}`;
+    const i = w.i, l = i.lead_id ? lead(i.lead_id) : null, cl = pbClientOf(i.id), name = l?.contact_name || l?.company || (cl ? `${cl.contact || cl.name}${cl.contact ? ", " + cl.name : ""}` : "No lead linked");
+    ic = PB_ICON.mail; title = i.title; sub = `${cl ? "Client update" : "Email"} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${svc(i.service)?.code || ""}`;
     if (open) body = `<div class="pb-body">${emWho(i)}<div class="em-text">${esc(i.body.trim())}</div>
       <div class="pb-btns"><button type="button" class="pb-btn" data-item="reject" data-id="${i.id}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-item="approve" data-id="${i.id}" ${nx} data-busy="Approving…">Approve</button></div>
       <p class="pb-hint">To change the wording, edit it in Emails.</p></div>`;
@@ -1081,7 +1087,7 @@ function playbookPage() {
   const add = !S.pbAdd ? "" : S.pbAdd === "heard" ? `<section class="pb-rules"><div class="pb-rules-h"><b>${pbSvg("heard")} Something you heard</b><button type="button" class="pb-link" data-act="pb-add">Close</button></div>
       <form id="pb-addf"><textarea id="pb-addin" rows="3" maxlength="1000" placeholder="e.g. Al Fanar's detailer is slow and they're looking around"></textarea><div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-add">Cancel</button><button type="submit" class="pb-btn pri">Add</button></div></form></section>`
     : `<section class="pb-rules"><div class="pb-rules-h"><b>Add</b><button type="button" class="pb-link" data-act="pb-add">Close</button></div>
-      ${[["play", "target", "A play", "Something new to go after; the agent drafts it with you"], ["heard", "heard", "Something you heard", "Saved as a tip; the agent uses it"], ["company", "building", "A company", "Added to Leads"], ["content", "post", "Content", "Photos or a zip; becomes posts for your approval"]]
+      ${[["play", "target", "A play", "Something new to go after; the agent drafts it with you"], ["heard", "heard", "Something you heard", "Saved as a tip; the agent uses it"], ["company", "building", "A company", "Added to Leads"], ["content", "post", "Content", "Photos or a zip; becomes posts for your approval"], ["event", "calendar", "An event", "A show, visit or webinar"], ["client", "user", "A client project", "Starts its weekly update"], ["question", "help", "A question buyers ask", "Checked in Gemini every Monday"]]
         .map(([k, ic, label, sub]) => `<button type="button" class="pb-addrow" data-act="pb-add-pick" data-kind="${k}"><span class="pb-ic">${pbSvg(ic)}</span><span class="pb-rm"><b>${label}</b><small>${sub}</small></span><span class="pb-chev">›</span></button>`).join("")}</section>`;
   return `<div class="rf em pb-page"><header class="rf-top"><nav class="own-seg" aria-label="Playbook">${chips}</nav></header>
     <div class="pb">
@@ -1090,6 +1096,97 @@ function playbookPage() {
       <div class="pb-stats">${stats.map(([l, v]) => `<span><b>${v}</b>${l}</span>`).join("")}</div></section>
     ${add}${rules}${body}
   </div></div>`;
+}
+// ---------- Clients, Visibility, Events (27 Nov 2026) ----------
+const pbClientOf = (itemId) => { const cid = S.pb?.client_updates?.[String(itemId)]; return cid ? (S.pb.clients || []).find((c) => c.id === cid) : null; };
+const pbSeg = (act, list, cur) => list.map(([id, label, n]) => `<button type="button" data-act="${act}" data-tab="${id}" aria-pressed="${cur === id}">${label}${n ? `<span>${n}</span>` : ""}</button>`).join("");
+const pbShell = (label, chips, body) => `<div class="rf em pb-page"><header class="rf-top"><nav class="own-seg" aria-label="${label}">${chips}</nav></header><div class="pb">${body}</div></div>`;
+function pbForm(id, title, fields, submit = "Add") {
+  if (S.pbForm !== id) return "";
+  return `<section class="pb-rules"><div class="pb-rules-h"><b>${title}</b><button type="button" class="pb-link" data-act="pb-form-close">Close</button></div>
+    <form class="pb-form" data-pbform="${esc(id)}">${fields.map((f) => `<label class="${f.half ? "half" : ""}"><span>${f.label}</span>${f.options
+      ? `<select name="${f.name}">${f.options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select>`
+      : f.area ? `<textarea name="${f.name}" rows="2" maxlength="${f.max || 600}" placeholder="${esc(f.ph || "")}"></textarea>`
+      : `<input name="${f.name}" ${f.req ? "required" : ""} maxlength="${f.max || 200}" placeholder="${esc(f.ph || "")}" autocomplete="off">`}</label>`).join("")}
+    <div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-form-close">Cancel</button><button type="submit" class="pb-btn pri">${submit}</button></div></form></section>`;
+}
+const pbRow = (attrs, ic, title, sub, pill, on) => `<div class="pb-blk"><button type="button" class="pb-it" ${attrs}><span class="pb-ic">${pbSvg(ic)}</span><span class="pb-rm"><b>${esc(title)}</b><small>${esc(sub)}</small></span>${pill ? `<span class="pb-pill${on ? " on" : ""}">${esc(pill)}</span>` : `<span class="pb-chev">›</span>`}</button></div>`;
+const pbStepCards = (groups) => groups.map(([phase, list]) => `<p class="pb-phase">${phase}</p><div class="pb-steps">${list.map(([day, title, what, who, live]) => `<div class="pb-step${live ? "" : " off"}"><span class="pb-sday">${day}</span><span class="pb-smain"><b>${title}</b><small>${what}</small><span class="pb-schips"><span class="pb-sc${/you/i.test(who) ? " you" : ""}">${who}</span><span class="pb-sc ${live ? "live" : "plan"}">${live ? "Runs today" : "Not built yet"}</span></span></span></div>`).join("")}</div>`).join("");
+
+const EV_STATE = { planned: "Planned", budget: "Budget waiting", booked: "Booked", skipped: "Not going", done: "Done" };
+function eventsPage() {
+  const evs = S.pb?.events || [], open = evs.find((e) => e.id === S.evOpen);
+  if (open) {
+    const tab = ["overview", "meetings", "prep"].includes(S.evTab) ? S.evTab : "overview";
+    const next = { planned: [["skipped", "Not going"], ["booked", "Booked"]], budget: [["skipped", "Not going"], ["booked", "Approve and book"]], booked: [["skipped", "Cancel"], ["done", "Mark done"]], done: [["planned", "Reopen"]], skipped: [["planned", "Reopen"]] }[open.status] || [];
+    let body = "";
+    if (tab === "overview") body = [["When", open.when_text], ["Where", open.where_text], ["Kind", open.kind], ["For plays", open.plays], ["Who goes", open.who], ["Cost", open.cost], ["Why", open.note], ["Result", open.result]].filter(([, v]) => v).map(([k, v]) => `<div class="pb-bl"><small>${k}</small><p>${esc(v)}</p></div>`).join("")
+      + `<div class="pb-btns${next.length === 1 ? " one" : ""}">${next.map(([st, label], i) => `<button type="button" class="pb-btn${i === next.length - 1 ? " pri" : ""}" data-act="ev-status" data-status="${st}" data-busy="Saving…">${label}</button>`).join("")}</div>`;
+    else if (tab === "meetings") body = pbForm(`meeting:${open.id}`, "Add a meeting", [{ name: "account", label: "Company", req: true }, { name: "person", label: "Person" }, { name: "when", label: "When", half: true, ph: "Day 1 · 11:00" }, { name: "play", label: "Play", half: true, ph: "R1", max: 8 }])
+      + (open.meetings.length ? open.meetings.map(([when, acc, person, play, stt], i) => `<div class="pb-blk"><div class="pb-it static mrow"><span class="pb-mt">${esc(when || "—")}</span><span class="pb-rm"><b>${esc(acc)}</b><small>${esc([person, play].filter(Boolean).join(" · "))}</small></span><button type="button" class="pb-pill${stt === "Confirmed" || stt === "Held" ? " on" : ""}" data-act="ev-meet" data-i="${i}" title="Tap to change">${esc(stt)}</button></div></div>`).join("") : `<p class="pb-empty">No meetings yet.</p>`)
+      + (S.pbForm === `meeting:${open.id}` ? "" : `<button type="button" class="pb-addline" data-act="pb-form" data-form="meeting:${open.id}">+ Add a meeting</button>`);
+    else body = pbForm(`prep:${open.id}`, "Add a prep item", [{ name: "what", label: "What", req: true, ph: "Visas, booth, slides…" }, { name: "detail", label: "Detail" }])
+      + (open.prep.length ? open.prep.map(([what, detail, stt], i) => `<div class="pb-blk"><button type="button" class="pb-it" data-act="ev-prep" data-i="${i}"><span class="pb-ic">${pbSvg(stt === "Done" ? "check" : "clock")}</span><span class="pb-rm"><b>${esc(what)}</b><small>${esc(detail || "")}</small></span><span class="pb-pill${stt === "Done" ? " on" : ""}">${esc(stt)}</span></button></div>`).join("") : `<p class="pb-empty">Nothing to prepare yet.</p>`)
+      + (S.pbForm === `prep:${open.id}` ? "" : `<button type="button" class="pb-addline" data-act="pb-form" data-form="prep:${open.id}">+ Add a prep item</button>`);
+    return pbShell("Event", pbSeg("ev-tab", [["overview", "Overview"], ["meetings", "Meetings", open.meetings.length], ["prep", "Prep", open.prep.length]], tab),
+      `<button type="button" class="pb-back" data-act="ev-close">${pbSvg("back")}Events</button><h2 class="pb-ptitle">${esc(open.name)}</h2><p class="pb-hint" style="margin:-4px 0 6px">${esc(EV_STATE[open.status] || open.status)}</p>${body}`);
+  }
+  const tab = S.evList === "done" ? "done" : "up", isDone = (e) => ["done", "skipped"].includes(e.status), list = evs.filter((e) => tab === "done" ? isDone(e) : !isDone(e));
+  return pbShell("Events", pbSeg("ev-list", [["up", "Upcoming", evs.filter((e) => !isDone(e)).length], ["done", "Done", evs.filter(isDone).length]], tab),
+    pbForm("event", "Add an event", [{ name: "name", label: "Name", req: true, ph: "Big 5 Construct Qatar" }, { name: "when", label: "When", half: true, ph: "12–14 May" }, { name: "where", label: "Where", half: true, ph: "Doha" },
+      { name: "kind", label: "Kind", half: true, options: [["Trade show", "Trade show"], ["Visit", "Plant or site visit"], ["Webinar", "Webinar"], ["Meeting", "Meeting"], ["Event", "Other"]] }, { name: "plays", label: "For plays", half: true, ph: "R1 · B1", max: 60 },
+      { name: "cost", label: "Cost", ph: "Booth ₹6.8L + travel" }, { name: "note", label: "Why go", area: true }])
+    + (list.length ? list.map((e) => pbRow(`data-act="ev-open" data-id="${e.id}"`, "calendar", e.name, [e.when_text, e.where_text, e.plays].filter(Boolean).join(" · ") || "Details to add", EV_STATE[e.status], e.status === "booked" || e.status === "done")).join("")
+      : `<p class="pb-empty">${tab === "done" ? "No past events yet." : "No events yet. Tap + to add a show, visit or webinar."}</p>`));
+}
+
+const CL_RHYTHM = [["Every week", [["Monday", "Update email", "One short email per client project: three numbers and a line on the value we added. You give the numbers; Gemini drafts; you approve.", "You + agent", true],
+    ["Monday", "Numbers straight from VITALS", "The agent reads the week's numbers and the latest scan image itself.", "Agent", false],
+    ["If unopened twice", "A short call", "The agent flags it; you call.", "You", false]]],
+  ["Every month", [["First Monday", "Review meeting", "20 minutes: numbers against plan, what's next.", "You", true], ["Month end", "Value so far", "One page: issues caught, days saved, since we started.", "Agent", false]]],
+  ["Every quarter", [["Quarter start", "Their next project", "Ask about the next launch; offer a free POC.", "You", true], ["When it's going well", "Case study and one intro", "Feature the project with their sign-off; ask for one introduction.", "You", true]]]];
+function clientsPage() {
+  const pb = S.pb || {}, clients = pb.clients || [], updates = pb.client_updates || {};
+  const pending = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => updates[String(i.id)] && i.state === "pending").map((i) => ({ key: `e${i.id}`, i }));
+  const tab = ["week", "clients", "rhythm"].includes(S.clTab) ? S.clTab : "week";
+  let body = "";
+  if (tab === "week") body = (pending.length ? `<p class="pb-hint" style="margin-top:12px">Approve and they go out from Emails → Approved with Outlook, to each client's contact.</p>` + pending.map((w, n) => pbWaitRow(w, (pending[n + 1] || pending[n - 1] || {}).key)).join("")
+    : `<p class="pb-empty">No updates waiting. Open Clients and tap “Write this week's update”.</p>`);
+  else if (tab === "clients") body = pbForm("client", "Add a client project", [{ name: "name", label: "Client", req: true, ph: "My Home" }, { name: "project", label: "Project", ph: "Vyoma towers" },
+      { name: "service", label: "Offering", options: SERVICES.map((x) => [x.id, x.name]) }, { name: "contact", label: "Contact", half: true, ph: "Srinivas M" }, { name: "email", label: "Contact email", half: true, ph: "name@company.com" }, { name: "country", label: "Country", ph: "India" }])
+    + (clients.length ? clients.map((c) => { const lu = c.last_update, open = S.clOpen === c.id;
+      return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="cl-open" data-id="${c.id}"><span class="pb-ic">${pbSvg("user")}</span><span class="pb-rm"><b>${esc(c.name)}${c.project ? " · " + esc(c.project) : ""}</b><small>${esc(svc(c.service)?.name || c.service)} · ${esc(c.contact || "no contact")}${c.email ? "" : " · no email yet"}</small></span><span class="pb-pill${lu?.state === "done" ? " on" : ""}">${lu ? { pending: "Update waiting", approved: "Update approved", done: "Update sent", rejected: "Update rejected" }[lu.state] || "Update drafted" : "No update yet"}</span></button>
+        ${open ? pbForm(`update:${c.id}`, "This week's update", [{ name: "v1", label: "Number", half: true, req: true, ph: "96%", max: 60 }, { name: "l1", label: "What it is", half: true, req: true, ph: "of spaces captured", max: 60 },
+          { name: "v2", label: "Number", half: true, ph: "+2 days", max: 60 }, { name: "l2", label: "What it is", half: true, ph: "ahead of plan", max: 60 }, { name: "v3", label: "Number", half: true, ph: "14", max: 60 }, { name: "l3", label: "What it is", half: true, ph: "clashes caught", max: 60 },
+          { name: "note", label: "What happened and the value", area: true, ph: "Level 15 slab is 2 days ahead; 14 sleeve clashes caught before the pour." }], "Draft the email")
+          + (S.pbForm === `update:${c.id}` ? "" : `<div class="pb-body"><button type="button" class="pb-btn pri" style="width:100%" data-act="pb-form" data-form="update:${c.id}">Write this week's update</button></div>`) : ""}</div>`; }).join("")
+      : `<p class="pb-empty">No client projects yet. Tap + to add one.</p>`);
+  else body = `<div class="pb-why"><b>Why</b><p>Clients who see the value every week renew, give us their next project and introduce us. Their next project is the cheapest one we will ever win.</p></div>` + pbStepCards(CL_RHYTHM);
+  return pbShell("Clients", pbSeg("cl-tab", [["week", "This week", pending.length], ["clients", "Clients", clients.length], ["rhythm", "Rhythm"]], tab), body);
+}
+
+const VIS_SOURCES = [["Reddit", "Engineers ask and answer here; AI tools quote it often."], ["LinkedIn articles", "Long posts from our team are quoted for how-to questions."], ["YouTube", "Short walkthroughs are quoted for “how do I” questions."],
+  ["Industry directories", "PCI, ICI and BIM directories are where AI tools look for who does what."], ["Trade press", "News items make us a named source."], ["Review sites", "G2 and Capterra profiles for XIM."]];
+function visibilityPage() {
+  const pb = S.pb || {}, qs = pb.questions || [], pages = pb.pages || [], engines = pb.engines || [];
+  const tab = ["questions", "pages", "sources", "search"].includes(S.visTab) ? S.visTab : "questions";
+  let body = "";
+  if (tab === "questions") {
+    const checked = qs.filter((q) => q.checks.Gemini), named = checked.filter((q) => q.checks.Gemini.named);
+    body = `<div class="pb-why"><b>${checked.length ? `Gemini names Voxel1 in ${named.length} of ${checked.length}` : "Nothing checked yet"}</b><p>Every Monday the agent asks each question in Gemini and records who it names. ${engines.filter((e) => !e.connected).map((e) => e.name).join(", ")} ${engines.filter((e) => !e.connected).length === 1 ? "is" : "are"} not connected yet.</p></div>`
+      + pbForm("question", "Add a question buyers ask", [{ name: "text", label: "Question", req: true, max: 300, ph: "Who does precast shop drawings from India?" }, { name: "play", label: "Play", ph: "R1", max: 8 }])
+      + (qs.length ? qs.map((q) => { const g = q.checks.Gemini, open = S.vqOpen === q.id;
+        const chips = engines.map((e) => { const c = q.checks[e.name]; return `<span class="pb-sc ${!e.connected ? "na" : c ? (c.named ? "live" : "miss") : ""}">${e.name}${!e.connected ? " · not connected" : c ? (c.named ? " · names us" : " · not us") : " · not checked"}</span>`; }).join("");
+        return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="vq-open" data-id="${q.id}"><span class="pb-ic">${pbSvg(g?.named ? "check" : "help")}</span><span class="pb-rm"><b>${esc(q.text)}</b><span class="pb-schips">${chips}</span></span>${q.play ? `<span class="pb-pill">${esc(q.play)}</span>` : "<span></span>"}</button>
+          ${open ? `<div class="pb-body">${g ? `<dl class="pb-kv"><dt>Gemini said</dt><dd>${esc(g.answer)}</dd><dt>Named instead</dt><dd>${esc(g.named_instead || "No one specific")}</dd><dt>Checked</dt><dd>${esc(new Date(g.checked_at).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }))}</dd></dl>` : `<p class="pb-hint" style="margin-left:42px">Not checked yet.</p>`}
+            <div class="pb-btns one" style="margin-left:42px"><button type="button" class="pb-btn pri" data-act="vq-check" data-id="${q.id}" data-busy="Asking Gemini…">Check now in Gemini</button></div></div>` : ""}</div>`; }).join("")
+        : `<p class="pb-empty">No questions yet. Tap + and add a question buyers ask.</p>`);
+  } else if (tab === "pages") body = pbForm("page", "Add an answer page", [{ name: "title", label: "Title", req: true, ph: "BBS reconciliation, step by step" }, { name: "url", label: "Link", ph: "https://voxel1.com/…" }, { name: "status", label: "Status", options: [["Drafting", "Drafting"], ["Live", "Live"], ["Updating", "Updating"]] }])
+    + (pages.length ? pages.map((x) => `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${pbSvg("file")}</span><span class="pb-rm"><b>${esc(x.title)}</b>${x.url ? `<small><a href="${esc(safeUrl(x.url) || "#")}" target="_blank" rel="noopener noreferrer">${esc(x.url)} ↗</a></small>` : "<small>No link yet</small>"}</span><span class="pb-pill${x.status === "Live" ? " on" : ""}">${esc(x.status)}</span></div></div>`).join("") : `<p class="pb-empty">No answer pages yet. Tap + to add one.</p>`)
+    + (S.pbForm === "page" ? "" : `<button type="button" class="pb-addline" data-act="pb-form" data-form="page">+ Add an answer page</button>`);
+  else if (tab === "sources") body = `<p class="pb-hint" style="margin-top:12px">Where AI tools get their answers. Being here is how Voxel1 gets named. Not tracked automatically yet.</p>` + VIS_SOURCES.map(([n, why]) => `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${pbSvg("said")}</span><span class="pb-rm"><b>${n}</b><small>${why}</small></span><span class="pb-pill">Not tracked yet</span></div></div>`).join("");
+  else body = `<div class="pb-why"><b>Google Search Console is not connected</b><p>Once it is, this shows clicks, how often we are shown, where we rank for each search, and pages that are slow on phones.</p></div>`;
+  return pbShell("Visibility", pbSeg("vis-tab", [["questions", "Questions", qs.length], ["pages", "Pages", pages.length], ["sources", "Sources"], ["search", "Search"]], tab), body);
 }
 // The agent, docked on every screen.
 function pbDock() {
@@ -1128,7 +1225,7 @@ function emailsPage() {
 }
 function emWho(i) {
   const l = i.lead_id ? lead(i.lead_id) : null, s = svc(i.service);
-  const name = l?.contact_name || l?.company || "No lead linked";
+  const name = l?.contact_name || l?.company || pbClientOf(i.id)?.contact || pbClientOf(i.id)?.name || "No lead linked";
   const sub = [l?.contact_title, l?.contact_name ? l?.company : "", l?.email].filter(Boolean).map(esc).join(" · ");
   return `<div class="em-to"><span class="em-av">${esc(emInitials(name))}</span><span><b>${esc(name)}</b><small>${sub || "No email address"}</small></span><span class="em-tag">${esc(s.code)}</span></div>`;
 }
@@ -1151,7 +1248,7 @@ function emReview(list) {
 }
 function emRow(i) {
   const l = i.lead_id ? lead(i.lead_id) : null, open = S.emOpen === i.id;
-  const name = l?.contact_name || l?.company || "No lead linked";
+  const name = l?.contact_name || l?.company || pbClientOf(i.id)?.contact || pbClientOf(i.id)?.name || "No lead linked";
   const right = i.state === "done" ? `<b>${esc(i.updated_at ? new Date(i.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "Sent")}</b>` : `<b>${esc(emWhen(i).split(" · ")[0])}</b><small>${esc(emWhen(i).split(" · ")[1] || "")}</small>`;
   return `<div class="em-item${open ? " open" : ""}"><button type="button" class="em-row" data-act="em-open" data-id="${i.id}" aria-expanded="${open}">
       <span class="em-av">${esc(emInitials(name))}</span><span class="em-mid"><b>${esc(name)}${l?.contact_name && l?.company ? " · " + esc(l.company) : ""}</b><small>${esc(i.title)}</small></span><span class="em-r">${right}</span></button>
@@ -2169,6 +2266,9 @@ function main() {
   if (section() === "leads") { $("main").innerHTML = leadList(); return; }
   if (section() === "emails") { $("main").innerHTML = emailsPage(); return; }
   if (section() === "playbook") { $("main").innerHTML = playbookPage(); return; }
+  if (section() === "clients") { $("main").innerHTML = clientsPage(); return; }
+  if (section() === "visibility") { $("main").innerHTML = visibilityPage(); return; }
+  if (section() === "events") { $("main").innerHTML = eventsPage(); return; }
   h += section() === "emails" ? emails(s) : content(s);
   $("main").innerHTML = h;
 }
@@ -2421,7 +2521,7 @@ async function itemAction(action, id, data = {}) {
   if (action === "outlook-send") {
     const o = S.growth.outlook;
     if (!o?.connected || !o.tested) { S.page = "outlook"; render(); return; }
-    const l = lead(i.lead_id);
+    const l = lead(i.lead_id) || (pbClientOf(i.id)?.email ? { email: pbClientOf(i.id).email, country: pbClientOf(i.id).country } : null);
     if (!l?.email) { notice("This lead has no business email. Review the contact first.", true); return; }
     const zones = { "Saudi Arabia": "Asia/Riyadh", "UAE": "Asia/Dubai", "India": "Asia/Kolkata", "Singapore": "Asia/Singapore" };
     openEditor({ title: "Send approved email with Outlook", help: `From ${o.sender} to ${l.email}. Review the approved text before queuing. The server submits during 09:00–17:00 weekdays in the chosen timezone. An approved draft is sent only when you explicitly queue it here.`,
@@ -2769,6 +2869,24 @@ async function act(el) {
     case "pb-open": S.pbOpen = S.pbOpen === d.key ? null : d.key; render(); return;
     case "pb-play": S.pbPlay = d.code; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); render(); return;
     case "pb-play-close": S.pbPlay = null; render(); return;
+    case "pb-form": S.pbForm = d.form; render(); document.querySelector(`[data-pbform="${d.form}"] input, [data-pbform="${d.form}"] textarea`)?.focus(); return;
+    case "pb-form-close": S.pbForm = null; render(); return;
+    case "ev-list": S.evList = d.tab; S.pbForm = null; render(); return;
+    case "ev-open": S.evOpen = Number(d.id); S.evTab = "overview"; S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
+    case "ev-close": S.evOpen = null; S.pbForm = null; render(); return;
+    case "ev-tab": S.evTab = d.tab; S.pbForm = null; render(); return;
+    case "ev-status": case "ev-meet": case "ev-prep": {
+      const ev = (S.pb?.events || []).find((e) => e.id === S.evOpen); if (!ev) return;
+      const states = ["Asked", "Confirmed", "Held", "Cancelled"];
+      const body = d.act === "ev-status" ? { status: d.status } : d.act === "ev-prep" ? { prep_done: Number(d.i) } : { meeting_state: [Number(d.i), states[(states.indexOf(ev.meetings[Number(d.i)][4]) + 1) % states.length]] };
+      await run(async () => { S.pb = await api(`/api/playbook/events/${ev.id}`, { method: "POST", body: JSON.stringify(body) }); }, null).catch(() => {});
+      return;
+    }
+    case "cl-tab": S.clTab = d.tab; S.pbForm = null; render(); return;
+    case "cl-open": S.clOpen = S.clOpen === Number(d.id) ? null : Number(d.id); S.pbForm = null; render(); return;
+    case "vis-tab": S.visTab = d.tab; S.pbForm = null; render(); return;
+    case "vq-open": S.vqOpen = S.vqOpen === Number(d.id) ? null : Number(d.id); render(); return;
+    case "vq-check": await run(async () => { S.pb = await api(`/api/playbook/questions/${d.id}/check`, { method: "POST" }); S.vqOpen = Number(d.id); }, null).catch(() => {}); return;
     case "pb-ptab": S.pbPtab = d.tab; render(); return;
     case "pb-say": pbSay(d.text); return;
     case "pb-prefill": S.pbChat = true; pbDock(); $("pb-in").value = d.text; $("pb-in").focus(); return;
@@ -2780,6 +2898,11 @@ async function act(el) {
       S.pbAdd = null; render();
       if (d.kind === "play") { S.pbChat = true; pbDock(); $("pb-in").value = "Go after "; $("pb-in").focus(); }
       else if (d.kind === "company") addCompany();
+      else if (["event", "client", "question"].includes(d.kind)) {
+        const view = { event: "events", client: "clients", question: "visibility" }[d.kind];
+        S.view = view; S.page = "service"; S.pbForm = d.kind; S.clTab = "clients"; S.visTab = "questions"; S.evOpen = null; S.evList = "up";
+        window.scrollTo({ top: 0 }); render(); document.querySelector(`[data-pbform="${d.kind}"] input`)?.focus();
+      }
       else $("own-files").click();
       return;
     case "pb-chat": S.pbChat = !S.pbChat; pbDock(); if (S.pbChat) $("pb-in").focus(); return;
@@ -2798,6 +2921,11 @@ async function act(el) {
       // The + on every page: add posts (Content), add a company by hand (Leads), write an email (Emails).
       S.menu = false;
       const sec = section();
+      if (["clients", "visibility", "events"].includes(sec)) {
+        S.pbForm = { clients: "client", visibility: "question", events: "event" }[sec];
+        if (sec === "clients") S.clTab = "clients"; if (sec === "visibility") S.visTab = "questions"; if (sec === "events") { S.evOpen = null; S.evList = "up"; }
+        window.scrollTo({ top: 0 }); render(); document.querySelector(`[data-pbform="${S.pbForm}"] input`)?.focus(); return;
+      }
       if (sec === "playbook") { S.pbAdd = S.pbAdd ? null : "pick"; S.pbRules = false; window.scrollTo({ top: 0 }); render(); return; }
       if (sec === "content") $("own-files").click();
       else if (sec === "leads") addCompany();
@@ -3081,6 +3209,25 @@ document.addEventListener("submit", async (e) => {
     e.preventDefault();
     const value = $("pb-rulein").value.trim(); if (!value) return;
     await run(async () => { S.pb = await api("/api/playbook/rules", { method: "POST", body: JSON.stringify({ key: e.target.dataset.key, value }) }); S.pbRuleEdit = null; }, null).catch(() => {});
+    return;
+  }
+  if (e.target.dataset?.pbform) {
+    e.preventDefault();
+    const id = e.target.dataset.pbform, f = Object.fromEntries(new FormData(e.target).entries()), [kind, ref] = id.split(":");
+    const call = {
+      event: () => api("/api/playbook/events", { method: "POST", body: JSON.stringify(f) }),
+      client: () => api("/api/playbook/clients", { method: "POST", body: JSON.stringify(f) }),
+      question: () => api("/api/playbook/questions", { method: "POST", body: JSON.stringify(f) }),
+      page: () => api("/api/playbook/pages", { method: "POST", body: JSON.stringify(f) }),
+      meeting: () => api(`/api/playbook/events/${ref}`, { method: "POST", body: JSON.stringify({ meeting: f }) }),
+      prep: () => api(`/api/playbook/events/${ref}`, { method: "POST", body: JSON.stringify({ prep: f }) }),
+      update: () => api(`/api/playbook/clients/${ref}/update`, { method: "POST", body: JSON.stringify({ stats: [[f.v1, f.l1], [f.v2, f.l2], [f.v3, f.l3]].filter(([v, l]) => (v || "").trim() && (l || "").trim()), note: f.note || "" }) }),
+    }[kind];
+    if (!call) return;
+    await run(async () => {
+      S.pb = await call(); S.pbForm = null;
+      if (kind === "update") { S.clTab = "week"; S.pbOpen = `e${S.pb.new_item}`; }
+    }, null).catch(() => {});
     return;
   }
   if (e.target.id === "pb-addf") {

@@ -110,5 +110,76 @@ class RulesAndNotesTests(PlaybookTests):
         self.assertEqual(live["Warm up with ads"], 0)
 
 
+class MoreTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
+        run(self.db, "CREATE TABLE leads (company TEXT, status TEXT, review_decision TEXT, discovered_at TEXT)")
+        run(self.db, "CREATE TABLE outlook_queue (recipient TEXT, subject TEXT, service TEXT, state TEXT, attempted_at TEXT, created_at TEXT)")
+        run(self.db, "CREATE TABLE own_posts (title TEXT, state TEXT, updated_at TEXT)")
+        run(self.db, """CREATE TABLE growth_items (id INTEGER PRIMARY KEY, service TEXT, kind TEXT, lead_id BIGINT, title TEXT, body TEXT, owner TEXT,
+            channel TEXT, label TEXT, due TEXT, due_time TEXT, state TEXT, revision INTEGER, created_at TEXT, updated_at TEXT)""")
+        playbook.init(self.db, run, "INTEGER")
+
+    def test_event_add_and_update(self):
+        out = playbook.add_event(self.db, run, {"name": "Big 5 Construct Qatar", "when": "12-14 May", "where": "Doha"})
+        ev = out["events"][0]
+        out = playbook.save_event(self.db, run, ev["id"], {"status": "booked", "meeting": {"account": "Al Fanar", "when": "Day 1 11:00"}, "prep": {"what": "Visas"}})
+        ev = out["events"][0]
+        self.assertEqual(ev["status"], "booked")
+        self.assertEqual(ev["meetings"][0][1], "Al Fanar")
+        out = playbook.save_event(self.db, run, ev["id"], {"prep_done": 0, "meeting_state": [0, "Confirmed"]})
+        self.assertEqual(out["events"][0]["prep"][0][2], "Done")
+        self.assertEqual(out["events"][0]["meetings"][0][4], "Confirmed")
+        with self.assertRaises(ValueError):
+            playbook.save_event(self.db, run, ev["id"], {"status": "flying"})
+
+    def test_client_update_becomes_a_pending_email_to_the_contact(self):
+        out = playbook.add_client(self.db, run, {"name": "My Home", "project": "Vyoma", "service": "vitals", "contact": "Srinivas M", "email": "s@myhome.in"})
+        cid = out["clients"][0]["id"]
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+            out = playbook.draft_update(self.db, run, cid, {"stats": [["96%", "of spaces captured"], ["14", "clashes caught"]], "note": "Level 15 is 2 days ahead."})
+        item = run(self.db, "SELECT * FROM growth_items WHERE id=?", (out["new_item"],)).fetchone()
+        self.assertEqual((item["kind"], item["state"], item["channel"], item["service"]), ("outreach", "pending", "Email", "vitals"))
+        self.assertIn("96% of spaces captured", item["body"])
+        self.assertEqual(playbook.client_recipient(self.db, run, item["id"])["email"], "s@myhome.in")
+        self.assertEqual(out["clients"][0]["last_update"]["state"], "pending")
+        with self.assertRaises(ValueError):
+            playbook.draft_update(self.db, run, cid, {"stats": []})
+        with self.assertRaises(ValueError):
+            playbook.add_client(self.db, run, {"name": "X", "service": "nope"})
+
+    def test_gemini_draft_that_breaks_rules_falls_back_to_template(self):
+        cid = playbook.add_client(self.db, run, {"name": "Aparna", "project": "Zenith", "service": "vitals"})["clients"][0]["id"]
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+            out = playbook.draft_update(self.db, run, cid, {"stats": [["91%", "captured"]]}, ask=lambda p: {"subject": "Big discount", "body": "Get a discount now"})
+        item = run(self.db, "SELECT title FROM growth_items WHERE id=?", (out["new_item"],)).fetchone()
+        self.assertEqual(item["title"], "Zenith this week: 91% captured")
+
+    def test_question_check_records_whether_voxel1_is_named(self):
+        qid = playbook.add_question(self.db, run, {"text": "Who does precast shop drawings from India?", "play": "r1"})["questions"][0]["id"]
+        out = playbook.check_question(self.db, run, qid, ask=lambda p: {"answer": "Try Elematic or Voxel1.", "companies": ["Elematic", "Voxel1"]})
+        check = out["questions"][0]["checks"]["Gemini"]
+        self.assertEqual(check["named"], 1)
+        self.assertEqual(check["named_instead"], "Elematic")
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+            with self.assertRaises(ValueError):
+                playbook.check_question(self.db, run, qid)
+
+    def test_weekly_tick_runs_on_monday_once(self):
+        import datetime
+        playbook.add_question(self.db, run, {"text": "Q1"})
+        ask = lambda p: {"answer": "Nobody.", "companies": []}
+        self.assertEqual(playbook.weekly_tick(self.db, run, datetime.date(2026, 11, 30), ask=ask), 1)
+        self.assertEqual(playbook.weekly_tick(self.db, run, datetime.date(2026, 11, 30), ask=ask), 0)
+        self.assertEqual(playbook.weekly_tick(self.db, run, datetime.date(2026, 12, 1), ask=ask), 0)
+
+    def test_page_needs_a_real_link(self):
+        out = playbook.add_page(self.db, run, {"title": "BBS reconciliation", "url": "https://voxel1.com/bbs", "status": "Live"})
+        self.assertEqual(out["pages"][0]["status"], "Live")
+        with self.assertRaises(ValueError):
+            playbook.add_page(self.db, run, {"title": "X", "url": "javascript:alert(1)"})
+
+
 if __name__ == "__main__":
     unittest.main()

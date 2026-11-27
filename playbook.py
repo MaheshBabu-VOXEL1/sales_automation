@@ -82,6 +82,7 @@ def init(db, run, identity):
             run(db, "INSERT INTO playbook_rules (key, label, value, asked, updated_at) VALUES (?, ?, ?, '', ?)", (key, label, value, stamp()))
     run(db, f"""CREATE TABLE IF NOT EXISTS agent_messages (
         id {identity} PRIMARY KEY, role TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL)""")
+    init_more(db, run, identity)
     if not run(db, "SELECT code FROM plays LIMIT 1").fetchone():
         for n, (code, off, name, offer, ch, accounts) in enumerate(SEED):
             run(db, "INSERT INTO plays (code, offering, name, offer, channels, status, accounts_json, position, updated_at) VALUES (?, ?, ?, ?, ?, 'live', ?, ?, ?)",
@@ -163,7 +164,7 @@ def add_note(db, run, payload):
 
 
 def snapshot(db, run):
-    return {"plays": plays(db, run), "feed": feed(db, run), "messages": messages(db, run), "rules": rules(db, run),
+    return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "messages": messages(db, run), "rules": rules(db, run),
             "steps": [{"phase": ph, "steps": [dict(zip(("day", "title", "what", "who", "channel", "live"), st)) for st in steps]} for ph, steps in STEPS],
             "agent_ready": bool(os.environ.get("GEMINI_API_KEY"))}
 
@@ -241,3 +242,228 @@ def chat(db, run, payload, waiting, ask=ask_gemini):
             reply = "I couldn't reach Gemini just now. Your message is saved; try again in a moment."
     run(db, "INSERT INTO agent_messages (role, text, created_at) VALUES ('agent', ?, ?)", (reply, stamp()))
     return snapshot(db, run)
+
+
+# ---------- Events, Clients, Visibility (27 Nov 2026) ----------
+SERVICES = ("bim", "vitals", "xim", "agents", "rebar", "training")
+EVENT_STATES = ("planned", "budget", "booked", "skipped", "done")
+PAGE_STATES = ("Drafting", "Live", "Updating")
+ENGINES = ("Gemini", "ChatGPT", "Perplexity", "Google AI")  # only Gemini is connected today
+
+
+def init_more(db, run, identity):
+    run(db, f"""CREATE TABLE IF NOT EXISTS pb_events (
+        id {identity} PRIMARY KEY, name TEXT NOT NULL, when_text TEXT NOT NULL DEFAULT '', where_text TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'Event', plays TEXT NOT NULL DEFAULT '', who TEXT NOT NULL DEFAULT '', cost TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'planned', result TEXT NOT NULL DEFAULT '',
+        meetings_json TEXT NOT NULL DEFAULT '[]', prep_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+    run(db, f"""CREATE TABLE IF NOT EXISTS pb_clients (
+        id {identity} PRIMARY KEY, name TEXT NOT NULL, project TEXT NOT NULL DEFAULT '', service TEXT NOT NULL,
+        contact TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT 'India', created_at TEXT NOT NULL)""")
+    run(db, f"""CREATE TABLE IF NOT EXISTS pb_client_updates (
+        id {identity} PRIMARY KEY, client_id BIGINT NOT NULL, item_id BIGINT NOT NULL, stats_json TEXT NOT NULL DEFAULT '[]',
+        note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
+    run(db, f"""CREATE TABLE IF NOT EXISTS pb_questions (
+        id {identity} PRIMARY KEY, text TEXT NOT NULL, play TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
+    run(db, f"""CREATE TABLE IF NOT EXISTS pb_checks (
+        id {identity} PRIMARY KEY, question_id BIGINT NOT NULL, engine TEXT NOT NULL, named INTEGER NOT NULL DEFAULT 0,
+        named_instead TEXT NOT NULL DEFAULT '', answer TEXT NOT NULL DEFAULT '', checked_at TEXT NOT NULL)""")
+    run(db, f"""CREATE TABLE IF NOT EXISTS pb_pages (
+        id {identity} PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Drafting', created_at TEXT NOT NULL)""")
+    run(db, """CREATE TABLE IF NOT EXISTS pb_ticks (name TEXT PRIMARY KEY, last TEXT NOT NULL)""")
+
+
+def _text(payload, key, limit, required=False):
+    value = payload.get(key) if isinstance(payload, dict) else None
+    if value is None:
+        value = ""
+    if not isinstance(value, str) or len(value) > limit or (required and not value.strip()):
+        raise ValueError(f"Enter {key.replace('_', ' ')} (up to {limit} characters).")
+    return value.strip()
+
+
+def _id(db, run, table, value):
+    if type(value) is not int or not run(db, f"SELECT id FROM {table} WHERE id=?", (value,)).fetchone():
+        raise ValueError("That record no longer exists. Refresh and try again.")
+    return value
+
+
+def more(db, run):
+    events = []
+    for r in run(db, "SELECT * FROM pb_events ORDER BY id DESC").fetchall():
+        e = dict(r)
+        e["meetings"], e["prep"] = json.loads(e.pop("meetings_json") or "[]"), json.loads(e.pop("prep_json") or "[]")
+        events.append(e)
+    clients = []
+    for r in run(db, "SELECT * FROM pb_clients ORDER BY id").fetchall():
+        c = dict(r)
+        last = run(db, """SELECT u.item_id, u.created_at, g.state FROM pb_client_updates u LEFT JOIN growth_items g ON g.id=u.item_id
+                          WHERE u.client_id=? ORDER BY u.id DESC LIMIT 1""", (c["id"],)).fetchone()
+        c["last_update"] = dict(last) if last else None
+        clients.append(c)
+    updates = {r["item_id"]: r["client_id"] for r in run(db, "SELECT item_id, client_id FROM pb_client_updates").fetchall()}
+    questions = []
+    for r in run(db, "SELECT * FROM pb_questions ORDER BY id").fetchall():
+        q = dict(r)
+        q["checks"] = {}
+        for c in run(db, "SELECT engine, named, named_instead, answer, checked_at FROM pb_checks WHERE question_id=? ORDER BY id", (q["id"],)).fetchall():
+            q["checks"][c["engine"]] = dict(c)
+        questions.append(q)
+    pages = [dict(r) for r in run(db, "SELECT * FROM pb_pages ORDER BY id DESC").fetchall()]
+    return {"events": events, "clients": clients, "client_updates": {str(k): v for k, v in updates.items()}, "questions": questions, "pages": pages,
+            "engines": [{"name": e, "connected": e == "Gemini" and bool(os.environ.get("GEMINI_API_KEY"))} for e in ENGINES]}
+
+
+# Events
+def add_event(db, run, payload):
+    name = _text(payload, "name", 200, True)
+    run(db, """INSERT INTO pb_events (name, when_text, where_text, kind, plays, who, cost, note, status, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?)""",
+        (name, _text(payload, "when", 120), _text(payload, "where", 120), _text(payload, "kind", 60) or "Event", _text(payload, "plays", 60),
+         _text(payload, "who", 120), _text(payload, "cost", 120), _text(payload, "note", 1000), stamp(), stamp()))
+    add_note(db, run, {"kind": "said", "text": f"Event added: {name}"})
+    return snapshot(db, run)
+
+
+def save_event(db, run, event_id, payload):
+    event_id = _id(db, run, "pb_events", event_id)
+    row = dict(run(db, "SELECT * FROM pb_events WHERE id=?", (event_id,)).fetchone())
+    meetings, prep = json.loads(row["meetings_json"]), json.loads(row["prep_json"])
+    if "status" in payload:
+        if payload["status"] not in EVENT_STATES:
+            raise ValueError("Choose a listed status.")
+        row["status"] = payload["status"]
+    if "result" in payload:
+        row["result"] = _text(payload, "result", 300)
+    if isinstance(payload.get("meeting"), dict):
+        m = payload["meeting"]
+        meetings.append([_text(m, "when", 60), _text(m, "account", 120, True), _text(m, "person", 120), _text(m, "play", 8).upper(), "Asked"])
+    if isinstance(payload.get("prep"), dict):
+        prep.append([_text(payload["prep"], "what", 120, True), _text(payload["prep"], "detail", 200), "To do"])
+    if isinstance(payload.get("prep_done"), int) and 0 <= payload["prep_done"] < len(prep):
+        prep[payload["prep_done"]][2] = "Done" if prep[payload["prep_done"]][2] != "Done" else "To do"
+    if isinstance(payload.get("meeting_state"), list) and len(payload["meeting_state"]) == 2:
+        i, state = payload["meeting_state"]
+        if type(i) is int and 0 <= i < len(meetings) and state in ("Asked", "Confirmed", "Held", "Cancelled"):
+            meetings[i][4] = state
+    run(db, "UPDATE pb_events SET status=?, result=?, meetings_json=?, prep_json=?, updated_at=? WHERE id=?",
+        (row["status"], row["result"], json.dumps(meetings), json.dumps(prep), stamp(), event_id))
+    return snapshot(db, run)
+
+
+# Clients and their weekly update
+def add_client(db, run, payload):
+    service = payload.get("service")
+    if service not in SERVICES:
+        raise ValueError("Choose the offering this client project uses.")
+    email = _text(payload, "email", 200)
+    if email and not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email):
+        raise ValueError("Enter a valid contact email, or leave it empty.")
+    name = _text(payload, "name", 120, True)
+    run(db, "INSERT INTO pb_clients (name, project, service, contact, email, country, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (name, _text(payload, "project", 120), service, _text(payload, "contact", 120), email, _text(payload, "country", 60) or "India", stamp()))
+    return snapshot(db, run)
+
+
+def _update_template(client, stats, note):
+    first = (client["contact"] or "").split(" ")[0] or "there"
+    nums = "\n".join(f"• {v} {l}" for v, l in stats)
+    subject = f"{client['project'] or client['name']} this week: {stats[0][0]} {stats[0][1]}"
+    body = f"Hi {first},\n\nHere is this week on {client['project'] or 'your project'}:\n{nums}\n\n{note}\n\nThe full detail is in your dashboard. Shall we keep 20 minutes for the monthly review?\n\nThe Voxel1 team"
+    return subject[:150], body
+
+
+def draft_update(db, run, client_id, payload, ask=None):
+    client_id = _id(db, run, "pb_clients", client_id)
+    client = dict(run(db, "SELECT * FROM pb_clients WHERE id=?", (client_id,)).fetchone())
+    stats = payload.get("stats") if isinstance(payload, dict) else None
+    if not isinstance(stats, list) or not 1 <= len(stats) <= 3 or not all(isinstance(x, list) and len(x) == 2 and all(isinstance(y, str) and 0 < len(y.strip()) <= 60 for y in x) for x in stats):
+        raise ValueError("Give one to three numbers, each with a short label.")
+    stats = [[v.strip(), l.strip()] for v, l in stats]
+    note = _text(payload, "note", 600)
+    subject, body = _update_template(client, stats, note)
+    if os.environ.get("GEMINI_API_KEY") and ask is not False:
+        try:
+            answer = (ask or ask_gemini)(
+                "Write a short weekly update email from Voxel1 to an existing client. Use only these facts; invent nothing. "
+                "Under 110 words: a greeting by first name, two or three short lines on what changed this week using the numbers, "
+                "one line on the value it brought them, one easy question (for example the monthly review). No prices, no discounts, "
+                "no case studies. Sign off as 'The Voxel1 team'. Return JSON with subject (under 90 characters) and body (plain text).\n"
+                + json.dumps({"client": client["name"], "project": client["project"], "contact": client["contact"], "numbers": stats, "note": note}, ensure_ascii=False))
+            s2, b2 = str(answer.get("subject") or "").strip(), str(answer.get("body") or "").strip()
+            import ai_draft
+            if s2 and b2 and not ai_draft.check_rules(s2, b2):
+                subject, body = s2[:150], b2[:2500]
+        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError, AttributeError):
+            pass  # the plain template stands
+    cur = run(db, """INSERT INTO growth_items (service, kind, lead_id, title, body, owner, channel, label, due, due_time, state, revision, created_at, updated_at)
+                     VALUES (?, 'outreach', NULL, ?, ?, '', 'Email', 'Account', '', '', 'pending', 1, ?, ?) RETURNING id""",
+              (client["service"], subject, body, stamp(), stamp()))
+    item_id = cur.fetchone()["id"]
+    run(db, "INSERT INTO pb_client_updates (client_id, item_id, stats_json, note, created_at) VALUES (?, ?, ?, ?, ?)",
+        (client_id, item_id, json.dumps(stats), note, stamp()))
+    out = snapshot(db, run)
+    out["new_item"] = item_id
+    return out
+
+
+def client_recipient(db, run, item_id):
+    """The contact a client update goes to (Outlook sends it like any approved email)."""
+    row = run(db, "SELECT c.email, c.country FROM pb_client_updates u JOIN pb_clients c ON c.id=u.client_id WHERE u.item_id=?", (item_id,)).fetchone()
+    return dict(row) if row and row["email"] else None
+
+
+# Visibility: questions buyers ask, checked in Gemini (other AI tools are not connected yet)
+def add_question(db, run, payload):
+    text = _text(payload, "text", 300, True)
+    run(db, "INSERT INTO pb_questions (text, play, created_at) VALUES (?, ?, ?)", (text, _text(payload, "play", 8).upper(), stamp()))
+    return snapshot(db, run)
+
+
+def check_question(db, run, question_id, ask=None):
+    question_id = _id(db, run, "pb_questions", question_id)
+    if not os.environ.get("GEMINI_API_KEY") and ask is None:
+        raise ValueError("Gemini is not connected (GEMINI_API_KEY is not set), so nothing was checked.")
+    text = run(db, "SELECT text FROM pb_questions WHERE id=?", (question_id,)).fetchone()["text"]
+    answer = (ask or ask_gemini)("A buyer asks you this question. Answer it as you normally would, naming the companies or tools you would "
+                                 "recommend. Return JSON: {\"answer\": string under 120 words, \"companies\": [names you named]}.\n"
+                                 "Question: " + json.dumps(text, ensure_ascii=False))
+    said = str(answer.get("answer") or "")[:1200] if isinstance(answer, dict) else ""
+    companies = [str(c)[:80] for c in (answer.get("companies") or []) if isinstance(c, str)] if isinstance(answer, dict) else []
+    named = int("voxel1" in said.lower().replace(" ", "") or any("voxel1" in c.lower().replace(" ", "") for c in companies))
+    instead = ", ".join(c for c in companies if "voxel1" not in c.lower().replace(" ", ""))[:300]
+    run(db, "INSERT INTO pb_checks (question_id, engine, named, named_instead, answer, checked_at) VALUES (?, 'Gemini', ?, ?, ?, ?)",
+        (question_id, named, instead, said, stamp()))
+    return snapshot(db, run)
+
+
+def add_page(db, run, payload):
+    status = payload.get("status") or "Drafting"
+    if status not in PAGE_STATES:
+        raise ValueError("Choose a listed status.")
+    url = _text(payload, "url", 300)
+    if url and not re.fullmatch(r"https?://\S+", url):
+        raise ValueError("Enter a full link starting with https://, or leave it empty.")
+    run(db, "INSERT INTO pb_pages (title, url, status, created_at) VALUES (?, ?, ?, ?)", (_text(payload, "title", 200, True), url, status, stamp()))
+    return snapshot(db, run)
+
+
+def weekly_tick(db, run, today=None, ask=None):
+    """Mondays (once a week): ask Gemini every tracked question. Capped at 20 questions."""
+    import datetime
+    day = today or datetime.date.today()
+    if day.weekday() != 0 or (not os.environ.get("GEMINI_API_KEY") and ask is None):
+        return 0
+    week = day.isoformat()
+    if run(db, "SELECT last FROM pb_ticks WHERE name='visibility'").fetchone() and run(db, "SELECT last FROM pb_ticks WHERE name='visibility'").fetchone()["last"] == week:
+        return 0
+    run(db, "DELETE FROM pb_ticks WHERE name='visibility'")
+    run(db, "INSERT INTO pb_ticks (name, last) VALUES ('visibility', ?)", (week,))
+    n = 0
+    for q in run(db, "SELECT id FROM pb_questions ORDER BY id LIMIT 20").fetchall():
+        try:
+            check_question(db, run, q["id"], ask=ask)
+            n += 1
+        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError):
+            continue
+    return n

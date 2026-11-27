@@ -168,10 +168,18 @@ def queue(api, payload):
             raise ValueError("Review and approve the current email draft before sending.")
         if growth.is_paused(db, api.run, item["service"]):
             raise ValueError("Resume this workspace before queuing email.")
-        lead = api.run(db, "SELECT * FROM leads WHERE id=? AND service=?", (item["lead_id"], item["service"])).fetchone()
-        if not lead or lead["review_decision"] != "active" or lead["status"] == "not_interested":
-            raise ValueError("This lead is inactive or not interested.")
-        recipient = str(lead["email"] or "").strip()
+        client = None
+        if item["lead_id"] is None:
+            import playbook
+            client = playbook.client_recipient(db, api.run, item["id"])
+            if not client:
+                raise ValueError("This email has no lead or client contact to send to.")
+            recipient = client["email"].strip()
+        else:
+            lead = api.run(db, "SELECT * FROM leads WHERE id=? AND service=?", (item["lead_id"], item["service"])).fetchone()
+            if not lead or lead["review_decision"] != "active" or lead["status"] == "not_interested":
+                raise ValueError("This lead is inactive or not interested.")
+            recipient = str(lead["email"] or "").strip()
         if not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", recipient) or payload.get("recipient") != recipient:
             raise ValueError("Confirm the lead's current business email address.")
         if payload.get("permission_confirmed") is not True:
@@ -251,6 +259,11 @@ def tick(api, instant=None):
                 continue
             item = api.run(db, "SELECT * FROM growth_items WHERE id=?", (job["item_id"],)).fetchone()
             lead = api.run(db, "SELECT * FROM leads WHERE id=?", (item["lead_id"] if item else -1,)).fetchone()
+            if item and item["lead_id"] is None:
+                # A client update: it goes to the client project's contact, checked again at send time.
+                import playbook
+                client = playbook.client_recipient(db, api.run, item["id"])
+                lead = {"email": client["email"], "review_decision": "active", "status": "client"} if client else None
             if not item or item["state"] != "approved" or item["revision"] != job["revision"] or not lead or lead["email"] != job["recipient"] or lead["review_decision"] != "active" or lead["status"] == "not_interested":
                 api.run(db, "UPDATE outlook_queue SET state='cancelled', result='Draft or lead changed; review and queue again.' WHERE id=? AND state='queued'", (job["id"],))
                 continue

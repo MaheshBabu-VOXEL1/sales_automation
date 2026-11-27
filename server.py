@@ -1216,6 +1216,27 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(502, {"error": str(exc)})
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
+        if parts[:2] == ["api", "playbook"] and len(parts) in (3, 4, 5) and parts[2] in ("events", "clients", "questions", "pages"):
+            # Events, client projects and their weekly update, questions buyers ask (checked in Gemini), answer pages.
+            try:
+                payload = self.read_json() if int(self.headers.get("Content-Length", "0") or 0) else {}
+                with connect() as db:
+                    kind, rest = parts[2], parts[3:]
+                    if not rest:
+                        out = {"events": playbook.add_event, "clients": playbook.add_client, "questions": playbook.add_question, "pages": playbook.add_page}[kind](db, run, payload)
+                    elif kind == "events" and len(rest) == 1 and rest[0].isdigit():
+                        out = playbook.save_event(db, run, int(rest[0]), payload)
+                    elif kind == "clients" and rest[1:] == ["update"] and rest[0].isdigit():
+                        out = playbook.draft_update(db, run, int(rest[0]), payload)
+                    elif kind == "questions" and rest[1:] == ["check"] and rest[0].isdigit():
+                        out = playbook.check_question(db, run, int(rest[0]))
+                    else:
+                        return self.respond(404, {"error": "Unknown action."})
+                    return self.respond(200, out)
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
+            except (urllib.error.URLError, TimeoutError):
+                return self.respond(502, {"error": "Gemini could not be reached. Try again in a minute."})
         if parts[:2] == ["api", "playbook"] and parts[2:] in (["rules"], ["notes"]):
             try:
                 payload = self.read_json()
@@ -1579,6 +1600,11 @@ def record_heartbeat(error: str = "") -> None:
         logging.exception("Could not record the worker heartbeat.")
 
 
+def _playbook_tick() -> None:
+    with connect() as db:
+        playbook.weekly_tick(db, run)
+
+
 def worker_tick() -> None:
     """One planning pass. Each step runs on its own so one failure does not skip the others."""
     import content_rhythm
@@ -1597,6 +1623,7 @@ def worker_tick() -> None:
     # Gemini chooses which published post should get the next ad, when the choice changes (nothing is spent).
     import ad_plan
     steps.append(("ad_plan.gemini_tick", lambda: ad_plan.gemini_tick(sys.modules[__name__])))
+    steps.append(("playbook.weekly_tick", _playbook_tick))
     failed = []
     for name, step in steps:
         try:
