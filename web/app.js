@@ -1226,7 +1226,8 @@ function emailsPage() {
 function emWho(i) {
   const l = i.lead_id ? lead(i.lead_id) : null, s = svc(i.service);
   const name = l?.contact_name || l?.company || pbClientOf(i.id)?.contact || pbClientOf(i.id)?.name || "No lead linked";
-  const sub = [l?.contact_title, l?.contact_name ? l?.company : "", l?.email].filter(Boolean).map(esc).join(" · ");
+  const cl = !l ? pbClientOf(i.id) : null;
+  const sub = (cl ? [cl.name, cl.project, cl.email] : [l?.contact_title, l?.contact_name ? l?.company : "", l?.email]).filter(Boolean).map(esc).join(" · ");
   return `<div class="em-to"><span class="em-av">${esc(emInitials(name))}</span><span><b>${esc(name)}</b><small>${sub || "No email address"}</small></span><span class="em-tag">${esc(s.code)}</span></div>`;
 }
 function emReview(list) {
