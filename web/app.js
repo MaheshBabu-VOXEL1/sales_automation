@@ -1166,18 +1166,22 @@ function pbRulesView(pb) {
 // so each note is one tap: it opens their profile and copies the text; the step is recorded here.
 const LI_STEP = { to_connect: "To connect", request_sent: "Request sent", connected: "Connected", talking: "Talking", moved: "Moved to email", dropped: "Dropped" };
 function pbLinkedinList(only) {
-  const li = S.pb?.linkedin || { items: [], waiting: 0, cap: 0 }, open = only || li.items.filter((x) => !["moved", "dropped"].includes(x.stage));
-  const card = (x) => {
-    const step = x.stage, act = (stage, label, pri) => `<button type="button" class="pb-btn${pri ? " pri" : ""}" data-act="li-step" data-id="${x.lead_id}" data-step="${stage}" data-busy="…">${label}</button>`;
+  const li = S.pb?.linkedin || { items: [], waiting: 0, cap: 0 }, list = only || li.items.filter((x) => !["moved", "dropped"].includes(x.stage));
+  const why = (x) => (x.why || "").split(", ").filter((w) => w && w !== x.contact_title).join(" · ");
+  const row = (x) => {
+    const open = S.liOpen === x.lead_id, play = S.pb?.lead_plays?.[String(x.lead_id)], step = x.stage;
+    const link = (stage, label) => `<button type="button" class="pb-link" data-act="li-step" data-id="${x.lead_id}" data-step="${stage}" data-busy="…">${label}</button>`;
+    const main = (attrs, label) => `<button type="button" class="pb-btn pri pb-act" ${attrs} data-busy="…">${label}</button>`;
     let body = "";
-    if (step === "to_connect") body = `<p class="pb-linote">${esc(x.note)}</p><div class="pb-btns"><button type="button" class="pb-btn" data-act="li-step" data-id="${x.lead_id}" data-step="skipped">Skip</button><button type="button" class="pb-btn pri" data-act="li-open" data-id="${x.lead_id}" data-busy="…">Open LinkedIn, copy note</button></div>`;
-    else if (step === "request_sent") body = `<div class="pb-btns">${act("dropped", "No answer")}${act("connected", "They accepted", true)}</div>`;
-    else if (step === "connected") body = `<p class="pb-linote">${esc(x.message)}</p><div class="pb-btns one"><button type="button" class="pb-btn pri" data-act="li-msg" data-id="${x.lead_id}" data-busy="…">Open LinkedIn, copy message</button></div>`;
-    else body = `<form class="pb-form" data-pbform="liemail:${x.lead_id}"><label><span>Their email, once they share it</span><input name="email" type="email" required placeholder="name@company.com"></label><div class="pb-btns"><button type="button" class="pb-btn" data-act="li-step" data-id="${x.lead_id}" data-step="dropped">Not interested</button><button type="submit" class="pb-btn pri">Move to email</button></div></form>`;
-    return `<div class="pb-rrow"><div class="pb-rhead"><span class="pb-rmain"><b>${esc(x.contact_name || "Someone")} · ${esc(x.company)}</b><small class="pb-rval">${esc([x.contact_title, x.country].filter(Boolean).join(" · "))}</small><small class="pb-ruse">Why: ${esc(x.why || "promising")}</small></span>${only ? "" : `<span class="pb-sc">${LI_STEP[step] || step}</span>`}</div><div class="pb-rbody">${body}</div></div>`;
+    if (open && step === "to_connect") body = `<p class="pb-linote">${esc(x.note)}</p><div class="pb-actrow">${link("skipped", "Skip")}${main(`data-act="li-open" data-id="${x.lead_id}"`, "Connect")}</div><p class="pb-hint">Connect opens their LinkedIn profile with this note copied.</p>`;
+    else if (open && step === "request_sent") body = `<div class="pb-actrow">${link("dropped", "No answer")}${main(`data-act="li-step" data-id="${x.lead_id}" data-step="connected"`, "Accepted")}</div>`;
+    else if (open && step === "connected") body = `<p class="pb-linote">${esc(x.message)}</p><div class="pb-actrow">${link("dropped", "Not interested")}${main(`data-act="li-msg" data-id="${x.lead_id}"`, "Send message")}</div><p class="pb-hint">Send message opens LinkedIn with this text copied.</p>`;
+    else if (open) body = `<form class="pb-form" data-pbform="liemail:${x.lead_id}"><label><span>Their email, once they share it</span><input name="email" type="email" required placeholder="name@company.com"></label><div class="pb-actrow" style="grid-column:1/-1">${link("dropped", "Not interested")}<button type="submit" class="pb-btn pri pb-act">Move to email</button></div></form>`;
+    const sub = [x.contact_title, x.country].filter(Boolean).join(" · "), w = why(x);
+    return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="li-row" data-id="${x.lead_id}" aria-expanded="${open}"><span class="pb-ic">${pbSvg("lead")}</span><span class="pb-rm"><b>${esc(x.contact_name || "Someone")} · ${esc(x.company)}</b><small>${esc(sub)}${w ? ` · ${esc(w)}` : ""}</small></span>${play ? `<span class="pb-pill">${esc(play)}</span>` : `<span class="pb-chev">›</span>`}</button>${body ? `<div class="pb-body">${body}</div>` : ""}</div>`;
   };
-  return `<p class="pb-hint" style="margin:4px 0 10px">Promising leads with no email or phone. Up to ${li.cap} new requests a day${li.waiting ? `; ${li.waiting} more wait for the next days` : ""}.</p>`
-    + (open.length ? open.map(card).join("") : `<p class="pb-empty">No one here right now.</p>`);
+  return `<p class="pb-hint" style="margin:4px 0 6px">Promising leads with no email or phone. Up to ${li.cap} new requests a day${li.waiting ? `; ${li.waiting} more wait for the next days` : ""}. Tap a person to see the note.</p>`
+    + (list.length ? list.map(row).join("") : `<p class="pb-empty">No one here right now.</p>`);
 }
 // ---------- Clients, Visibility, Events (27 Nov 2026) ----------
 const pbClientOf = (itemId) => { const cid = S.pb?.client_updates?.[String(itemId)]; return cid ? (S.pb.clients || []).find((c) => c.id === cid) : null; };
@@ -1397,10 +1401,14 @@ function emailsPage() {
 }
 function phoneCard(l, ch) {
   const phone = String(l.contact_phone || l.phone), digits = phone.replace(/[^\d+]/g, ""), done = touchOf(l.id, ch), play = S.pb?.lead_plays?.[String(l.id)];
-  const head = `<div class="pb-rhead"><span class="pb-rmain"><b>${esc(l.contact_name || l.company)}${l.contact_name ? ` · ${esc(l.company)}` : ""}</b><small class="pb-rval">${esc([l.contact_title, l.country, phone].filter(Boolean).join(" · "))}</small>${play ? `<small class="pb-ruse">Play ${esc(play)}</small>` : ""}</span>${done ? `<span class="pb-sc">${esc({ sent: "Messaged", spoke: "Spoke", no_answer: "No answer" }[done.state] || done.state)}</span>` : ""}</div>`;
-  if (ch === "whatsapp") return `<div class="pb-rrow">${head}<div class="pb-rbody"><p class="pb-linote">${esc(waMessage(l))}</p>${done ? `<button type="button" class="pb-link" data-act="touch" data-id="${l.id}" data-ch="whatsapp" data-state="">Move back to To message</button>` : `<div class="pb-btns one"><button type="button" class="pb-btn pri" data-act="wa-open" data-id="${l.id}" data-busy="…">Open WhatsApp with this message</button></div>`}</div></div>`;
-  return `<div class="pb-rrow">${head}<div class="pb-rbody"><div class="pb-btns"><a class="pb-btn pri" style="display:grid;place-items:center;text-decoration:none" href="tel:${esc(digits)}">Call</a><span></span></div>
-    <div class="pb-btns" style="margin-top:8px"><button type="button" class="pb-btn" data-act="touch" data-id="${l.id}" data-ch="call" data-state="no_answer" data-busy="…">No answer</button><button type="button" class="pb-btn" data-act="touch" data-id="${l.id}" data-ch="call" data-state="spoke" data-busy="…">Spoke to them</button></div></div></div>`;
+  const key = `${ch}${l.id}`, open = S.phOpen === key;
+  const state = done ? ({ sent: "Messaged", spoke: "Spoke", no_answer: "No answer" }[done.state] || done.state) : "";
+  let body = "";
+  if (open && ch === "whatsapp") body = done ? `<div class="pb-actrow"><button type="button" class="pb-link" data-act="touch" data-id="${l.id}" data-ch="whatsapp" data-state="" data-busy="…">Move back</button><span></span></div>`
+    : `<p class="pb-linote">${esc(waMessage(l))}</p><div class="pb-actrow"><span></span><button type="button" class="pb-btn pri pb-act" data-act="wa-open" data-id="${l.id}" data-busy="…">Send on WhatsApp</button></div><p class="pb-hint">Opens WhatsApp with this message.</p>`;
+  if (open && ch === "call") body = `<div class="pb-actrow"><button type="button" class="pb-link" data-act="touch" data-id="${l.id}" data-ch="call" data-state="no_answer" data-busy="…">No answer</button><a class="pb-btn pri pb-act" href="tel:${esc(digits)}">Call ${esc(phone)}</a></div>
+    <div class="pb-actrow" style="margin-top:6px"><span></span><button type="button" class="pb-link" data-act="touch" data-id="${l.id}" data-ch="call" data-state="spoke" data-busy="…">Mark as spoken to</button></div>`;
+  return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="ph-row" data-key="${key}" aria-expanded="${open}"><span class="pb-ic">${pbSvg(ch === "call" ? "lead" : "said")}</span><span class="pb-rm"><b>${esc(l.contact_name || l.company)}${l.contact_name ? ` · ${esc(l.company)}` : ""}</b><small>${esc([l.contact_title, l.country].filter(Boolean).join(" · "))}</small></span>${state ? `<span class="pb-pill${done.state === "no_answer" ? "" : " on"}">${esc(state)}</span>` : play ? `<span class="pb-pill">${esc(play)}</span>` : `<span class="pb-chev">›</span>`}</button>${body ? `<div class="pb-body">${body}</div>` : ""}</div>`;
 }
 function contentPage() {
   const sub = subOf();
@@ -3094,6 +3102,8 @@ async function act(el) {
       await run(async () => { S.pb = await api(`/api/playbook/events/${ev.id}`, { method: "POST", body: JSON.stringify(body) }); }, null).catch(() => {});
       return;
     }
+    case "ph-row": S.phOpen = S.phOpen === d.key ? null : d.key; render(); return;
+    case "li-row": S.liOpen = S.liOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "li-step": await run(async () => { S.pb = await api(`/api/playbook/linkedin/${d.id}`, { method: "POST", body: JSON.stringify({ stage: d.step }) }); }, null).catch(() => {}); return;
     case "li-open": case "li-msg": {
       const x = (S.pb?.linkedin?.items || []).find((y) => String(y.lead_id) === d.id); if (!x) return;

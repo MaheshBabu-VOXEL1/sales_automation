@@ -2165,3 +2165,13 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 .pb-revdock { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--pb-dock-h, 110px) + 10px); z-index: 44; display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; width: min(520px, calc(100% - 24px)); padding: 8px; border: 1px solid var(--v-line); border-radius: 18px; background: rgba(255,255,255,.95); box-shadow: 0 10px 30px rgba(15,23,42,.12); box-sizing: border-box; }
 .pb-revdock .pb-btn { height: 48px; font-size: 15.5px; }
 .pb-done { margin-top: 40px; text-align: center; } .pb .pb-done b { font-size: 22px; } .pb-done p { margin: 8px 0 20px; color: var(--v-ink-2); font-size: 14px; line-height: 20px; }
+
+/* Buttons never wrap; one action row: a quiet link on the left, one main button on the right (27 Nov 2026) */
+.pb-btn, .pb-act { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pb-actrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
+.pb-act { height: 40px; padding: 0 18px; border-radius: 12px; font-size: 14.5px; display: inline-grid; place-items: center; text-decoration: none; }
+.pb-blk.open > .pb-it { padding-bottom: 6px; }
+.pb-blk .pb-body .pb-linote { margin-left: 42px; } .pb-blk .pb-body .pb-actrow, .pb-blk .pb-body > .pb-hint { margin-left: 42px; }
+
+.pb-chev { display: inline-block; width: 16px; text-align: center; transform-origin: 50% 50%; }
+.pb-it { overflow: hidden; }
