@@ -1105,18 +1105,18 @@ function playbookPage() {
 function pbRulesView(pb) {
   const all = pb.rules || [], areas = pb.rule_areas || [...new Set(all.map((r) => r.area))];
   const rowOf = (r) => {
-    const editing = S.pbRuleEdit === r.key, fixed = r.kind === "fixed";
-    const sw = fixed ? `<span class="pb-sc">Always on</span>` : `<button type="button" class="pb-switch${r.on ? " on" : ""}" role="switch" aria-checked="${r.on}" aria-label="${esc(r.label)}" data-act="pb-rule-on" data-key="${esc(r.key)}" data-on="${r.on ? "0" : "1"}" data-busy="…"><i></i></button>`;
-    const multi = ["workweek", "pauses"].includes(r.kind) || (r.kind === "text" && r.value.length > 60);
+    const editing = S.pbRuleEdit === r.key, fixed = r.kind === "fixed", toggle = r.kind === "toggle";
+    const sw = fixed ? `<span class="pb-sc">Standing rule</span>` : r.kind !== "toggle" ? `<button type="button" class="pb-link" data-act="pb-rule-edit" data-key="${esc(r.key)}">Edit</button>` : `<button type="button" class="pb-switch${r.on ? " on" : ""}" role="switch" aria-checked="${r.on}" aria-label="${esc(r.label)}" data-act="pb-rule-on" data-key="${esc(r.key)}" data-on="${r.on ? "0" : "1"}" data-busy="…"><i></i></button>`;
+    const multi = ["workweek", "pauses", "hours"].includes(r.kind) || (r.kind === "text" && r.value.length > 60);
     const input = r.kind === "number" ? `<input id="pb-rulein" inputmode="numeric" maxlength="4" value="${esc(r.value)}" autocomplete="off">`
-      : multi ? `<textarea id="pb-rulein" rows="${r.kind === "pauses" || r.kind === "workweek" ? 3 : 2}" maxlength="600" placeholder="${r.kind === "pauses" ? "2027-02-08 to 2027-03-09: Saudi Arabia, UAE, Qatar" : ""}">${esc(r.value)}</textarea>`
+      : multi ? `<textarea id="pb-rulein" rows="${["pauses", "workweek", "hours"].includes(r.kind) ? 3 : 2}" maxlength="600" placeholder="${r.kind === "pauses" ? "2027-02-08 to 2027-03-09: Saudi Arabia, UAE, Qatar" : ""}">${esc(r.value)}</textarea>`
       : `<input id="pb-rulein" maxlength="600" value="${esc(r.value)}" autocomplete="off">`;
-    return `<div class="pb-rrow${editing ? " open" : ""}${r.on ? "" : " off"}"><div class="pb-rhead"><button type="button" class="pb-rmain" data-act="${fixed ? "pb-rule-why" : "pb-rule-edit"}" data-key="${esc(r.key)}"><b>${esc(r.label)}</b><small class="pb-rval">${esc(r.value || "None")}</small><small class="pb-ruse">Used by ${esc(r.used_by)}</small></button>${sw}</div>
+    return `<div class="pb-rrow${editing ? " open" : ""}${r.on ? "" : " off"}"><div class="pb-rhead"><button type="button" class="pb-rmain" data-act="${fixed || toggle ? "pb-rule-why" : "pb-rule-edit"}" data-key="${esc(r.key)}"><b>${esc(r.label)}</b><small class="pb-rval">${esc(r.value || "None")}</small><small class="pb-ruse">Used by ${esc(r.used_by)}</small></button>${sw}</div>
       ${editing ? `<form class="pb-redit" id="pb-rulef" data-key="${esc(r.key)}">${input}<div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-rule-cancel">Cancel</button><button type="submit" class="pb-btn pri">Save</button></div></form>` : ""}
       ${editing || S.pbRuleOpen === r.key ? `<div class="pb-rbody"><p>${esc(r.why)}</p>${r.url ? `<p class="pb-rsrc"><a href="${esc(safeUrl(r.url) || "#")}" target="_blank" rel="noopener noreferrer">Source ↗</a></p>` : ""}</div>` : ""}</div>`;
   };
   return `<section class="pb-rules"><div class="pb-rules-h"><b>Rules</b><button type="button" class="pb-link" data-act="pb-rules">Close</button></div>
-    <p class="pb-hint" style="margin:0 0 6px">The agents follow these when they write and send. Tap a rule to change it; use the switch to turn it off.</p>
+    <p class="pb-hint" style="margin:0 0 6px">The agents follow these when they write and send. Tap a setting to change it. Only optional behaviours have an on/off switch.</p>
     ${areas.map((area) => { const list = all.filter((r) => r.area === area), open = S.pbRuleArea === area;
       return `<div class="pb-rarea${open ? " open" : ""}"><button type="button" class="pb-rarea-h" data-act="pb-rule-area" data-area="${esc(area)}"><b>${esc(area)}</b><small>${list.length} ${list.length === 1 ? "rule" : "rules"}${list.some((r) => !r.on) ? ` · ${list.filter((r) => !r.on).length} off` : ""}</small><span class="pb-chev">›</span></button>${open ? list.map(rowOf).join("") : ""}</div>`; }).join("")}</section>`;
 }

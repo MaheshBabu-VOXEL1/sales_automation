@@ -138,7 +138,7 @@ def rules(db, run):
         value = r["value"] if r["kind"] == "fixed" else row.get("value", r["value"])
         if r["kind"] == "number" and not re.fullmatch(r"\d{1,4}", str(value or "")):
             value = r["value"]  # an old non-number value falls back to the default
-        on = True if r["kind"] == "fixed" else bool(row.get("on_", 1))
+        on = bool(row.get("on_", 1)) if r["kind"] == "toggle" else True
         out.append({**r, "value": value, "on": on})
     return out
 
@@ -150,9 +150,8 @@ def rule(db, run, key):
 
 
 def rule_int(db, run, key, default):
-    on, value = rule(db, run, key)
     try:
-        return int(value) if on else default
+        return int(rule(db, run, key)[1])
     except (TypeError, ValueError):
         return default
 
@@ -164,11 +163,28 @@ def writer_rules(db, run, writer):
     return ("Voxel1 rules (follow all of them):\n" + "\n".join(lines)) if lines else ""
 
 
-def parse_hours(value):
-    m = re.fullmatch(r"\s*(\d{1,2})(?::00)?\s*[–-]\s*(\d{1,2})(?::00)?\s*", value or "")
+def _span(text):
+    m = re.fullmatch(r"\s*(\d{1,2})(?::00)?\s*[–-]\s*(\d{1,2})(?::00)?\s*", text or "")
     if not m or not 0 <= int(m.group(1)) < int(m.group(2)) <= 24:
         raise ValueError("Write sending hours like 09:00–17:00.")
     return int(m.group(1)), int(m.group(2))
+
+
+def parse_hours(value):
+    """Lines like '10:00–16:00: Saudi Arabia, Qatar' plus '09:00–17:00: everywhere else' (a bare '09:00–17:00' means everywhere).
+    Returns (default hours, {zone: hours})."""
+    default, by_zone = (9, 17), {}
+    for line in [x for x in (value or "").splitlines() if x.strip()]:
+        m = re.fullmatch(r"\s*(\d{1,2}(?::00)?\s*[–-]\s*\d{1,2}(?::00)?)\s*(?::\s*(.*))?", line)
+        if not m:
+            raise ValueError("Each line is hours, then a colon and countries, e.g. 10:00–16:00: Saudi Arabia, Qatar.")
+        span, where = _span(m.group(1)), (m.group(2) or "").strip()
+        if not where or where.lower() in ("everywhere else", "everywhere", "all", "others", "rest"):
+            default = span
+        else:
+            for z in _countries(where):
+                by_zone[z] = span
+    return default, by_zone
 
 
 def _days(text):
@@ -230,18 +246,18 @@ def parse_pauses(value):
 def send_rules(db, run):
     """Everything the sender checks before an email goes out."""
     r = {x["key"]: x for x in rules(db, run)}
-    hours = parse_hours(r["send_hours"]["value"]) if r["send_hours"]["on"] else (0, 24)
-    default, by_zone = parse_workweek(r["workweek"]["value"]) if r["workweek"]["on"] else (set(range(7)), {})
-    return {"hours": hours, "default_days": default, "days": by_zone, "pauses": parse_pauses(r["pauses"]["value"]) if r["pauses"]["on"] else [],
-            "cap": rule_int(db, run, "send_cap", 5) if r["send_cap"]["on"] else 10 ** 6,
-            "footer": r["footer"]["value"].strip() if r["footer"]["on"] else "", "no_clients_cold": r["no_clients_cold"]["on"]}
+    hours, hours_by_zone = parse_hours(r["send_hours"]["value"])
+    default, by_zone = parse_workweek(r["workweek"]["value"])
+    return {"hours": hours, "hours_by_zone": hours_by_zone, "default_days": default, "days": by_zone, "pauses": parse_pauses(r["pauses"]["value"]),
+            "cap": rule_int(db, run, "send_cap", 5), "footer": r["footer"]["value"].strip(), "no_clients_cold": r["no_clients_cold"]["on"]}
 
 
 def can_send_now(sr, zone, local):
     """True when `local` (the recipient's local time) is a working day and hour there, outside any pause."""
     if local.weekday() not in sr["days"].get(zone, sr["default_days"]):
         return False
-    if not sr["hours"][0] <= local.hour < sr["hours"][1]:
+    start, end = sr.get("hours_by_zone", {}).get(zone, sr["hours"])
+    if not start <= local.hour < end:
         return False
     return not any(start <= local.date() <= end and (zones is None or zone in zones) for start, end, zones in sr["pauses"])
 
@@ -274,6 +290,8 @@ def set_rule(db, run, payload):
     if r["kind"] == "fixed":
         raise ValueError("This one is a standing rule and cannot be changed here.")
     if "on" in payload:
+        if r["kind"] != "toggle":
+            raise ValueError("This is a setting: change its value instead.")
         if not isinstance(payload["on"], bool):
             raise ValueError("Switch the rule on or off.")
         run(db, "UPDATE playbook_rules SET on_=?, updated_at=? WHERE key=?", (int(payload["on"]), stamp(), key))

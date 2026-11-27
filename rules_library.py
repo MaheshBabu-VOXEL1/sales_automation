@@ -1,10 +1,10 @@
 """The rules every play follows. Each one is used by something real; edit or switch it off in Rules.
 
-kind:  fixed     always on, cannot be changed here (your standing rules)
-       text      an instruction given to the writer(s) named in `used_by`
-       number    a limit the system applies
-       toggle    a check the system runs, on or off
-       hours / workweek / pauses   sending windows, parsed and applied when emails go out
+kind:  fixed     a standing rule, always applied, not editable here
+       text      an instruction given to the writer(s) named in `used_by`; edit the text to change it
+       number    a limit the system applies; edit the number
+       hours / workweek / pauses   sending windows per country, applied when emails go out; edit the lines
+       toggle    an optional behaviour: the only kind with an on/off switch
 used_by: who applies it. Writers get the text in their instructions; the rest are checks in code.
 Research behind the rules (27 Nov 2026): see `why` and `url`.
 """
@@ -30,7 +30,7 @@ LIBRARY = [
     ("email_content", "Emails", "Never in an email", "Prices, discounts, case studies, or a city name (say India)", "fixed", "Email writer", "Your rules, checked before a draft is saved.", ""),
     ("optout", "Emails", "Opt-out line", "Every email ends: \"If you would rather not hear from us, reply and we will not contact you again.\"", "fixed", "Email writer", "Required by anti-spam rules (UK PECR and others).", "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guidance-on-direct-marketing-using-electronic-mail/how-do-we-comply-with-the-pecr-electronic-mail-marketing-rules/"),
 
-    ("send_hours", "Sending", "Sending hours", "09:00–17:00", "hours", "Sending", "Their local business hours.", ""),
+    ("send_hours", "Sending", "Sending hours (their local time)", "09:00–17:00: everywhere else", "hours", "Sending", "Standard business hours in the recipient's own time zone. Add a line per country to differ, e.g. 10:00–16:00: Saudi Arabia, Qatar", ""),
     ("workweek", "Sending", "Working days", "Sun–Thu: Saudi Arabia, Qatar, Kuwait, Oman, Bahrain\nMon–Fri: everywhere else", "workweek", "Sending",
      "Saudi Arabia and Qatar work Sunday–Thursday; the UAE moved to Monday–Friday in 2022.", "https://www.thenationalnews.com/uae/government/2021/12/07/breaking-uae-makes-major-changes-to-working-week"),
     ("pauses", "Sending", "Pause dates", "", "pauses", "Sending", "For Ramadan, Eid or Diwali weeks. One line each, e.g. 2027-02-08 to 2027-03-09: Saudi Arabia, UAE, Qatar", "https://mohre.gov.ae/en/media-center/news/12/2/2026/reduction-of-working-hours-for-private-sector-employees-by-two-hours-daily-during-the-holy-month-of"),

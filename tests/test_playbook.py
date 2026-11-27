@@ -86,13 +86,15 @@ class RulesAndNotesTests(PlaybookTests):
         self.assertEqual(self.rule("ad_spend")["value"], "Only ads you approve, at most 10,000 a week")
         self.assertEqual(out["feed"][0]["what"], "Rule changed: Ad spend → Only ads you approve, at most 10,000 a week")
 
-    def test_switch_off_and_writer_rules(self):
+    def test_writer_rules_and_only_optional_behaviours_switch(self):
         self.assertIn("One easy question", playbook.writer_rules(self.db, run, "Email writer"))
         self.assertNotIn("Format mix", playbook.writer_rules(self.db, run, "Email writer"))
         self.assertIn("Format mix", playbook.writer_rules(self.db, run, "Post writer"))
-        playbook.set_rule(self.db, run, {"key": "one_ask", "on": False})
-        self.assertNotIn("One easy question", playbook.writer_rules(self.db, run, "Email writer"))
-        self.assertIn("Never in an email", playbook.writer_rules(self.db, run, "Email writer"))  # fixed rules always apply
+        for key in ("one_ask", "send_hours", "workweek", "posts_per_day", "footer"):
+            with self.assertRaises(ValueError):
+                playbook.set_rule(self.db, run, {"key": key, "on": False})
+        playbook.set_rule(self.db, run, {"key": "weekly_check", "on": False})
+        self.assertFalse(self.rule("weekly_check")["on"])
 
     def test_fixed_rules_and_bad_values_are_refused(self):
         for payload in ({"key": "nope", "value": "x"}, {"key": "approval", "value": "x"}, {"key": "posts_per_day", "value": "four"},
@@ -107,8 +109,6 @@ class RulesAndNotesTests(PlaybookTests):
         self.assertEqual(playbook.rule_int(self.db, run, "posts_per_day", 4), 4)
         playbook.set_rule(self.db, run, {"key": "posts_per_day", "value": "3"})
         self.assertEqual(playbook.rule_int(self.db, run, "posts_per_day", 4), 3)
-        playbook.set_rule(self.db, run, {"key": "posts_per_day", "on": False})
-        self.assertEqual(playbook.rule_int(self.db, run, "posts_per_day", 4), 4)
 
     def test_working_days_by_country_hours_and_pauses(self):
         import datetime
@@ -124,8 +124,12 @@ class RulesAndNotesTests(PlaybookTests):
         sr = playbook.send_rules(self.db, run)
         self.assertFalse(playbook.can_send_now(sr, riyadh, sunday))
         self.assertTrue(playbook.can_send_now(sr, dubai, datetime.datetime(2026, 11, 30, 10)))
-        playbook.set_rule(self.db, run, {"key": "workweek", "on": False})
-        self.assertTrue(playbook.can_send_now(playbook.send_rules(self.db, run), dubai, datetime.datetime(2026, 11, 28, 10)))
+        playbook.set_rule(self.db, run, {"key": "send_hours", "value": "10:00–16:00: Saudi Arabia, Qatar\n09:00–17:00: everywhere else"})
+        sr = playbook.send_rules(self.db, run)
+        monday = datetime.datetime(2026, 11, 30, 9, 30)
+        self.assertTrue(playbook.can_send_now(sr, dubai, monday))
+        self.assertFalse(playbook.can_send_now(sr, riyadh, datetime.datetime(2026, 12, 6, 9, 30)))  # Sunday 09:30, Riyadh opens at 10
+        self.assertTrue(playbook.can_send_now(sr, riyadh, datetime.datetime(2026, 12, 6, 10, 30)))
 
     def test_note_from_add(self):
         out = playbook.add_note(self.db, run, {"kind": "heard", "text": "Gaurs is opening a second plant", "play": "r1"})
