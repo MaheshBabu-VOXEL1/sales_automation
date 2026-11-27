@@ -2185,3 +2185,11 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 /* Playbook pages use the full phone width (the page wrapper is a flex row) */
 .pb-page > .pb { flex: 1 1 auto; width: 100%; min-width: 0; box-sizing: border-box; }
 .pb-goal-h small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* A post inside a Playbook row or Review all is a block, not a full page: no page margins or page height */
+.pb .pb-body.rf, .pb-review .rf { margin: 0; min-height: 0; display: block; background: none; }
+.pb .pb-body.rf > .pb-btns { margin-top: 14px; }
+.pb .pb-body.rf .own-card, .pb-review .rf .own-card { border-bottom: 0 !important; padding-bottom: 0 !important; }
+.pb .pb-body.rf .own-card > .own-sum.own-sum.own-sum, .pb-review .rf .own-card > .own-sum.own-sum.own-sum { margin-left: 0 !important; margin-right: 0 !important; }
+.pb .pb-body.rf > .pb-btns { margin-top: 18px; }
+.main > .pb { flex: 1 1 auto; width: 100%; min-width: 0; box-sizing: border-box; }

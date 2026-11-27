@@ -1047,9 +1047,8 @@ function pbWaitRow(w, next) {
   } else {
     const p = w.p, at = p.scheduled_at ? new Date(p.scheduled_at).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "time not set";
     ic = PB_ICON.post; title = p.title; sub = `Post · ${at} · ${svc(p.service)?.code || ""}`;
-    if (open) body = `<div class="pb-body rf">${ownCard(p)}
-      <div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-post-reject" data-id="${esc(p.id)}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-act="pb-post-approve" data-id="${esc(p.id)}" ${nx} data-busy="Approving…">Approve</button></div>
-      <p class="pb-hint">To change captions or the date, open it in Content.</p></div>`;
+    if (open) body = `<div class="pb-body rf">${ownCard(p, true)}
+      <div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-post-reject" data-id="${esc(p.id)}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-act="pb-post-approve" data-id="${esc(p.id)}" ${nx} data-busy="Approving…">Approve</button></div></div>`;
   }
   return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="pb-open" data-key="${w.key}" aria-expanded="${open}"><span class="pb-ic">${ic}</span><span class="pb-rm"><b>${esc(title)}</b><small>${esc(sub)}</small></span><span class="pb-chev">›</span></button>${body}</div>`;
 }
@@ -1096,7 +1095,7 @@ function pbReview() {
   } else {
     const p = w.p;
     kind = `Post · ${esc(svc(p.service)?.name || "")}`;
-    body = `<div class="rf">${ownCard(p)}</div>`;
+    body = `<div class="rf">${ownCard(p, true)}</div>`;
     approve = `data-act="pb-post-approve" data-id="${esc(p.id)}"`; reject = `data-act="pb-post-reject" data-id="${esc(p.id)}"`;
   }
   return `<div class="pb pb-review"><div class="pb-revh"><button type="button" class="pb-link" data-act="pb-review-end">Close</button><span>${done + 1} of ${total}</span><button type="button" class="pb-link" data-act="pb-review-skip" data-key="${w.key}">Skip</button></div>
@@ -2073,7 +2072,7 @@ function ownCard(p, docked = false) {
     <div class="own-caphead"><span>Captions</span>${p.state === "draft" ? `<button type="button" class="own-capedit" data-act="own-caps-toggle" data-id="${p.id}">${S.ownCapsOpen === p.id ? "Cancel" : "Edit"}</button>` : ""}</div>
     ${S.ownCapsOpen === p.id && p.state === "draft" ? ownCaptions(p) : `<div class="ig-text">${cap}</div>`}
     <div class="own-sum${S.ownWhenOpen === p.id ? " editing" : ""}">${ownWhen(p)}</div>${cls === "failed" || label === "Publishing…" ? `<span class="rf-pill ${cls}">${esc(label)}</span>` : ""}
-    ${S.growth.post_schedule?.[p.id] ? `<small class="own-why">Gemini: ${esc(S.growth.post_schedule[p.id])}</small>` : ""}
+    ${(() => { const why = String(S.growth.post_schedule?.[p.id] || ""); return why && !/could not|failed|error|unavailable/i.test(why) ? `<small class="own-why">Why this time: ${esc(why)}</small>` : ""; })()}
     ${p.ad?.on ? `<small class="st-note">Ad with Learn more button</small>` : ""}
     ${p.state === "draft" || !started ? "" : OWN_PLATFORMS.map(([id, l]) => ownResult(p, id, l)).join("") + ownAd(p)}
     ${actions && !docked ? `<div class="own-actions">${actions}</div>` : ""}</section>`;
