@@ -652,7 +652,9 @@ function leadCard(l) {
   const fit = l.fit || {};
   const fitOpen = S.fitOpen === l.id;
   const fitSummary = l.person ? `<button type="button" class="lc-fitsum" data-act="fit-open" data-id="${l.id}" aria-expanded="${fitOpen}"><span>Offerings that fit</span><b>${esc(fitsOf(l).map((id) => svc(id)?.name).filter(Boolean).join(", ") || (unchecked(l) ? "Not checked yet" : "None"))}</b><span class="pb-chev">${fitOpen ? "⌃" : "Change"}</span></button>` : "";
-  const fitRows = l.person && fitOpen ? `<div class="lc-fit"><p class="lc-fit-h">Which offerings fit</p>${unchecked(l) ? '<p class="lc-fit-wait">Gemini has not checked this lead yet.</p>' : ""}${SERVICES.map((s) => {
+  // The offering the lead is listed under: its play and its emails follow it (sir, 27 Nov: must be editable).
+  const listedUnder = `<div class="lc-under"><p class="lc-fit-h">Listed under</p><div class="pb-chips">${SERVICES.map((s) => `<button type="button" class="pb-chipb" data-act="lead-offering" data-id="${l.id}" data-svc="${s.id}" aria-pressed="${s.id === l.service}" data-busy="…">${esc(s.name)}</button>`).join("")}</div><small>Its play and new emails follow this offering.</small></div>`;
+  const fitRows = l.person && fitOpen ? `<div class="lc-fit">${listedUnder}<p class="lc-fit-h">Which offerings fit</p>${unchecked(l) ?'<p class="lc-fit-wait">Gemini has not checked this lead yet.</p>' : ""}${SERVICES.map((s) => {
     const a = fit[s.id], name = `fit-${l.id}-${s.id}`;
     const radio = (value, label) => `<label><input type="radio" name="${name}" data-fit="${s.id}" data-person="${esc(l.person)}" value="${value}" ${a && a.fit === (value === "yes") ? "checked" : ""}> ${label}</label>`;
     return `<div class="lc-fit-row"><b>${esc(s.name)}</b><span class="lc-fit-yn">${radio("yes", "Yes")}${radio("no", "No")}</span>${a ? `<small>${a.source === "you" ? "Set by you" : esc(a.reason)}</small>` : ""}</div>`;
@@ -3194,6 +3196,12 @@ async function act(el) {
       return;
     }
     case "lf-open": S.lfOpen = !S.lfOpen; render(); return;
+    case "lead-offering": {
+      const l = mergedLeads().find((x) => x.id === Number(d.id));
+      if (!l || l.service === d.svc) return;
+      await run(async () => { await api(`/api/growth/leads/${d.id}/offering`, { method: "POST", body: JSON.stringify({ service: d.svc }) }); }, null).catch(() => {});
+      return;
+    }
     case "fit-open": S.fitOpen = S.fitOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "lf-clear": S.lcountry = ""; S.lsize = ""; S.lphone = false; render(); return;
     case "lf-country": S.lcountry = d.v || ""; render(); return;

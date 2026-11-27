@@ -162,6 +162,31 @@ def add_company(db, run, payload, log_lead_event):
     return dict(run(db, "SELECT * FROM leads WHERE id=?", (row["id"],)).fetchone())
 
 
+def set_lead_offering(db, run, lead_id, payload, log_lead_event):
+    """Move a lead to another offering (sir, 27 Nov: a lead saved under the wrong one must be fixable).
+    The lead, its sales room and its 'fits' follow; emails already drafted or sent keep the offering they were written for."""
+    service = payload.get("service")
+    if service not in SERVICES:
+        raise ValueError("Choose an offering.")
+    row = run(db, "SELECT * FROM leads WHERE id=?", (lead_id,)).fetchone()
+    if not row:
+        raise LookupError("Lead not found.")
+    row = dict(row)
+    if row["service"] == service:
+        return row
+    if run(db, "SELECT 1 FROM leads WHERE service=? AND source_id=? AND id<>?", (service, row["source_id"], lead_id)).fetchone():
+        raise ValueError("This lead is already listed under that offering.")
+    run(db, "UPDATE leads SET service=?, updated_at=? WHERE id=?", (service, stamp(), lead_id))
+    run(db, "UPDATE growth_leads SET service=? WHERE lead_id=?", (service, lead_id))
+    try:
+        import lead_fit
+        lead_fit._save(db, run, lead_fit.person_key(row["company"], row["contact_name"]), service, True, "Set by you", "you")
+    except Exception:
+        pass  # older databases without the fit table: the offering itself has moved
+    log_lead_event(db, lead_id, service, "offering_changed", {"from": row["service"], "to": service})
+    return dict(run(db, "SELECT * FROM leads WHERE id=?", (lead_id,)).fetchone())
+
+
 def save_settings(db, run, service, payload):
     if service not in SERVICES + ("global",):
         raise ValueError("Unknown workspace.")
@@ -548,6 +573,8 @@ def mutate(db, run, method, parts, payload, log_lead_event):
             return {"enabled": payload["enabled"]}
     if parts == ["companies"] and method == "POST":
         return add_company(db, run, payload, log_lead_event)
+    if len(parts) == 3 and parts[0] == "leads" and parts[1].isdigit() and parts[2] == "offering" and method == "POST":
+        return set_lead_offering(db, run, int(parts[1]), payload, log_lead_event)
     if len(parts) == 2 and parts[0] == "settings" and method == "PUT":
         return save_settings(db, run, parts[1], payload)
     if len(parts) == 2 and parts[0] == "leads" and method == "PUT" and parts[1].isdigit():
