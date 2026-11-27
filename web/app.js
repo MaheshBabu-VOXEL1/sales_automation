@@ -651,9 +651,10 @@ function leadCard(l) {
   // Yes / No per offering: Gemini's answer with its reason; a choice you make is kept and marked "you".
   const fit = l.fit || {};
   const fitOpen = S.fitOpen === l.id;
-  const fitSummary = l.person ? `<button type="button" class="lc-fitsum" data-act="fit-open" data-id="${l.id}" aria-expanded="${fitOpen}"><span>Offerings that fit</span><b>${esc(fitsOf(l).map((id) => svc(id)?.name).filter(Boolean).join(", ") || (unchecked(l) ? "Not checked yet" : "None"))}</b><span class="pb-chev">${fitOpen ? "⌃" : "Change"}</span></button>` : "";
+  const choosing = (S.pb?.choosing || []).includes(l.id);
+  const fitSummary = l.person ? `<button type="button" class="lc-fitsum" data-act="fit-open" data-id="${l.id}" aria-expanded="${fitOpen}"><span>Offerings that fit</span><b>${choosing && unchecked(l) ? "Being checked" : esc(fitsOf(l).map((id) => svc(id)?.name).filter(Boolean).join(", ") || (unchecked(l) ? "Not checked yet" : "None"))}</b><span class="pb-chev">${fitOpen ? "⌃" : "Change"}</span></button>` : "";
   // The offering the lead is listed under: its play and its emails follow it (sir, 27 Nov: must be editable).
-  const listedUnder = `<div class="lc-under"><p class="lc-fit-h">Listed under</p><div class="pb-chips">${SERVICES.map((s) => `<button type="button" class="pb-chipb" data-act="lead-offering" data-id="${l.id}" data-svc="${s.id}" aria-pressed="${s.id === l.service}" data-busy="…">${esc(s.name)}</button>`).join("")}</div><small>Its play and new emails follow this offering.</small></div>`;
+  const listedUnder = `<div class="lc-under"><p class="lc-fit-h">Listed under</p><div class="pb-chips">${SERVICES.map((s) => `<button type="button" class="pb-chipb" data-act="lead-offering" data-id="${l.id}" data-svc="${s.id}" aria-pressed="${!choosing && s.id === l.service}" data-busy="…">${esc(s.name)}</button>`).join("")}</div><small>${choosing ? "The Playbook is choosing: it places the lead once the AI check of it is in. Tap one to choose yourself." : "Its play and new emails follow this offering."}</small></div>`;
   const fitRows = l.person && fitOpen ? `<div class="lc-fit">${listedUnder}<p class="lc-fit-h">Which offerings fit</p>${unchecked(l) ?'<p class="lc-fit-wait">Gemini has not checked this lead yet.</p>' : ""}${SERVICES.map((s) => {
     const a = fit[s.id], name = `fit-${l.id}-${s.id}`;
     const radio = (value, label) => `<label><input type="radio" name="${name}" data-fit="${s.id}" data-person="${esc(l.person)}" value="${value}" ${a && a.fit === (value === "yes") ? "checked" : ""}> ${label}</label>`;
@@ -672,7 +673,7 @@ function leadCard(l) {
     <header class="lc-person">${leadAvatar(l)}<div>
       <b>${esc(l.contact_name || "Contact not found")}</b>${l.contact_title ? `<small>${esc(l.contact_title)}</small>` : ""}
       <span class="lc-company">${esc(l.company)}</span>
-      <small>${esc([l.city, l.country].filter(Boolean).join(", ") || "Location unknown")}${play ? ` · Play ${esc(play)}` : ""}</small></div></header>
+      <small>${esc([l.city, l.country].filter(Boolean).join(", ") || "Location unknown")}${play ? ` · Play ${esc(play)}` : (S.pb?.choosing || []).includes(l.id) ? " · Playbook choosing" : ""}</small></div></header>
     ${decide}
     <div class="lc-body">
       ${row("email", "Email", l.email && link(`mailto:${encodeURIComponent(l.email)}`, l.email))}
@@ -2851,10 +2852,10 @@ function addCompany() {
   S.page = "addlead"; S.pbAdd = null; S.menu = false; window.scrollTo({ top: 0 }); render(); $("al-company")?.focus();
 }
 function addLeadPage() {
-  const pick = SERVICES.some((x) => x.id === S.sel) ? S.sel : SERVICES[0].id;
+  const pick = "auto";
   const f = (name, label, attrs = "", half = false) => `<label${half ? ' class="half"' : ""}><span>${label}</span><input name="${name}" ${attrs} autocomplete="off"></label>`;
   return pbShell("Add a lead", "", `<form class="pb-form pb-leadf" id="al-form" novalidate>
-    <div class="pb-fgrp"><span class="pb-fl">For</span><div class="pb-chips" role="radiogroup" aria-label="Offering">${SERVICES.map((x) => `<label class="pb-chip"><input type="radio" name="service" value="${x.id}" ${x.id === pick ? "checked" : ""}><span>${esc(x.name)}</span></label>`).join("")}</div></div>
+    <div class="pb-fgrp"><span class="pb-fl">For</span><div class="pb-chips" role="radiogroup" aria-label="Offering"><label class="pb-chip"><input type="radio" name="service" value="auto" ${pick === "auto" ? "checked" : ""}><span>Playbook decides</span></label>${SERVICES.map((x) => `<label class="pb-chip"><input type="radio" name="service" value="${x.id}" ${x.id === pick ? "checked" : ""}><span>${esc(x.name)}</span></label>`).join("")}</div></div>
     <p class="pb-fsec">Company</p>
     ${f("company", "Name", 'id="al-company" required maxlength="200" enterkeyhint="next"')}
     ${f("country", "Country", 'maxlength="100"', true)}${f("city", "City", 'maxlength="100"', true)}
@@ -3543,7 +3544,7 @@ document.addEventListener("submit", async (e) => {
     Object.keys(f).forEach((k) => { if (!f[k]) delete f[k]; });
     await run(async () => {
       const lead = await api("/api/growth/companies", { method: "POST", body: JSON.stringify(f) });
-      S.page = "service"; S.view = "leads"; S.sub = null; S.sel = f.service; S.lead = null; S.lf = "active"; S.listY = 0; S.leadOpen = lead?.id || null; S.leadMore = null; window.scrollTo({ top: 0 });
+      S.page = "service"; S.view = "leads"; S.sub = null; S.sel = lead?.service || S.sel; S.lead = null; S.lf = "active"; S.listY = 0; S.leadOpen = lead?.id || null; S.leadMore = null; window.scrollTo({ top: 0 });
     }, null).catch(() => {});
     return;
   }

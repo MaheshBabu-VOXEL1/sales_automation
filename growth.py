@@ -162,7 +162,7 @@ def add_company(db, run, payload, log_lead_event):
     return dict(run(db, "SELECT * FROM leads WHERE id=?", (row["id"],)).fetchone())
 
 
-def set_lead_offering(db, run, lead_id, payload, log_lead_event):
+def set_lead_offering(db, run, lead_id, payload, log_lead_event, by="you"):
     """Move a lead to another offering (sir, 27 Nov: a lead saved under the wrong one must be fixable).
     The lead, its sales room and its 'fits' follow; emails already drafted or sent keep the offering they were written for."""
     service = payload.get("service")
@@ -178,12 +178,17 @@ def set_lead_offering(db, run, lead_id, payload, log_lead_event):
         raise ValueError("This lead is already listed under that offering.")
     run(db, "UPDATE leads SET service=?, updated_at=? WHERE id=?", (service, stamp(), lead_id))
     run(db, "UPDATE growth_leads SET service=? WHERE lead_id=?", (service, lead_id))
-    try:
-        import lead_fit
-        lead_fit._save(db, run, lead_fit.person_key(row["company"], row["contact_name"]), service, True, "Set by you", "you")
-    except Exception:
-        pass  # older databases without the fit table: the offering itself has moved
-    log_lead_event(db, lead_id, service, "offering_changed", {"from": row["service"], "to": service})
+    if by == "you":
+        try:
+            run(db, "DELETE FROM pb_auto_offering WHERE lead_id=?", (lead_id,))  # someone chose: the Playbook stops choosing
+        except Exception:
+            pass
+        try:
+            import lead_fit
+            lead_fit._save(db, run, lead_fit.person_key(row["company"], row["contact_name"]), service, True, "Set by you", "you")
+        except Exception:
+            pass  # older databases without the fit table: the offering itself has moved
+    log_lead_event(db, lead_id, service, "offering_changed", {"from": row["service"], "to": service, "by": by})
     return dict(run(db, "SELECT * FROM leads WHERE id=?", (lead_id,)).fetchone())
 
 

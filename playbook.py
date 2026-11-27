@@ -321,7 +321,7 @@ def add_note(db, run, payload):
 def snapshot(db, run):
     return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS,
             "steps": [{"phase": ph, "steps": [dict(zip(("day", "title", "what", "who", "where", "view"), st)) for st in steps]} for ph, steps in STEPS],
-            **play_links(db, run), "touches": touches(db, run),
+            **play_links(db, run), "touches": touches(db, run), "choosing": choosing(db, run),
             "agent_ready": bool(os.environ.get("GEMINI_API_KEY"))}
 
 
@@ -453,6 +453,7 @@ def init_more(db, run, identity):
     run(db, f"""CREATE TABLE IF NOT EXISTS pb_linkedin (
         lead_id BIGINT PRIMARY KEY, stage TEXT NOT NULL, score INTEGER NOT NULL DEFAULT 0, why TEXT NOT NULL DEFAULT '',
         note TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)""")
+    run(db, """CREATE TABLE IF NOT EXISTS pb_auto_offering (lead_id BIGINT PRIMARY KEY, added_at TEXT NOT NULL)""")
     run(db, """CREATE TABLE IF NOT EXISTS pb_touch (
         lead_id BIGINT NOT NULL, channel TEXT NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (lead_id, channel))""")
     run(db, f"""CREATE TABLE IF NOT EXISTS pb_questions (
@@ -888,7 +889,8 @@ def play_links(db, run):
         leads = [dict(r) for r in run(db, "SELECT * FROM leads WHERE review_decision='active' OR review_reason='no_contact'").fetchall()]
     except Exception:
         return {"lead_plays": {}, "play_stats": {}, "play_leads": {}}
-    lead_plays = {l["id"]: play_of(l, rows) for l in leads}
+    waiting = set(choosing(db, run))  # the Playbook has not placed these yet: no play until it does
+    lead_plays = {l["id"]: "" if l["id"] in waiting else play_of(l, rows) for l in leads}
     stats = {p["code"]: {"leads": 0, "waiting": 0, "drafts": 0, "sent": 0, "meetings": 0, "linkedin": 0, "finds": 0} for p in rows}
     play_leads = {p["code"]: [] for p in rows}
     # Active leads first, then older leads still waiting for an email or phone: the play finds both (owner call, 27 Nov 2026).
@@ -1030,3 +1032,79 @@ def send_approved(server):
         except Exception:
             continue
     return n
+
+
+
+# ---------- New leads: the Playbook decides the offering (sir, 27 Nov) ----------
+# A lead added with "Playbook decides" waits here until Gemini has said which offerings fit and who the company is;
+# then it goes on the best play and its offering follows that play. Without Gemini it is placed by words after a day.
+def choosing(db, run):
+    try:
+        return [r["lead_id"] for r in run(db, "SELECT lead_id FROM pb_auto_offering").fetchall()]
+    except Exception:
+        return []
+
+
+def first_service(db, run):
+    """Where a new lead waits while the Playbook decides: the first live play's offering."""
+    for p in _play_rows(db, run):
+        if p["status"] != "paused" and p["service"]:
+            return p["service"]
+    return "bim"
+
+
+def mark_choosing(db, run, lead_id):
+    run(db, "INSERT INTO pb_auto_offering (lead_id, added_at) VALUES (?, ?) ON CONFLICT(lead_id) DO NOTHING", (lead_id, stamp()))
+
+
+def choose_play(lead, plays, fit, kind=""):
+    """Named account first; then the plays of the company's main offering (from its type) that fit; then any that fit;
+    then all. Among those, the play whose words match the lead best; ties go to the play listed first."""
+    company = (lead.get("company") or "").strip().lower()
+    for p in plays:
+        if company and company in p["names"]:
+            return p
+    import lead_fit
+    fitting = {k for k, v in (fit or {}).items() if v.get("fit")}
+    main = (lead_fit.LEAD_TYPES.get(kind) or ("", "", "", "", ""))[2]
+    pool = [p for p in plays if p["service"] == main and p["service"] in fitting] or [p for p in plays if p["service"] in fitting]
+    label = (lead_fit.LEAD_TYPES.get(kind) or ("",))[0]
+    words = _words(" ".join(str(lead.get(k) or "") for k in ("company", "category", "match_reason", "contact_title", "city", "country")) + " " + label)
+    if not pool:
+        # Nothing known to fit: only a clear match in a play's own words places it; otherwise it is not guessed.
+        best = max(plays, key=lambda p: (len(p["words"] & words), -plays.index(p)), default=None)
+        return best if best and len(best["words"] & words) else None
+    return max(pool, key=lambda p: (len(p["words"] & words), -pool.index(p)))
+
+
+def decide_offerings(server):
+    """Place the leads waiting for the Playbook: their offering follows the play chosen. Returns how many were placed."""
+    import growth
+    import lead_fit
+    run, placed = server.run, 0
+    with server.connect() as db:
+        rows = [dict(r) for r in run(db, """SELECT l.*, a.added_at AS waiting_since FROM pb_auto_offering a JOIN leads l ON l.id=a.lead_id""").fetchall()]
+    import datetime as _d
+    day_ago = (_d.datetime.now(_d.timezone.utc) - _d.timedelta(days=1)).isoformat(timespec="seconds")
+    for lead in rows:
+        with server.connect() as db:
+            person = lead_fit.person_key(lead["company"], lead["contact_name"])
+            fit = lead_fit.fits(db, run).get(person, {})
+            if not fit and os.environ.get("GEMINI_API_KEY") and (lead["waiting_since"] or "") > day_ago:
+                continue  # Gemini has not answered yet: wait for it
+            kind_row = run(db, "SELECT lead_type FROM lead_type WHERE person=?", (lead_fit.company_of(person),)).fetchone()
+            plays_live = [p for p in _play_rows(db, run) if p["status"] != "paused" and p["service"]]
+            play = choose_play(lead, plays_live, fit, kind_row["lead_type"] if kind_row else "")
+            if not play:
+                continue  # no clear play: it stays with "The Playbook is choosing" until the AI check answers or someone picks
+            if play:
+                if play["service"] != lead["service"]:
+                    growth.set_lead_offering(db, run, lead["id"], {"service": play["service"]}, server.log_event, by="playbook")
+                row = run(db, "SELECT accounts_json FROM plays WHERE code=?", (play["code"],)).fetchone()
+                accounts = json.loads(row["accounts_json"] or "[]")
+                if all(a[0].strip().lower() != (lead["company"] or "").strip().lower() for a in accounts):
+                    accounts.append([(lead["company"] or "")[:120], (lead["city"] or "")[:60]])
+                    run(db, "UPDATE plays SET accounts_json=?, updated_at=? WHERE code=?", (json.dumps(accounts), stamp(), play["code"]))
+            run(db, "DELETE FROM pb_auto_offering WHERE lead_id=?", (lead["id"],))
+            placed += 1
+    return placed

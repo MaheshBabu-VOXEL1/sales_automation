@@ -1394,6 +1394,24 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if len(parts) == 4 and parts[2] == "content" and parts[3].isdigit() and method == "POST":
                 raise ValueError("Choose a content action.")
+            if parts[2:] == ["companies"] and method == "POST":
+                # Add a lead. "Playbook decides" (the default): saved, checked by Gemini now, then placed on the best play.
+                payload = self.read_json()
+                auto = payload.get("service") == "auto"
+                with connect() as db:
+                    lead = growth.add_company(db, run, {**payload, "service": playbook.first_service(db, run)} if auto else payload, log_event)
+                    if auto:
+                        playbook.mark_choosing(db, run, lead["id"])
+                if auto:
+                    try:
+                        lead_fit.check(sys.modules[__name__], 1)
+                        playbook.decide_offerings(sys.modules[__name__])
+                    except Exception as exc:
+                        logging.warning("Playbook could not place lead %s yet: %s", lead["id"], type(exc).__name__)
+                    with connect() as db:
+                        lead = dict(run(db, "SELECT * FROM leads WHERE id=?", (lead["id"],)).fetchone())
+                self.respond(200, lead)
+                return True
             if parts[2:] == ["lead-fit"] and method == "PUT":
                 # The Yes / No a person picks for one offering on a lead; it always wins over Gemini's answer.
                 with connect() as db:
@@ -1641,7 +1659,7 @@ def record_heartbeat(error: str = "") -> None:
 
 
 def _playbook_tick() -> None:
-    for name, step in (("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:
