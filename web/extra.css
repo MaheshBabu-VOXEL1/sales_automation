@@ -2418,3 +2418,16 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
   .topbar, .shell, .topbar .tb, .shell, .side.otabs, .ag-foot { max-width: 1080px !important; }
   .pbx .px-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* Planned plays (sir, 28 Nov): the play card, its form, named accounts */
+.pbx .px-miss { color: var(--x-faint) !important; font-style: italic; }
+.pbx .px-field { display: grid; gap: 4px; }
+.pbx .px-field small { font-size: 11.5px; font-weight: 600 !important; }
+.pbx .px-field textarea { font: inherit; font-size: 13.5px; line-height: 1.4; padding: 8px 10px; border: 1px solid var(--x-line); border-radius: 10px; background: var(--x-phone); color: var(--x-ink); resize: vertical; width: 100%; }
+.pbx .px-field textarea:focus, .pbx .px-addacc input:focus { outline: 2px solid var(--x-blue); outline-offset: -1px; border-color: transparent; }
+.pbx .px-acts { display: flex; gap: 14px; margin-top: 2px; }
+.pbx .px-acts .px-del { color: var(--x-muted); }
+.pbx .px-addacc { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 8px; margin-top: 4px; }
+.pbx .px-addacc input { min-width: 0; font: inherit; font-size: 13.5px; padding: 9px 10px; border: 1px solid var(--x-line); border-radius: 10px; background: var(--x-phone); color: var(--x-ink); }
+.pbx .px-addacc .px-btn { flex: none; padding: 9px 16px; }
+.pbx .px-fold { margin-top: 6px; }

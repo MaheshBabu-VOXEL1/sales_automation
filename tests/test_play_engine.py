@@ -113,15 +113,21 @@ class PlayEngineTest(unittest.TestCase):
         self.assertIn("Singapore", out["note"])
 
     def test_named_accounts_are_looked_up_by_name_first(self):
+        with closing(server.connect()) as db, db:
+            playbook.account_action(db, server.run, "R2", {"add": "G R Infraprojects"})
+            playbook.add_play(db, server.run, {"name": "Test", "offering": "Rebar Studio", "accounts": ["Suggested Co"]})
+            server.run(db, "UPDATE plays SET accounts_json=json_insert(accounts_json, '$[#]', json('[\"Not Approved Co\", \"\", \"agent\", \"suggested\"]')) WHERE code='R2'")
         discover, calls = self.fake_discover([[self.company(7)]])
         env = {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}
         with patch.dict(os.environ, env), patch.object(provider_search, "discover", discover), patch.object(lead_fit, "check", lambda *a: 0):
             out = play_engine.search_play(server, "R2", want=1)
         self.assertEqual(calls[0]["lookup_name"], "G R Infraprojects")
         self.assertTrue(out["steps"][0]["label"].startswith("Named account"))
+        self.assertNotIn("Not Approved Co", [c.get("lookup_name") for c in calls])  # a suggestion is not searched until approved
 
     def test_one_lead_on_several_plays_with_one_leading(self):
         with closing(server.connect()) as db, db:
+            playbook.account_action(db, server.run, "R2", {"add": "Ashoka Buildcon"})
             lead = growth.add_company(db, server.run, {"service": "rebar", "company": "Ashoka Buildcon", "contact_name": "M Patil", "country": "India",
                                                        "email": "m@ashoka.com"}, server.log_event)
             play_engine.link(db, server.run, lead["id"], "R3", "post", "post-1")
@@ -139,6 +145,7 @@ class PlayEngineTest(unittest.TestCase):
 
     def test_approving_drafts_the_first_email_with_the_play_offer(self):
         with closing(server.connect()) as db, db:
+            playbook.account_action(db, server.run, "R2", {"add": "KNR Constructions"})
             lead = growth.add_company(db, server.run, {"service": "rebar", "company": "KNR Constructions", "contact_name": "S Reddy", "country": "India",
                                                        "email": "s@knr.com"}, server.log_event)
             lead_fit.decide(db, server.run, {"person": lead_fit.person_key("KNR Constructions", "S Reddy"), "decision": "approved"})

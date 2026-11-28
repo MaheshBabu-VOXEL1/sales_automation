@@ -21,6 +21,9 @@ class PlaybookTests(unittest.TestCase):
 
     def test_seeds_plays_once_and_marks_accounts_found_in_leads(self):
         playbook.init(self.db, run, "INTEGER")
+        self.assertEqual([p["accounts"] for p in playbook.plays(self.db, run) if p["accounts"]], [])  # named accounts start empty (sir, 28 Nov)
+        playbook.account_action(self.db, run, "R1", {"add": "PSP Projects", "city": "Ahmedabad"})
+        playbook.account_action(self.db, run, "R1", {"add": "Sobha", "city": "Bengaluru"})
         run(self.db, "INSERT INTO leads VALUES ('PSP Projects', 'new', 'active', '2026-11-27T05:00:00')")
         plays = playbook.plays(self.db, run)
         self.assertEqual(len(plays), len(playbook.SEED))
@@ -313,6 +316,7 @@ class LinkedInRouteTests(unittest.TestCase):
         return run(self.db, "SELECT max(id) AS id FROM leads").fetchone()["id"]
 
     def test_only_promising_leads_with_a_profile_go_on_the_route(self):
+        playbook.account_action(self.db, run, "R1", {"add": "PSP Projects"})
         good = self.lead(company="PSP Projects", contact_title="Head of Precast", company_size="800", contact_linkedin="https://www.linkedin.com/in/x")
         self.lead(company="Tiny Co", contact_title="Engineer", company_size="12", contact_linkedin="https://www.linkedin.com/in/y")
         self.lead(company="Big No Profile", contact_title="Director", company_size="900")

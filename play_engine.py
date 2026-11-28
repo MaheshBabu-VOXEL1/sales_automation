@@ -109,7 +109,9 @@ def _plays_raw(db, run):
     import playbook
     out = []
     for r in run(db, "SELECT code, offering, name, offer, channels, status, accounts_json, position FROM plays ORDER BY position, code").fetchall():
-        out.append({**dict(r), "service": playbook.OFFERING_SERVICE.get(r["offering"], ""), "accounts_raw": json.loads(r["accounts_json"] or "[]")})
+        # Only accounts you approved are searched by name; the agent's suggestions wait for you.
+        out.append({**dict(r), "service": playbook.OFFERING_SERVICE.get(r["offering"], ""),
+                    "accounts_raw": [[a["name"], a["city"]] for a in playbook._accounts(r["accounts_json"]) if a["state"] == "approved"]})
     return out
 
 
@@ -231,7 +233,9 @@ def lead_lists(db, run, leads, rows, waiting=()):
     except Exception:
         fits = {}
     brief = briefs(db, run)
-    live = [p for p in rows if p["status"] != "paused"] or rows
+    live = [p for p in rows if p["status"] == "live"]
+    retired = {r["code"]: r["replaced_by"] for r in run(db, "SELECT code, replaced_by FROM plays WHERE status='retired'").fetchall()}
+    rows = [p for p in rows if p["code"] not in retired]
     out = {}
     for l in leads:
         if l["id"] in waiting:
@@ -240,7 +244,9 @@ def lead_lists(db, run, leads, rows, waiting=()):
         company = (l.get("company") or "").strip().lower()
         got = {}
         for s in sorted(stored.get(l["id"], []), key=lambda x: x["at"]):
-            got[s["play"]] = {"code": s["play"], "source": s["source"], "detail": s["detail"], "at": s["at"]}
+            code = retired.get(s["play"], s["play"]) if s["play"] in retired else s["play"]
+            if code and code not in retired and code not in got:
+                got[code] = {"code": code, "source": s["source"], "detail": s["detail"], "at": s["at"]}
         at = str(l.get("discovered_at") or l.get("created_at") or "")
         for p in rows:
             if company and company in p["names"] and p["code"] not in got:
@@ -296,7 +302,7 @@ def rotation(db, run, today=None):
     import growth
     import playbook
     today = today or datetime.now(growth.IST).date()
-    rows = [p for p in playbook._play_rows(db, run) if p["status"] != "paused"]
+    rows = [p for p in playbook._play_rows(db, run) if p["status"] == "live"]
     if not rows:
         return {"today": [], "next": [], "per_day": per_day(db, run), "plays_per_day": 0, "each": 0}
     last = {}
@@ -518,4 +524,4 @@ def content_plays(db, run, service=None):
     import playbook
     b = briefs(db, run)
     return [{"play": p["code"], "name": p["name"], "offer": p["offer"], "topics": b.get(p["code"], {}).get("topics", [])}
-            for p in _plays_raw(db, run) if p["status"] != "paused" and (service is None or p["service"] == service)]
+            for p in _plays_raw(db, run) if p["status"] == "live" and (service is None or p["service"] == service)]

@@ -19,6 +19,7 @@ class FakeServer:
                     "CREATE TABLE own_posts (title TEXT, state TEXT, updated_at TEXT)", "CREATE TABLE growth_items (id INTEGER PRIMARY KEY, state TEXT)"):
             self.db.execute(sql)
         playbook.init(self.db, self.run, "INTEGER")
+        playbook.account_action(self.db, self.run, "R1", {"add": "PSP Projects", "city": "Ahmedabad"})
         web_watch.init(self.db, self.run, "INTEGER")
 
     @staticmethod

@@ -1303,13 +1303,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(404, {"error": str(exc)})
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
-        if parts[:3] == ["api", "playbook", "plays"] and len(parts) == 5 and parts[4] == "accounts":
-            # Take a named account off a play: {"remove": "company name"}.
+        if parts[:3] == ["api", "playbook", "plays"] and len(parts) == 5 and parts[4] in ("accounts", "edit", "status"):
+            # A play's named accounts ({"add": name, "city"} | {"approve": name} | {"remove": name}), its card, or its status
+            # ({"status": "live" | "paused" | "draft" | "retired", "into": code}).
             try:
                 payload = self.read_json()
                 with connect() as db:
-                    if not playbook.remove_account(db, run, parts[3].upper(), payload.get("remove")):
-                        return self.respond(404, {"error": "That account is not on this play."})
+                    if parts[4] == "accounts":
+                        playbook.account_action(db, run, parts[3].upper(), payload)
+                    elif parts[4] == "edit":
+                        playbook.edit_play(db, run, parts[3].upper(), payload)
+                    else:
+                        playbook.set_status(db, run, parts[3].upper(), payload.get("status"), payload.get("into"))
                     return self.respond(200, playbook.snapshot(db, run))
             except LookupError as exc:
                 return self.respond(404, {"error": str(exc)})

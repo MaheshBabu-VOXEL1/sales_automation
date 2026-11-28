@@ -58,6 +58,8 @@ class PlaybookDecidesTest(unittest.TestCase):
             self.assertEqual(playbook.play_for_lead(db, server.run, lead["id"])["code"][0], "V")
 
     def test_a_named_account_goes_to_its_play(self):
+        with closing(server.connect()) as db, db:
+            playbook.account_action(db, server.run, "V1", {"add": "Prestige Group", "city": "Bengaluru"})
         lead = self.add("Prestige Group", "Asha")
         self.fit("Prestige Group", "Asha", {"bim"}, "bim_capacity")
         playbook.decide_offerings(server)

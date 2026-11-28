@@ -42,12 +42,14 @@ def queries(db, run):
     """Named accounts first (each with words that signal news), then the plays' topics."""
     out = []
     for p in playbook.plays(db, run):
-        if p["status"] == "paused":
+        if p["status"] != "live":
             continue
         for a in p["accounts"]:
+            if a.get("state") == "suggested":
+                continue
             out.append((f"\"{a['name']}\" (contract OR awarded OR order OR plant OR expansion OR hiring)", p["code"], a["name"]))
     for p in playbook.plays(db, run):
-        if p["status"] != "paused":
+        if p["status"] == "live":
             out += [(q, p["code"], "") for q in TOPICS.get(p["code"], [])]
     return out
 
