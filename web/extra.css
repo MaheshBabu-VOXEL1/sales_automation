@@ -2372,3 +2372,29 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 .pbx .px-sorts .px-em { color: var(--x-muted); }
 .pbx .px-sorts .px-em.on { color: var(--x-blue); }
 .pbx .px-row > .px-pill { align-self: flex-start; margin-top: 2px; }
+'
+/* Post pictures in lists (sir, 28 Nov: they were placeholders) */
+.pb-ic.pb-thumb { padding: 0; overflow: hidden; background: var(--soft, #f4f4f5); }
+.pb-ic.pb-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pbx .px-thumb { flex: none; width: 48px; height: 48px; border-radius: 10px; object-fit: cover; align-self: flex-start; background: var(--x-fill); }
+.pbx .px-img.has { background-size: cover; background-position: center; }
+.pbx .px-grid { display: grid; gap: 10px; }
+
+/* Wide screens: Galaxy Z Fold open (about 880px), tablets and desktop. One wider column, lists in two. */
+@media (min-width: 700px) {
+  .topbar, .shell, .topbar .tb, .shell, .side.otabs, .ag-foot { max-width: min(960px, 100%) !important; }
+  .pbx .px-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .pbx.px-list > div:last-child { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+  .pbx.px-list > div:last-child > .px-row:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
+  .pb-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lead-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .lead-cards > .lead-card { max-width: none; }
+  body:has(.rf) .topbar, body:has(.rf) .shell, body:has(.rf) .topbar .tb, body:has(.rf) .shell .main { max-width: min(960px, 100%) !important; }
+  .pb { max-width: none; }
+  .own-dock { max-width: min(960px, 100%); }
+  .pb-dock { width: min(960px, 100%); }
+}
+@media (min-width: 1100px) {
+  .topbar, .shell, .topbar .tb, .shell, .side.otabs, .ag-foot { max-width: 1080px !important; }
+  .pbx .px-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

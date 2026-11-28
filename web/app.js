@@ -1060,11 +1060,12 @@ function pbWaitRow(w, next) {
       <button type="button" class="pb-link" style="margin-top:10px" data-item="edit" data-id="${i.id}">Edit the wording</button></div>`;
   } else {
     const p = w.p, at = p.scheduled_at ? new Date(p.scheduled_at).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "time not set";
-    ic = PB_ICON.post; title = p.title; sub = `Post · ${at} · ${svc(p.service)?.code || ""}`;
+    const pic = ownPic(p);
+    ic = pic ? `<img src="${pic}" alt="" loading="lazy">` : PB_ICON.post; title = p.title; sub = `Post · ${at} · ${svc(p.service)?.code || ""}`;
     if (open) body = `<div class="pb-body rf">${ownCard(p, true)}
       <div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-post-reject" data-id="${esc(p.id)}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-act="pb-post-approve" data-id="${esc(p.id)}" ${nx} data-busy="Approving…">Approve</button></div></div>`;
   }
-  return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="pb-open" data-key="${w.key}" aria-expanded="${open}"><span class="pb-ic">${ic}</span><span class="pb-rm"><b>${esc(title)}</b><small>${esc(sub)}</small></span><span class="pb-chev">›</span></button>${body}</div>`;
+  return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="pb-open" data-key="${w.key}" aria-expanded="${open}"><span class="pb-ic${w.p && ownPic(w.p) ? " pb-thumb" : ""}">${ic}</span><span class="pb-rm"><b>${esc(title)}</b><small>${esc(sub)}</small></span><span class="pb-chev">›</span></button>${body}</div>`;
 }
 const pbStats = (code) => S.pb?.play_stats?.[code] || { leads: 0, waiting: 0, drafts: 0, sent: 0, meetings: 0, linkedin: 0, finds: 0, sources: {}, weeks: [] };
 // Plays run the lead search (sir, 28 Nov 2026). These screens follow the approved mock exactly (class .pbx).
@@ -1203,7 +1204,8 @@ function pxPostsTab(p) {
   const fmt = (x) => x.plan?.format === "carousel" || Object.keys(x.images || {}).length > 1 ? "Carousel" : "Single image";
   const pub = posts.filter((x) => x.state === "done"), rest = posts.filter((x) => x.state !== "done").sort((a, b) => String(a.scheduled_at || "9").localeCompare(String(b.scheduled_at || "9")));
   const card = (x) => { const n = ownPostNums(x), e = engaged(x.id), ch = Object.keys(x.results || {}).filter((k) => PUB_NAME[k]).map((k) => PUB_NAME[k])[0] || "LinkedIn";
-    return `<div class="px-post"><div class="px-img"><small>${fmt(x)} · ${esc(ch)}</small><b>${esc(x.title)}</b></div><div class="px-pm">
+    const pic = ownPic(x);
+    return `<div class="px-post"><div class="px-img${pic ? " has" : ""}"${pic ? ` style="background-image:linear-gradient(180deg, rgba(0,0,0,0) 35%, rgba(0,0,0,.72)), url('${pic}')"` : ""}><small>${fmt(x)} · ${esc(ch)}</small><b>${esc(x.title)}</b></div><div class="px-pm">
       <span class="px-mini">${pxPostState(x)}${n ? `<span><b>${fmtN(n.reach)}</b> views</span><span><b>${fmtN(n.acts)}</b> reactions</span>` : ""}</span>
       ${e.length ? `<span class="px-mini"><span><b>${e.length}</b> ${e.length === 1 ? "person" : "people"} who engaged became ${esc(p.code)} ${e.length === 1 ? "a lead" : "leads"}</span></span>` : ""}</div></div>`; };
   return `<div class="px-card fill"><div class="px-kv"><small>This play's topics</small><p>${b?.topics?.length ? esc(b.topics.join(" · ")) : "The agent writes this play's topics with its brief."}</p></div><p class="px-hint">They use the same offer and wording as ${esc(p.code)}'s emails. Each live play gets a post in the week's content mix.</p></div>
@@ -1580,6 +1582,8 @@ function phoneCard(l, ch) {
 const PERF_PLATS = [["all", "All"], ["linkedin", "LinkedIn"], ["instagram", "Instagram"], ["facebook", "Facebook"], ["x", "X"]];
 const PERF_DAYS = [[7, "7 days"], [30, "30 days"], [90, "90 days"], [0, "All time"]];
 const pct = (v) => v == null ? "–" : `${(v * 100).toFixed(v >= 0.1 ? 0 : 1)}%`;
+// The post's picture for a small preview: the first image it has, or nothing.
+const ownPic = (p) => { const slot = ["square", "portrait", "slide1", "landscape", "story"].find((x) => p?.images?.[x]); return slot ? ownImg(p, slot) : ""; };
 function perfRows() {
   const days = S.perfDays ?? 30, since = days ? new Date(Date.now() - days * 864e5).toISOString() : "";
   const out = [];
@@ -1620,7 +1624,8 @@ function perfGroup(rows, key, label, open) {
       <span class="px-bt"><i style="width:${Math.max(3, Math.round(100 * (g.rate || 0) / max))}%"${g === best && !few ? ' class="top"' : ""}></i></span><span class="px-bv">${pct(g.rate)}</span></div>`).join("")}</div>`;
 }
 function perfPostRow(r) {
-  return `<button type="button" class="px-row" data-act="perf-post" data-id="${esc(r.p.id)}"><span class="px-m"><b>${esc(r.p.title)}</b><small>${esc(PUB_NAME[r.plat])} · ${esc(r.format)} · ${esc(pxDm(r.at))}${r.play ? ` · ${esc(r.play)}` : ""}</small>
+  const pic = ownPic(r.p);
+  return `<button type="button" class="px-row" data-act="perf-post" data-id="${esc(r.p.id)}">${pic ? `<img class="px-thumb" src="${pic}" alt="" loading="lazy">` : ""}<span class="px-m"><b>${esc(r.p.title)}</b><small>${esc(PUB_NAME[r.plat])} · ${esc(r.format)} · ${esc(pxDm(r.at))}${r.play ? ` · ${esc(r.play)}` : ""}</small>
     <span class="px-mini"><span><b>${fmtN(r.views)}</b> views</span><span><b>${fmtN(r.acts)}</b> reactions</span>${r.st.comments ? `<span><b>${r.st.comments}</b> ${r.st.comments === 1 ? "comment" : "comments"}</span>` : ""}${r.st.saves ? `<span><b>${r.st.saves}</b> ${r.st.saves === 1 ? "save" : "saves"}</span>` : ""}${r.st.clicks ? `<span><b>${r.st.clicks}</b> ${r.st.clicks === 1 ? "click" : "clicks"}</span>` : ""}</span></span>
     <span class="px-pill${r.rate >= 0.05 ? " ok" : r.rate < 0.02 ? " warn" : ""}">${pct(r.rate)}</span></button>`;
 }
@@ -1646,7 +1651,7 @@ function performancePage() {
       <p class="px-hint">Engagement = likes, comments, shares, saves and clicks ÷ views.${stamps.length ? ` Numbers read ${esc(pxDay(stamps[stamps.length - 1]).toLowerCase() === "today" ? "today" : "on " + pxDm(stamps[stamps.length - 1]))}.` : ""}${unread ? ` ${unread} ${unread === 1 ? "post has" : "posts have"} no numbers yet.` : ""}</p></div>
     ${byPlat}
     <div class="px-phase">What works</div>
-    ${perfGroup(rows, "format", "Format")}${perfGroup(rows, "offering", "Offering")}${perfGroup(rows, "play", "Play", 5)}${perfGroup(rows, "day", "Day posted")}${perfGroup(rows, "slot", "Time posted")}
+    <div class="px-grid">${perfGroup(rows, "format", "Format")}${perfGroup(rows, "offering", "Offering")}${perfGroup(rows, "play", "Play", 5)}${perfGroup(rows, "day", "Day posted")}${perfGroup(rows, "slot", "Time posted")}</div>
     <div class="px-phase">Top posts <span class="px-sorts">${[["rate", "Engagement"], ["views", "Views"], ["acts", "Reactions"]].map(([v, l]) => `<button type="button" class="px-em${sort === v ? " on" : ""}" data-act="perf-sort" data-v="${v}" aria-pressed="${sort === v}">${l}</button>`).join("")}</span></div>
     <div>${ranked.slice(0, 5).map(perfPostRow).join("") || `<p class="px-hint">No numbers read yet for these posts.</p>`}</div>
     ${weak.length ? `<div class="px-phase">Needs a look</div><p class="px-hint">Seen by people, but few reacted. Try another hook, format or time.</p><div>${weak.map(perfPostRow).join("")}</div>` : ""}
