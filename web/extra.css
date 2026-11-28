@@ -2355,3 +2355,20 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 .pbx .px-chip.px-pick { cursor: pointer; border: 1px solid transparent; }
 .pbx .px-chip.px-pick.on { background: var(--x-ink); color: #fff; }
 .pbx > .px-card > .px-btn { width: 100%; }
+
+/* Content → Performance (sir, 28 Nov) */
+.pb-cards > .pb-card-wide { grid-column: 1 / -1; }
+.pbx .px-perf-h { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--x-ink); }
+.pbx .px-perf-h.few { font-weight: 400; color: var(--x-muted); }
+.pbx .px-bar { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 44px; gap: 10px; align-items: center; padding: 6px 0; width: 100%; }
+.pbx .px-bl { display: grid; gap: 1px; min-width: 0; }
+.pbx .px-bl b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pbx .px-bl small { font-size: 11.5px; }
+.pbx .px-bt { height: 8px; border-radius: 4px; background: var(--x-fill); overflow: hidden; }
+.pbx .px-bt i { display: block; height: 100%; border-radius: 4px; background: var(--x-ink2); }
+.pbx .px-bt i.top { background: var(--x-green); }
+.pbx .px-bv { font-size: 12.5px; font-weight: 600; color: var(--x-ink); text-align: right; font-variant-numeric: tabular-nums; }
+.pbx .px-sorts { display: inline-flex; gap: 10px; }
+.pbx .px-sorts .px-em { color: var(--x-muted); }
+.pbx .px-sorts .px-em.on { color: var(--x-blue); }
+.pbx .px-row > .px-pill { align-self: flex-start; margin-top: 2px; }

@@ -13,7 +13,7 @@ const SERVICES = [
 const SECTIONS = [["playbook", "Playbook"], ["leads", "Leads"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AI & search visibility"], ["events", "Events"]];
 // Each master page has sub-pages (sir, 27 Nov 2026: a master page to approve everything and see status, then one page per channel or format).
 const SUBS = { emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],
-  content: [["posts", "Social posts"], ["ads", "Ads"]], clients: [["updates", "Weekly updates"], ["rhythm", "How we keep clients"]],
+  content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["rhythm", "How we keep clients"]],
   visibility: [["answers", "AI answers"], ["pages", "Answer pages"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
@@ -1575,15 +1575,102 @@ function phoneCard(l, ch) {
     <div class="pb-actrow" style="margin-top:6px"><span></span><button type="button" class="pb-link" data-act="touch" data-id="${l.id}" data-ch="call" data-state="spoke" data-busy="…">Mark as spoken to</button></div>`;
   return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="ph-row" data-key="${key}" aria-expanded="${open}"><span class="pb-ic">${pbSvg(ch === "call" ? "lead" : "said")}</span><span class="pb-rm"><b>${esc(l.contact_name || l.company)}${l.contact_name ? ` · ${esc(l.company)}` : ""}</b><small>${esc([l.contact_title, l.country].filter(Boolean).join(" · "))}</small></span>${state ? `<span class="pb-pill${done.state === "no_answer" ? "" : " on"}">${esc(state)}</span>` : play ? `<span class="pb-pill">${esc(play)}</span>` : `<span class="pb-chev">›</span>`}</button>${body ? `<div class="pb-body">${body}</div>` : ""}</div>`;
 }
+// Content → Performance (sir, 28 Nov): how posts did, by platform, format, offering, play, day and time; the best and
+// weakest posts. Numbers are what each platform reported for published posts (refreshed by the worker).
+const PERF_PLATS = [["all", "All"], ["linkedin", "LinkedIn"], ["instagram", "Instagram"], ["facebook", "Facebook"], ["x", "X"]];
+const PERF_DAYS = [[7, "7 days"], [30, "30 days"], [90, "90 days"], [0, "All time"]];
+const pct = (v) => v == null ? "–" : `${(v * 100).toFixed(v >= 0.1 ? 0 : 1)}%`;
+function perfRows() {
+  const days = S.perfDays ?? 30, since = days ? new Date(Date.now() - days * 864e5).toISOString() : "";
+  const out = [];
+  for (const p of S.growth.own_posts || []) {
+    if (p.state !== "done") continue;
+    for (const plat of Object.keys(PUB_NAME)) {
+      const st = p.stats?.[plat], r = p.results?.[plat];
+      if (!r || r.state !== "sent") continue;
+      const at = r.at || p.scheduled_at || p.updated_at || "";
+      if (since && at < since) continue;
+      const views = st ? (int(st.views) ? st.views : int(st.reached) ? st.reached : 0) : 0;
+      const acts = st ? OWN_ACTS.reduce((t, [k]) => t + (int(st[k]) ? st[k] : 0), 0) : 0;
+      const slides = Object.keys(p.images || {}).filter((k) => /^slide\d+$/.test(k)).length;
+      const local = at ? new Date(at) : null;
+      out.push({ p, plat, at, views, acts, read: !!st, rate: views ? acts / views : null, st: st || {},
+        format: p.plan?.[plat]?.image === "carousel" || slides > 1 ? "Carousel" : "Single image",
+        offering: svc(p.service)?.name || "Other", play: S.pb?.post_plays?.[p.id] || "",
+        day: local ? local.toLocaleDateString("en-GB", { weekday: "long" }) : "", slot: local ? (local.getHours() < 12 ? "Morning" : local.getHours() < 17 ? "Afternoon" : "Evening") : "" });
+    }
+  }
+  return out;
+}
+function perfSum(rows) {
+  const read = rows.filter((r) => r.read), views = read.reduce((a, r) => a + r.views, 0), acts = read.reduce((a, r) => a + r.acts, 0);
+  return { posts: new Set(rows.map((r) => r.p.id)).size, views, acts, rate: views ? acts / views : null, read: read.length, n: rows.length };
+}
+function perfGroup(rows, key, label, open) {
+  const groups = {};
+  rows.filter((r) => r.read && r[key]).forEach((r) => (groups[r[key]] ||= []).push(r));
+  const list = Object.entries(groups).map(([k, rs]) => ({ k, ...perfSum(rs) })).sort((a, b) => (b.rate || 0) - (a.rate || 0));
+  if (list.length < 2) return "";
+  const max = Math.max(...list.map((g) => g.rate || 0)) || 1, best = list[0], next = list[1];
+  const few = best.posts < 3 || next.posts < 2;
+  const headline = few ? `Too few posts to tell yet. Keep posting; this fills in.`
+    : next.rate ? `${best.k} gets ${(best.rate / next.rate).toFixed(1)}× the engagement of ${next.k}.` : `${best.k} does best.`;
+  return `<div class="px-card"><div class="px-phase" style="margin:0">${esc(label)}</div><p class="px-perf-h${few ? " few" : ""}">${esc(headline)}</p>
+    ${list.slice(0, open || 6).map((g) => `<div class="px-bar"><span class="px-bl"><b>${esc(key === "play" ? `${g.k} · ${(S.pb?.plays || []).find((x) => x.code === g.k)?.name || ""}` : g.k)}</b><small>${g.posts} ${g.posts === 1 ? "post" : "posts"} · ${fmtN(g.views)} views</small></span>
+      <span class="px-bt"><i style="width:${Math.max(3, Math.round(100 * (g.rate || 0) / max))}%"${g === best && !few ? ' class="top"' : ""}></i></span><span class="px-bv">${pct(g.rate)}</span></div>`).join("")}</div>`;
+}
+function perfPostRow(r) {
+  return `<button type="button" class="px-row" data-act="perf-post" data-id="${esc(r.p.id)}"><span class="px-m"><b>${esc(r.p.title)}</b><small>${esc(PUB_NAME[r.plat])} · ${esc(r.format)} · ${esc(pxDm(r.at))}${r.play ? ` · ${esc(r.play)}` : ""}</small>
+    <span class="px-mini"><span><b>${fmtN(r.views)}</b> views</span><span><b>${fmtN(r.acts)}</b> reactions</span>${r.st.comments ? `<span><b>${r.st.comments}</b> ${r.st.comments === 1 ? "comment" : "comments"}</span>` : ""}${r.st.saves ? `<span><b>${r.st.saves}</b> ${r.st.saves === 1 ? "save" : "saves"}</span>` : ""}${r.st.clicks ? `<span><b>${r.st.clicks}</b> ${r.st.clicks === 1 ? "click" : "clicks"}</span>` : ""}</span></span>
+    <span class="px-pill${r.rate >= 0.05 ? " ok" : r.rate < 0.02 ? " warn" : ""}">${pct(r.rate)}</span></button>`;
+}
+function performancePage() {
+  const plat = PERF_PLATS.some(([id]) => id === S.perfPlat) ? S.perfPlat : "all", days = S.perfDays ?? 30, sort = S.perfSort || "rate";
+  const all = perfRows(), rows = plat === "all" ? all : all.filter((r) => r.plat === plat), sum = perfSum(rows);
+  const count = (id) => new Set((id === "all" ? all : all.filter((r) => r.plat === id)).map((r) => r.p.id)).size;
+  const seg = `<nav class="px-seg" aria-label="Platform">${PERF_PLATS.map(([id, label]) => `<button type="button" data-act="perf-plat" data-v="${id}" class="${plat === id ? "on" : ""}" aria-pressed="${plat === id}">${label}${count(id) ? `<i>${count(id)}</i>` : ""}</button>`).join("")}</nav>`;
+  const period = `<div class="px-chips">${PERF_DAYS.map(([v, label]) => `<button type="button" class="px-chip px-pick${days === v ? " on" : ""}" data-act="perf-days" data-v="${v}" aria-pressed="${days === v}">${label}</button>`).join("")}</div>`;
+  if (!rows.length) return subPage("content", "", `<div class="pbx px-scr">${seg}${period}<p class="px-hint" style="padding:24px 0">No ${plat === "all" ? "" : PUB_NAME[plat] + " "}posts published in this period.${plat === "linkedin" ? " Posts go to LinkedIn once it is switched on for a post." : ""}</p></div>`);
+  const read = rows.filter((r) => r.read);
+  const ranked = [...read].sort((a, b) => sort === "views" ? b.views - a.views : sort === "acts" ? b.acts - a.acts : (b.rate || 0) - (a.rate || 0));
+  const weak = read.filter((r) => r.views >= 100).sort((a, b) => (a.rate || 0) - (b.rate || 0)).slice(0, 3).filter((r) => !ranked.slice(0, 5).includes(r));
+  const byPlat = plat === "all" ? (() => {
+    const list = Object.keys(PUB_NAME).map((id) => ({ id, ...perfSum(rows.filter((r) => r.plat === id)) })).filter((g) => g.n);
+    const max = Math.max(...list.map((g) => g.views)) || 1;
+    return `<div class="px-card"><div class="px-phase" style="margin:0">By platform</div>${list.map((g) => `<button type="button" class="px-bar" data-act="perf-plat" data-v="${g.id}"><span class="px-bl"><b>${PUB_NAME[g.id]}</b><small>${g.posts} ${g.posts === 1 ? "post" : "posts"} · ${pct(g.rate)} engagement</small></span>
+      <span class="px-bt"><i style="width:${Math.max(3, Math.round(100 * g.views / max))}%"></i></span><span class="px-bv">${fmtN(g.views)}</span></button>`).join("")}<p class="px-hint">Bars show views; tap a platform to see only its posts.</p></div>`;
+  })() : "";
+  const stamps = read.map((r) => r.st.at).filter(Boolean).sort(), unread = rows.length - read.length;
+  return subPage("content", "", `<div class="pbx px-scr">${seg}${period}
+    <div class="px-card"><div class="px-fun"><span><b>${sum.posts}</b>Posts</span><span><b>${fmtN(sum.views)}</b>Views</span><span><b>${fmtN(sum.acts)}</b>Reactions</span><span><b>${pct(sum.rate)}</b>Engagement</span></div>
+      <p class="px-hint">Engagement = likes, comments, shares, saves and clicks ÷ views.${stamps.length ? ` Numbers read ${esc(pxDay(stamps[stamps.length - 1]).toLowerCase() === "today" ? "today" : "on " + pxDm(stamps[stamps.length - 1]))}.` : ""}${unread ? ` ${unread} ${unread === 1 ? "post has" : "posts have"} no numbers yet.` : ""}</p></div>
+    ${byPlat}
+    <div class="px-phase">What works</div>
+    ${perfGroup(rows, "format", "Format")}${perfGroup(rows, "offering", "Offering")}${perfGroup(rows, "play", "Play", 5)}${perfGroup(rows, "day", "Day posted")}${perfGroup(rows, "slot", "Time posted")}
+    <div class="px-phase">Top posts <span class="px-sorts">${[["rate", "Engagement"], ["views", "Views"], ["acts", "Reactions"]].map(([v, l]) => `<button type="button" class="px-em${sort === v ? " on" : ""}" data-act="perf-sort" data-v="${v}" aria-pressed="${sort === v}">${l}</button>`).join("")}</span></div>
+    <div>${ranked.slice(0, 5).map(perfPostRow).join("") || `<p class="px-hint">No numbers read yet for these posts.</p>`}</div>
+    ${weak.length ? `<div class="px-phase">Needs a look</div><p class="px-hint">Seen by people, but few reacted. Try another hook, format or time.</p><div>${weak.map(perfPostRow).join("")}</div>` : ""}
+  </div>`);
+}
+// The Content page's Performance card: last 30 days at a glance; opens the dashboard.
+function perfCard() {
+  const keep = S.perfDays; S.perfDays = 30;
+  const rows = perfRows(); S.perfDays = keep;
+  const sum = perfSum(rows), plats = Object.keys(PUB_NAME).map((id) => ({ id, ...perfSum(rows.filter((r) => r.plat === id)) })).filter((g) => g.read).sort((a, b) => (b.rate || 0) - (a.rate || 0));
+  const line = sum.posts ? `${fmtN(sum.views)} views · ${pct(sum.rate)} engagement${plats.length > 1 ? ` · best on ${PUB_NAME[plats[0].id]}` : ""}` : "No posts published in the last 30 days";
+  return `<button type="button" class="pb-card pb-card-wide" data-view="content" data-sub="performance"><span class="pb-card-h">Performance<span class="pb-chev">›</span></span><b class="${sum.posts ? "" : "zero"}">${sum.posts}</b><small>posts in 30 days</small><span class="pb-card-l">${esc(line)}</span></button>`;
+}
 function contentPage() {
   const sub = subOf();
   if (sub === "posts") return `<div class="pb" style="padding-bottom:0;text-align:left;width:100%;box-sizing:border-box;align-self:stretch">${subBack("content")}</div>` + feed();
   const posts = S.growth.own_posts || [], drafts = posts.filter((p) => p.state === "draft").map((p) => ({ key: `p${p.id}`, p }));
   const adPosts = posts.filter((p) => p.ad?.on);
+  if (sub === "performance") return performancePage();
   if (sub === "ads") return subPage("content", "", adPosts.length ? adPosts.map((p) => `<div class="pb-rrow"><div class="pb-rhead"><span class="pb-rmain"><b>${esc(p.title)}</b><small class="pb-rval">${esc(svc(p.service)?.name || "")}</small></span></div><div class="pb-rbody rf">${ownAd(p)}</div></div>`).join("")
     : `<p class="pb-empty">No ads. When you approve a post as an ad, it shows here with its spend and results.</p>`);
   const cards = statCard("content", "posts", "Social posts", drafts.length, "to approve", `${posts.filter((p) => p.state === "approved").length} scheduled · ${posts.filter((p) => p.state === "done" && (p.updated_at || "") > weekAgo()).length} published this week`)
-    + statCard("content", "ads", "Ads", adPosts.filter((p) => ["active", "paused", "creating"].includes(p.ad_result?.state)).length, "running", `${adPosts.length} posts set as ads`);
+    + statCard("content", "ads", "Ads", adPosts.filter((p) => ["active", "paused", "creating"].includes(p.ad_result?.state)).length, "running", `${adPosts.length} posts set as ads`)
+    + perfCard();
   return masterPage(cards, `Waiting for your approval${drafts.length ? ` · ${drafts.length}` : ""}`,
     drafts.length ? drafts.map((w, k) => pbWaitRow(w, (drafts[k + 1] || drafts[k - 1] || {}).key)).join("") : `<p class="pb-empty">No posts to approve.</p>`);
 }
@@ -3352,6 +3439,10 @@ async function act(el) {
     case "vis-tab": S.visTab = d.tab; S.pbForm = null; render(); return;
     case "vq-open": S.vqOpen = S.vqOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "vq-check": await run(async () => { S.pb = await api(`/api/playbook/questions/${d.id}/check`, { method: "POST" }); S.vqOpen = Number(d.id); }, null).catch(() => {}); return;
+    case "perf-plat": S.perfPlat = d.v; render(); return;
+    case "perf-days": S.perfDays = Number(d.v); render(); return;
+    case "perf-sort": S.perfSort = d.v; render(); return;
+    case "perf-post": { const p = (S.growth.own_posts || []).find((x) => x.id === d.id); if (!p) return; S.view = "content"; S.sub = "posts"; S.feedTab = ownTab(p); S.feedTarget = "all"; S.ownCur = p.id; window.scrollTo({ top: 0 }); render(); return; }
     case "pb-ptab": S.pbPtab = d.tab; S.pbBriefEdit = null; render(); return;
     case "pb-open-play": S.page = "playbook"; S.view = "playbook"; S.pbTab = "plays"; S.pbPlay = d.code; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); render(); return;
     case "px-brief-edit": { const b = pxBrief(S.pbPlay); S.briefDraft = JSON.parse(JSON.stringify(b)); S.pbBriefEdit = S.pbPlay; render(); return; }
