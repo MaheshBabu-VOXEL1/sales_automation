@@ -6,8 +6,8 @@ All of these are environment variables on the server (Vercel → Project → Set
 
 1. In Microsoft Entra (Azure) → App registrations → New registration, in the Voxel1 tenant.
 2. Redirect URI (Web): `https://<your app domain>/api/outlook/callback`.
-3. API permissions (Microsoft Graph, delegated): `offline_access`, `User.Read`, `Mail.Send`. Grant admin consent.
-   - Later, for reply detection (stop follow-ups when someone answers), also add `Mail.Read`. The app does not use it yet.
+3. API permissions (Microsoft Graph, delegated): `offline_access`, `User.Read`, `Mail.Send`, `Mail.Read`. Grant admin consent.
+   - `Mail.Read` is required: the Sales team mailboxes (sellers) use it to read their inbox. Without it, sellers can't connect.
 4. Certificates & secrets → new client secret.
 5. Set on the server:
    - `OUTLOOK_CLIENT_ID`: Application (client) ID
