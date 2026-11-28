@@ -18,16 +18,16 @@ from provider_search import DEFAULT_GEMINI_MODEL, GEMINI, gemini_config, gemini_
 # The plays agreed with the owner (27 Nov 2026). Accounts are named targets; their stage comes from Leads.
 SEED = [
     ("R1", "Rebar Studio", "Precast plants (Elematic and Vollert lines)", "Free POC: one element family in 5 days", "Email · plant visit · LinkedIn ads",
-     [["My Home (Grava plant)", "Hyderabad"], ["PSP Projects", "Ahmedabad"], ["Gaurs Group", "Greater Noida"], ["Sobha", "Bengaluru"], ["Precast India Infrastructures", "Mumbai"], ["Dubai Precast", "Dubai"], ["Al Fanar Precast", "Riyadh"], ["Smeet Precast", "Mesaieed"]]),
+     [["PSP Projects", "Ahmedabad"], ["Gaurs Group", "Greater Noida"], ["Sobha", "Bengaluru"], ["Precast India Infrastructures", "Mumbai"], ["Dubai Precast", "Dubai"], ["Al Fanar Precast", "Riyadh"], ["Smeet Precast", "Mesaieed"]]),
     ("R2", "Rebar Studio", "NHAI contractors (precast over ₹300 crore)", "Free POC on box culverts, data-lake ready", "Email · NHBF session · yard visit",
      [["G R Infraprojects", "Gurugram"], ["Ceigall India", "Ludhiana"], ["Ashoka Buildcon", "Nashik"], ["DRA Infracon", "Ahmedabad"], ["KNR Constructions", "Hyderabad"]]),
     ("R3", "Rebar Studio", "Highway precast makers", "Free POC on crash barriers", "Email · plant visit", [["L&T Precast", "Mumbai"], ["Fuji Silvertech", "Mumbai"]]),
     ("R4", "Rebar Studio", "Singapore DfMA and PPVC builders", "Free POC on one PPVC module", "Email · Autodesk Singapore intro", [["Greyform", "Singapore"], ["HL-Sunway Prefab Hub", "Singapore"]]),
     ("V1", "VITALS", "Multi-tower developers under construction (India)", "Free POC: one tower, 4 weekly reports", "Email · site visit · WhatsApp",
      [["Prestige Group", "Bengaluru"], ["Godrej Properties", "Mumbai"], ["Brigade Group", "Bengaluru"]]),
-    ("V2", "VITALS", "Existing clients' other projects", "Vitals on the next tower", "Meeting · weekly report", [["My Home (Vyoma)", "Hyderabad"], ["Aparna Constructions", "Hyderabad"], ["Bagmane", "Bengaluru"]]),
+    ("V2", "VITALS", "Existing clients' other projects", "Vitals on the next tower", "Meeting · weekly report", [["Aparna Constructions", "Hyderabad"], ["Bagmane", "Bengaluru"]]),
     ("V3", "VITALS", "UK golden-thread handover", "Free POC: one building's handover record", "Email · LinkedIn ads", [["L&Q", "London"], ["Wates", "Leatherhead"]]),
-    ("X1", "XIM", "Next project of Vitals clients, at design stage", "Free POC: one floor's drawings and BOQ", "Meeting · savings calculator", [["My Home (next launch)", "Hyderabad"], ["Omrania", "Riyadh"]]),
+    ("X1", "XIM", "Next project of Vitals clients, at design stage", "Free POC: one floor's drawings and BOQ", "Meeting · savings calculator", [["Omrania", "Riyadh"]]),
     ("X2", "XIM", "Consultants paying heavily for BIM tools and man-days", "Free POC on one live sheet set", "Email · webinar", [["Khatib & Alami", "Dubai"]]),
     ("B1", "Building Services", "Dubai IFC permit models", "Free POC: one floor permit-ready", "Email · Google ads · AI answer page", [["DAMAC", "Dubai"], ["Majid Al Futtaim", "Dubai"]]),
     ("B2", "Building Services", "Singapore CORENET X submissions", "Free POC: IFC-SG check on one model", "Email · AI answer page", [["City Developments", "Singapore"], ["Frasers Property", "Singapore"]]),
@@ -366,6 +366,9 @@ def _apply(db, run, actions, codes):
                 accounts.append([name, str(a.get("city") or "")[:60]])
                 run(db, "UPDATE plays SET accounts_json=?, updated_at=? WHERE code=?", (json.dumps(accounts), stamp(), code))
             done.append(kind)
+        elif kind == "remove_account" and code in codes and isinstance(a.get("company"), str) and a["company"].strip():
+            removed = remove_account(db, run, code, a["company"])
+            done.append(f"removed {removed} from {code}" if removed else f"could not remove account: {a['company']} is not on {code}")
         elif kind in ("add_play", "add_client", "add_event", "add_question", "set_rule"):
             try:
                 if kind == "add_play":
@@ -395,7 +398,7 @@ def prompt(context, history, text):
             "you cannot approve, send or post anything yourself. "
             "You may take only these actions, and only when the owner clearly asks or tells you something: "
             "pause_play {play}, resume_play {play}, note {kind: 'heard' for something someone heard or a rumour, 'said' for an instruction or fact to remember, text, play (optional code)}, "
-            "add_account {play, company, city}, "
+            "add_account {play, company, city}, remove_account {play, company} (the name as listed, or the start of it), "
             "add_play {name, offering (one of Rebar Studio, VITALS, XIM, Building Services, AI Agents, Academy), offer, channels, accounts: [company names]}, "
             "add_client {name, project, offering, contact, email, phone, linkedin}, add_event {name, when, where, kind, plays, cost, note}, "
             "add_question {text, play}, set_rule {key, value} or {key, on} using the rule keys given in context. "
@@ -982,6 +985,22 @@ def play_links(db, run):
         pass
     return {"lead_plays": {str(k): v for k, v in lead_plays.items()}, "lead_play_list": {str(k): v for k, v in lists.items()},
             "play_stats": stats, "play_leads": play_leads}
+
+
+def remove_account(db, run, code, company):
+    """Take a named account off a play (e.g. it is an existing client, not a target). Matches the listed name, or its start."""
+    row = run(db, "SELECT accounts_json FROM plays WHERE code=?", (code,)).fetchone()
+    if not row:
+        raise LookupError("Play not found.")
+    want = str(company or "").strip().lower()
+    if not want:
+        raise ValueError("Name the account to remove.")
+    accounts = json.loads(row["accounts_json"] or "[]")
+    keep = [a for a in accounts if not (a[0].strip().lower() == want or a[0].strip().lower().startswith(want))]
+    gone = [a[0] for a in accounts if a not in keep]
+    if gone:
+        run(db, "UPDATE plays SET accounts_json=?, updated_at=? WHERE code=?", (json.dumps(keep), stamp(), code))
+    return ", ".join(gone)
 
 
 def add_play(db, run, payload):

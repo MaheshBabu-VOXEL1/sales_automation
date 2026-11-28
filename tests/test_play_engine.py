@@ -155,6 +155,15 @@ class PlayEngineTest(unittest.TestCase):
         with closing(server.connect()) as db:
             self.assertEqual(play_engine.first_drafts(db, server.run)[str(lead["id"])]["state"], "drafted")
 
+    def test_a_named_account_can_be_removed(self):
+        with closing(server.connect()) as db, db:
+            server.run(db, "UPDATE plays SET accounts_json=? WHERE code='V2'", (json.dumps([["My Home (Vyoma)", "Hyderabad"], ["Bagmane", "Bengaluru"]]),))
+            self.assertEqual(playbook.remove_account(db, server.run, "V2", "my home"), "My Home (Vyoma)")
+            self.assertEqual(playbook.remove_account(db, server.run, "V2", "my home"), "")
+            names = [a["name"] for a in next(p for p in playbook.plays(db, server.run) if p["code"] == "V2")["accounts"]]
+        self.assertEqual(names, ["Bagmane"])
+        self.assertFalse(any("My Home" in a[0] for p in playbook.SEED for a in p[5]))
+
     def test_snapshot_carries_the_play_configuration(self):
         with closing(server.connect()) as db, db:
             snap = playbook.snapshot(db, server.run)

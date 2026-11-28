@@ -1267,6 +1267,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(409, {"error": str(exc)})
             except (urllib.error.URLError, TimeoutError, OSError, provider_search.ProviderError):
                 return self.respond(502, {"error": "Gemini could not be reached. Try again in a minute."})
+        if parts[:3] == ["api", "playbook", "plays"] and len(parts) == 5 and parts[4] == "accounts":
+            # Take a named account off a play: {"remove": "company name"}.
+            try:
+                payload = self.read_json()
+                with connect() as db:
+                    if not playbook.remove_account(db, run, parts[3].upper(), payload.get("remove")):
+                        return self.respond(404, {"error": "That account is not on this play."})
+                    return self.respond(200, playbook.snapshot(db, run))
+            except LookupError as exc:
+                return self.respond(404, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
         if parts[:3] == ["api", "playbook", "plays"] and len(parts) == 5 and parts[4] in ("brief", "search"):
             # A play's search brief (you edit it), or "Search now": this play's lead search, within the monthly caps.
             code = parts[3].upper()
