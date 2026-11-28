@@ -1,14 +1,6 @@
-"""The daily lead search (sir, 25 Nov 2026): one search a day against Voxel1's whole ICP, not one per offering.
-
-Sir: 5 leads a day in total, not split by offering; India, UAE, Saudi Arabia, Qatar, USA, UK, Germany and Singapore;
-"we search by ICP": except for Academy, every lead is relevant to every offering. So one Apollo company search covers
-the buyers of Building Services, XIM, VITALS, AI Agents and Rebar Studio together, Gemini approves a company only if it
-plausibly buys at least one of them, and the search stops at 5 approved leads. Academy (HR, L&D, colleges) keeps its own
-search by hand. Gemini's lead check then marks which offerings each lead fits, as for every lead.
-
-It only finds leads: nothing is drafted or sent (Outlook comes once Leads and Content run fully automated, sir).
-Off until someone turns it on; each day's search runs once, after the set time, and is never repeated that day, so a
-failure costs at most one search."""
+"""The daily lead search: once a day after the set time (only while its switch is on), the running plays take their
+turn, each with its own search brief (play_engine). The old search against the whole ICP is gone (sir, 29 Nov).
+Each day's search runs once and is never repeated that day, so a failure costs at most one search."""
 import json
 import logging
 import os
@@ -22,17 +14,6 @@ import provider_search
 PER_DAY = 5
 # The brief's focus countries for every offering (Qatar kept: leads elsewhere are welcome).
 COUNTRIES = ["India", "UAE", "Saudi Arabia", "Qatar", "USA", "UK", "Germany", "Singapore"]
-SAVE_AS = "bim"   # leads are one list; this is only the workspace the rows are stored under
-CURSOR = "icp"    # where the daily search's Apollo results page is remembered (apart from searches by hand)
-PROFILE = {
-    "countries": COUNTRIES,
-    "categories": ["architecture", "construction", "engineering", "real_estate"],
-    "keywords": "facility management",  # FM and operations companies are VITALS Operations leads (sir's brief)
-    "exclusions": "bim services, bim outsourcing, cad services, staffing, recruitment",
-    "titles": "Managing Director, Design Director, BIM Manager, Project Director, Technical Director, Planning Head, "
-              "Precast Plant Head, Digital Manager",
-    "employee_min": "50", "employee_max": "",
-}
 DEFAULT = {"enabled": False, "time": "10:00"}
 
 
@@ -69,7 +50,12 @@ def status(db, run):
     runs = []
     for row in run(db, "SELECT * FROM daily_leads_runs ORDER BY day DESC LIMIT 7"):
         runs.append({"day": row["day"], "state": row["state"], **(json.loads(row["result"]) if row["result"] else {})})
-    return {**config(db, run), "per_day": PER_DAY, "countries": COUNTRIES, "runs": runs}
+    try:
+        import playbook
+        per_day = playbook.rule_int(db, run, "daily_leads", PER_DAY)
+    except Exception:
+        per_day = PER_DAY
+    return {**config(db, run), "per_day": per_day, "countries": COUNTRIES, "runs": runs}
 
 
 def today(instant=None):
@@ -107,31 +93,10 @@ def search(server):
         import play_engine
         with closing(server.connect()) as rdb:
             turn = play_engine.rotation(rdb, server.run)
-        if turn["today"]:
-            return play_engine.search_today(server)
-        want = PER_DAY
-        try:
-            import playbook
-            with closing(server.connect()) as rdb:
-                want = playbook.rule_int(rdb, server.run, "daily_leads", PER_DAY)
-        except Exception:
-            pass  # rules unavailable: the default applies
-        run_id, allowance = server.reserve_search(SAVE_AS, provider_search.estimate_requests(want=want))
-        meter = provider_search.Meter(allowance)
-        try:
-            with closing(server.connect()) as db:
-                # Every company already saved, whichever offering found it, so the daily search only brings new ones.
-                skip = {r["source_id"].split("/", 1)[1] for r in server.run(db, "SELECT source_id FROM leads")
-                        if str(r["source_id"]).startswith("apollo/")}
-            _, page = server.search_inputs(CURSOR)
-            found = provider_search.discover(PROFILE, "icp", meter, skip, page, want=want, save_as=SAVE_AS)
-            saved = server.persist_discovery(SAVE_AS, found, cursor=CURSOR)
-        except Exception as exc:
-            server.finish_search(run_id, meter, str(exc)[:300] or type(exc).__name__)
-            raise
-        server.finish_search(run_id, meter)
-        return {"added": saved.get("added", 0), "found": saved.get("found", 0), "lead_ids": saved.get("lead_ids", []),
-                "warnings": saved.get("warnings", [])[:3], "requests": meter.totals()}
+        if not turn["today"]:
+            # The old search against the whole ICP is gone (sir, 29 Nov): the plays are the only searches.
+            raise ValueError("No running plays. Add a play in the Playbook and start it; the plays search in turn.")
+        return play_engine.search_today(server)
     finally:
         server.search_lock.release()
 

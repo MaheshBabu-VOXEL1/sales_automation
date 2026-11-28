@@ -5,6 +5,8 @@ from unittest import mock
 
 import playbook
 
+os.environ.setdefault("VOXEL1_SAMPLE_PLAYS", "1")  # the tests run on the sample plays; a real database starts with none
+
 
 def run(db, statement, values=()):
     return db.execute(statement, values)

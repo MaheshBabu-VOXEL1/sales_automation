@@ -13,6 +13,8 @@ import playbook
 import provider_search
 import server
 
+os.environ.setdefault("VOXEL1_SAMPLE_PLAYS", "1")  # the tests run on the sample plays; a real database starts with none
+
 
 class PlayEngineTest(unittest.TestCase):
     """Plays run the lead search: briefs, searches by play with widening, one lead on several plays, approve drafts."""

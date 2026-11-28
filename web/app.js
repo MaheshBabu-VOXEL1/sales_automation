@@ -586,7 +586,7 @@ function dailyLeadsPanel() {
   if (!d) return "";
   const last = (d.runs || []).map((r) => `<li><b>${esc(r.day)}</b> ${r.state === "done" ? `${r.added} new lead${r.added === 1 ? "" : "s"}${r.found > r.added ? ` (${r.found} found)` : ""}` : r.state === "running" ? "searching…" : esc(r.message || "failed")}</li>`).join("");
   return `<section class="panel"><div class="panel-b"><h3>Daily lead search</h3>
-    <p class="note">${d.per_day} new leads a day for every offering except Academy, in ${esc(d.countries.join(", "))}. Gemini then marks which offerings each lead fits. Nothing is emailed.</p>
+    <p class="note">${d.per_day} new leads a day. The running plays take turns, each searching with its own brief. Gemini then marks which offerings each lead fits. Nothing is emailed until you approve.</p>
     <div class="ag-row"><span><b>${d.enabled ? "On" : "Off"}</b><small>${d.enabled ? `Searches once a day after ${esc(d.time)} (India time)` : "Turn on to search every day"}</small></span>
       <span class="ag-row-btns"><input type="time" id="dl-time" value="${esc(d.time)}" aria-label="Search time (India time)">
       <button class="btn${d.enabled ? "" : " pri"}" type="button" data-act="dl-toggle">${d.enabled ? "Turn off" : "Turn on"}</button>

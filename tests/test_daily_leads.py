@@ -11,8 +11,14 @@ import daily_leads
 import provider_search
 import server
 
+os.environ.setdefault("VOXEL1_SAMPLE_PLAYS", "1")  # the tests run on the sample plays; a real database starts with none
+
 KEYS = {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g", "VOXEL1_MONTHLY_SEARCH_LIMIT": "50",
         "VOXEL1_MONTHLY_APOLLO_REQUESTS": "500", "VOXEL1_MONTHLY_BRAVE_REQUESTS": "500", "VOXEL1_MONTHLY_GEMINI_REQUESTS": "500"}
+# A search profile for testing the company search itself (the daily search now uses each play's brief).
+PROFILE = {"countries": ["India", "UAE", "Saudi Arabia", "Qatar", "USA", "UK", "Germany", "Singapore"], "categories": ["architecture", "construction", "engineering", "real_estate"],
+           "keywords": "facility management", "exclusions": "bim services, bim outsourcing, cad services, staffing, recruitment",
+           "titles": "Managing Director, Design Director, BIM Manager, Project Director", "employee_min": "50", "employee_max": ""}
 AFTER = datetime(2026, 11, 26, 5, 0, tzinfo=timezone.utc)    # 10:30 India time
 BEFORE = datetime(2026, 11, 26, 3, 0, tzinfo=timezone.utc)   # 08:30 India time
 
@@ -42,9 +48,6 @@ class DailyLeadsTest(unittest.TestCase):
         server.DB_PATH = Path(self.temp.name) / "test.db"
         server.init_db()
         self.calls = []
-        # These tests cover the whole-ICP search, used when no play is live; plays searching is in test_play_engine.
-        with server.connect() as db:
-            server.run(db, "UPDATE plays SET status='paused'")
 
     def tearDown(self):
         server.DB_PATH = self.old_db
@@ -71,29 +74,27 @@ class DailyLeadsTest(unittest.TestCase):
         self.tick(BEFORE)
         self.assertEqual(self.calls, [])  # not before the set time
         self.tick(AFTER)
+        searched = len(self.calls)
         self.tick(AFTER)  # the next minute: already done today
-        self.assertEqual(len(self.calls), 1)
-        call = self.calls[0]
-        self.assertEqual((call["service"], call["want"], call["save_as"]), ("icp", 5, "bim"))
-        self.assertEqual(call["icp"]["countries"], ["India", "UAE", "Saudi Arabia", "Qatar", "USA", "UK", "Germany", "Singapore"])
+        self.assertGreater(searched, 0)
+        self.assertEqual(len(self.calls), searched)
+        self.assertNotIn("icp", {c["service"] for c in self.calls})  # each play searches for its own offering
         with server.connect() as db:
             state = daily_leads.status(db, server.run)
-            leads = server.run(db, "SELECT service, company FROM leads ORDER BY company").fetchall()
-            cursor = server.run(db, "SELECT page FROM lead_search_cursor WHERE service='icp'").fetchone()
+            self.assertGreater(server.run(db, "SELECT COUNT(*) AS n FROM pb_search_runs").fetchone()["n"], 0)
+        self.assertEqual(len(state["runs"]), 1)
         self.assertEqual(state["runs"][0]["state"], "done")
-        self.assertEqual(state["runs"][0]["added"], 3)
-        self.assertEqual([(r["service"], r["company"]) for r in leads], [("bim", "Company 11"), ("bim", "Company 12"), ("bim", "Company 13")])
-        self.assertEqual(cursor["page"], 4)  # the daily search keeps its own place in Apollo's results
 
-    def test_with_live_plays_the_daily_search_runs_by_play(self):
+    def test_with_no_running_play_nothing_is_searched_and_the_day_says_why(self):
         with server.connect() as db:
-            server.run(db, "UPDATE plays SET status='live'")
+            server.run(db, "UPDATE plays SET status='paused'")
         self.turn_on()
         self.tick(AFTER)
-        self.assertTrue(self.calls)
-        self.assertNotEqual(self.calls[0]["service"], "icp")  # each play searches for its own offering
+        self.assertEqual(self.calls, [])  # the old whole-ICP search is gone
         with server.connect() as db:
-            self.assertGreater(server.run(db, "SELECT COUNT(*) AS n FROM pb_search_runs").fetchone()["n"], 0)
+            runs = daily_leads.status(db, server.run)["runs"]
+        self.assertEqual(runs[0]["state"], "failed")
+        self.assertIn("No running plays", runs[0]["message"])
 
     def test_companies_saved_for_any_offering_are_skipped(self):
         with server.connect() as db:
@@ -102,7 +103,7 @@ class DailyLeadsTest(unittest.TestCase):
                     discovered_at, updated_at) VALUES (?, ?, ?, 'x', '', '', '', '', ?, ?)""", (service, f"apollo/{n}", f"Old {n}", server.now(), server.now()))
         self.turn_on()
         self.tick(AFTER)
-        self.assertEqual(self.calls[0]["skip"], {"7", "8"})
+        self.assertTrue({"7", "8"} <= self.calls[0]["skip"])
 
     def test_a_failed_search_is_recorded_and_not_repeated_that_day(self):
         self.turn_on()
@@ -127,7 +128,7 @@ class DailyLeadsTest(unittest.TestCase):
         with server.connect() as db:
             self.assertEqual(daily_leads.status(db, server.run)["runs"], [])  # nothing claimed: tried again next minute
         self.tick(AFTER)
-        self.assertEqual(len(self.calls), 1)
+        self.assertGreater(len(self.calls), 0)
 
     def test_switch_and_time_are_checked_and_shown_in_the_app(self):
         handler_status = self.turn_on("11:15")
@@ -158,7 +159,7 @@ class DailyLeadsTest(unittest.TestCase):
         with patch.dict(os.environ, {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}), \
                 patch.object(provider_search, "request_json", side_effect=fake), \
                 patch.object(provider_search, "gemini_buyer_candidate", return_value=(True, "ok")):
-            result = provider_search.discover(daily_leads.PROFILE, "icp", want=5, save_as="bim")
+            result = provider_search.discover(PROFILE, "icp", want=5, save_as="bim")
         self.assertEqual(len(result["companies"]), 5)
         self.assertEqual(len(brave), 5)  # the other 5 companies cost nothing
         reply.close()
@@ -184,7 +185,7 @@ class DailyLeadsTest(unittest.TestCase):
                 patch.object(provider_search, "request_json", side_effect=fake), \
                 patch.object(provider_search, "gemini_buyer_candidate", side_effect=judge):
             meter = provider_search.Meter(provider_search.estimate_requests(want=5))
-            result = provider_search.discover(daily_leads.PROFILE, "icp", meter, want=5, save_as="bim")
+            result = provider_search.discover(PROFILE, "icp", meter, want=5, save_as="bim")
         self.assertEqual([c["company"] for c in result["companies"]], ["Org 0", "Org 4", "Org 8", "Org 12", "Org 16"])
         self.assertEqual(pages, [1, 2])  # one more page, then stopped at 5
         self.assertEqual(len(checked), 17)
@@ -208,7 +209,7 @@ class DailyLeadsTest(unittest.TestCase):
                 return with_email(url, params, has_email)
             with patch.dict(os.environ, {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}),                     patch.object(provider_search, "request_json", side_effect=fake),                     patch.object(provider_search, "gemini_buyer_candidate", return_value=(True, "ok")):
                 meter = provider_search.Meter(provider_search.estimate_requests(want=5))
-                result = provider_search.discover(daily_leads.PROFILE, "icp", meter, want=5, save_as="bim")
+                result = provider_search.discover(PROFILE, "icp", meter, want=5, save_as="bim")
             self.assertLessEqual(meter.used("apollo"), provider_search.estimate_requests(want=5)["apollo"])
             return result, pages, lookups
 

@@ -8,6 +8,8 @@ from unittest import mock
 import playbook
 import web_watch
 
+os.environ.setdefault("VOXEL1_SAMPLE_PLAYS", "1")  # the tests run on the sample plays; a real database starts with none
+
 
 class FakeServer:
     """The bits of server.py the watch uses, over one in-memory database."""

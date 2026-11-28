@@ -1,3 +1,4 @@
+import os
 import json
 import tempfile
 import unittest
@@ -9,6 +10,8 @@ import growth
 import play_engine
 import playbook
 import server
+
+os.environ.setdefault("VOXEL1_SAMPLE_PLAYS", "1")  # the tests run on the sample plays; a real database starts with none
 
 
 class CleanPlaysTest(unittest.TestCase):
@@ -43,6 +46,23 @@ class CleanPlaysTest(unittest.TestCase):
         server.init_db()  # and never again
         with closing(server.connect()) as db:
             self.assertEqual([a["name"] for a in self.play(db, "R1")["accounts"]], ["PSP Projects"])
+
+    def test_the_whole_playbook_is_deleted_once_and_a_real_database_starts_empty(self):
+        with closing(server.connect()) as db, db:
+            lead = growth.add_company(db, server.run, {"service": "rebar", "company": "Kept Co", "email": "k@kept.example"}, server.log_event)
+            play_engine.link(db, server.run, lead["id"], "R2", "search")
+            server.run(db, "DELETE FROM pb_migrations WHERE key='fresh_playbook'")
+        with patch.dict(os.environ, {"VOXEL1_SAMPLE_PLAYS": "0"}):
+            server.init_db()  # the next start deletes every play
+            with closing(server.connect()) as db:
+                self.assertEqual(playbook.plays(db, server.run), [])
+                self.assertEqual(server.run(db, "SELECT COUNT(*) AS n FROM pb_lead_play").fetchone()["n"], 0)
+                self.assertEqual(server.run(db, "SELECT COUNT(*) AS n FROM leads WHERE id=?", (lead["id"],)).fetchone()["n"], 1)  # leads stay
+            with closing(server.connect()) as db, db:
+                playbook.add_play(db, server.run, {"name": "Fresh play", "offering": "Rebar Studio"})
+            server.init_db()  # and never again: new plays stay
+            with closing(server.connect()) as db:
+                self.assertEqual([p["name"] for p in playbook.plays(db, server.run)], ["Fresh play"])
 
     def test_accounts_are_added_approved_or_suggested_and_removed(self):
         with closing(server.connect()) as db, db:

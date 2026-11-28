@@ -16,6 +16,8 @@ import playbook
 import sellers
 import server
 
+os.environ.setdefault("VOXEL1_SAMPLE_PLAYS", "1")  # the tests run on the sample plays; a real database starts with none
+
 
 class SellersTest(unittest.TestCase):
     """Sales team mailboxes: each lead's emails go from its play's seller, within a ramped cap; replies come back."""

@@ -90,7 +90,13 @@ def init(db, run, identity):
     run(db, "CREATE TABLE IF NOT EXISTS pb_migrations (key TEXT PRIMARY KEY, at TEXT NOT NULL)")
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('clear_named_accounts', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         run(db, "UPDATE plays SET accounts_json='[]'")  # sir, 28 Nov: remove every named account, start clean (runs once)
-    if not run(db, "SELECT code FROM plays LIMIT 1").fetchone():
+    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('fresh_playbook', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # Sir, 29 Nov: delete the whole Playbook and start fresh (runs once). Leads, emails and posts stay; their links to
+        # the old plays, the plays' search briefs and searches, seller assignments and post tags go with the plays.
+        for table in ("plays", "pb_play_search", "pb_search_runs", "pb_lead_play", "pb_play_seller", "pb_post_play", "pb_auto_offering"):
+            run(db, f"DELETE FROM {table}")
+    # A new database starts with no plays: you create them. The sample plays below exist only for the tests and demos.
+    if os.environ.get("VOXEL1_SAMPLE_PLAYS") == "1" and not run(db, "SELECT code FROM plays LIMIT 1").fetchone():
         for n, (code, off, name, offer, ch, accounts) in enumerate(SEED):
             run(db, "INSERT INTO plays (code, offering, name, offer, channels, status, accounts_json, position, updated_at) VALUES (?, ?, ?, ?, ?, 'live', ?, ?, ?)",
                 (code, off, name, offer, ch, json.dumps(accounts), n, stamp()))

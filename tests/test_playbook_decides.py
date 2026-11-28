@@ -10,6 +10,8 @@ import lead_fit
 import playbook
 import server
 
+os.environ.setdefault("VOXEL1_SAMPLE_PLAYS", "1")  # the tests run on the sample plays; a real database starts with none
+
 
 class PlaybookDecidesTest(unittest.TestCase):
     """A lead added with 'Playbook decides' goes on the best play; its offering follows that play."""
