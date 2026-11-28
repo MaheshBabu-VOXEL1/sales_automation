@@ -2330,3 +2330,24 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 .pbx .px-code.sm, .lead-card .pbx .px-code.sm { height: 20px !important; line-height: 18px; white-space: nowrap; min-width: 30px; padding: 1px 7px !important; margin: 2px 0 0 !important; }
 .pbx .px-code.main, .main .pbx .px-code.main { color: #fff !important; }
 
+
+/* Phone fixes (28 Nov). Long links and addresses wrap, so one of them can never make the page wider than the screen. */
+.em-text, .em-to b, .em-subj, .em-to > span, .pb h1, .pb h2, .pb h3, .pb p, .pb-bl b, .pb-bl small, .pb-rm b, .pb-rm small, .pb-hint, .pb-msgs, .pbx h2, .pbx p, #editor-help, .form-error, #notice { overflow-wrap: anywhere; }
+/* A switch, a time box and two buttons do not fit on one phone line: they move to the next line instead of being cut off. */
+.ag-row { flex-wrap: wrap; }
+.ag-row > span:first-child { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }  /* e.g. a long publishing error */
+.ag-row-btns { flex-wrap: wrap; max-width: 100%; }
+@media (max-width: 860px) {
+  /* iPhone zooms the whole page when a box with text under 16px is tapped. */
+  html body input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),
+  html body select, html body textarea { font-size: 16px !important; }
+  /* Small text buttons keep their look but get a bigger area to tap. */
+  html body .pb-link, html body .linkish, html body .pb-addline, html body .px-back, html body .px-em, html body .lr-fclear, html body .pb-switch { position: relative; }
+  .pb-link::after, .linkish::after, .pb-addline::after, .px-back::after, .px-em::after, .lr-fclear::after, .pb-switch::after { content: ""; position: absolute; inset: -10px -8px; }
+  html body .pb-rules-btn, html body .pb-row .pb-goalset, html body .pb-back, html body .pbx .px-seg button { min-height: 36px; }
+}
+@media (max-width: 380px) {
+  /* Small phones: the image size buttons go under the offering name instead of pushing the post off the screen. */
+  .rf .own-card .ig-head, .own-ratios { flex-wrap: wrap; }
+  .rf .own-card .ig-head { row-gap: 6px; }
+}

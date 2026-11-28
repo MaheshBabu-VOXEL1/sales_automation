@@ -214,7 +214,7 @@ def save_settings(db, run, service, payload):
 
 def save_lead(db, run, lead_id, payload):
     service = payload.get("service")
-    lead = run(db, "SELECT id FROM leads WHERE id=? AND service=?", (lead_id, service)).fetchone()
+    lead = run(db, "SELECT id FROM leads WHERE id=? AND service=?", (lead_id, service)).fetchone() if isinstance(service, str) else None
     if not lead:
         raise ValueError("Lead not found in this service.")
     stage = payload.get("stage")

@@ -294,7 +294,7 @@ def _check_value(rule_def, value):
 def set_rule(db, run, payload):
     """Change a rule's value, or switch it on or off. Fixed rules cannot be changed here."""
     key = payload.get("key") if isinstance(payload, dict) else None
-    r = RULE.get(key)
+    r = RULE.get(key) if isinstance(key, str) else None
     if not r:
         raise ValueError("Choose a rule.")
     if r["kind"] == "fixed":
