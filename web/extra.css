@@ -2351,3 +2351,7 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
   .rf .own-card .ig-head, .own-ratios { flex-wrap: wrap; }
   .rf .own-card .ig-head { row-gap: 6px; }
 }
+
+.pbx .px-chip.px-pick { cursor: pointer; border: 1px solid transparent; }
+.pbx .px-chip.px-pick.on { background: var(--x-ink); color: #fff; }
+.pbx > .px-card > .px-btn { width: 100%; }

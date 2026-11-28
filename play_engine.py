@@ -442,8 +442,16 @@ def draft_first_emails(server, limit=3):
         lead_play = next((x for x in lists.get(l["id"], []) if x["lead"]), None)
         p = plays.get(lead_play["code"]) if lead_play else None
         guidance = ""
+        try:
+            import sellers
+            with closing(server.connect()) as db:
+                writer = sellers.seller_for_lead(db, server.run, l["id"])
+        except Exception:
+            writer = None
+        if writer:
+            guidance = f"Write as {writer['name']}{', ' + writer['title'] if writer['title'] else ''} at Voxel1, in the first person; sign off with '{writer['name'].split()[0]}' only (the signature is added). "
         if p:
-            guidance = f"Play {p['code']}: {p['name']}. Offer to make: {p['offer']}."
+            guidance += f"Play {p['code']}: {p['name']}. Offer to make: {p['offer']}."
             title = post_titles.get(lead_play["detail"]) if lead_play["source"] == "post" else None
             if title:
                 guidance += f" They engaged with our post \"{title[:120]}\"; thank them for it in one short opening line."

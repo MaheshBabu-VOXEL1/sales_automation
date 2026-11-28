@@ -19,6 +19,8 @@ import growth
 # The one mailbox allowed to send. OUTLOOK_SENDER on the server changes it without a code change.
 SENDER = (os.environ.get("OUTLOOK_SENDER", "").strip() or "info@voxel1.com").lower()
 SCOPES = "offline_access User.Read Mail.Send"
+# A seller's mailbox also reads its inbox, so replies and bounces come back to the app (sellers.py).
+SELLER_SCOPES = "offline_access User.Read Mail.Send Mail.Read"
 LOCK = threading.RLock()
 REQUIRED = ("OUTLOOK_CLIENT_ID", "OUTLOOK_CLIENT_SECRET", "OUTLOOK_TENANT_ID", "OUTLOOK_REDIRECT_URI", "OUTLOOK_TOKEN_KEY")
 
@@ -33,6 +35,24 @@ def init(db, run):
         recipient TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL,
         timezone TEXT NOT NULL, state TEXT NOT NULL, result TEXT NOT NULL DEFAULT '',
         attempted_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
+    # Which mailbox: 1 is the main mailbox; a seller's is sellers.ACCOUNT_BASE + their id (sir, 28 Nov).
+    for table, column in (("outlook_queue", "sender"), ("outlook_states", "account")):
+        if os.environ.get("DATABASE_URL"):
+            run(db, f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} BIGINT NOT NULL DEFAULT 1")
+        elif column not in [c[1] for c in run(db, f"PRAGMA table_info({table})").fetchall()]:
+            run(db, f"ALTER TABLE {table} ADD COLUMN {column} BIGINT NOT NULL DEFAULT 1")
+
+
+def mailbox(api, account):
+    """(email, scopes) of a mailbox: the main one, or a seller's."""
+    if int(account) == 1:
+        return SENDER, SCOPES
+    import sellers
+    with closing(api.connect()) as db:
+        seller = sellers.get(db, api.run, sellers.seller_of_account(account))
+    if not seller:
+        raise ValueError("Seller not found.")
+    return seller["email"].lower(), SELLER_SCOPES
 
 
 def cipher():
@@ -85,18 +105,19 @@ def http(url, *, form=None, token=None, data=None):
         raise RuntimeError("Microsoft response was unavailable. Check Sent Items before retrying a send.") from None
 
 
-def begin(api):
+def begin(api, account=1):
     require_private(api)
     authority = settings()
+    email, scopes = mailbox(api, account)
     state, browser, verifier = (secrets.token_urlsafe(40) for _ in range(3))
     with closing(api.connect()) as db, db:
         api.run(db, "DELETE FROM outlook_states WHERE expires<?", (int(time.time()),))
-        api.run(db, "INSERT INTO outlook_states (state, browser, verifier, expires) VALUES (?, ?, ?, ?)",
-                (state, hashlib.sha256(browser.encode()).hexdigest(), verifier, int(time.time()) + 600))
+        api.run(db, "INSERT INTO outlook_states (state, browser, verifier, expires, account) VALUES (?, ?, ?, ?, ?)",
+                (state, hashlib.sha256(browser.encode()).hexdigest(), verifier, int(time.time()) + 600, int(account)))
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     params = {"client_id": os.environ["OUTLOOK_CLIENT_ID"], "response_type": "code", "response_mode": "query",
-              "redirect_uri": os.environ["OUTLOOK_REDIRECT_URI"], "scope": SCOPES, "state": state,
-              "code_challenge": challenge, "code_challenge_method": "S256", "login_hint": SENDER, "prompt": "select_account"}
+              "redirect_uri": os.environ["OUTLOOK_REDIRECT_URI"], "scope": scopes, "state": state,
+              "code_challenge": challenge, "code_challenge_method": "S256", "login_hint": email, "prompt": "select_account"}
     return authority + "/authorize?" + urllib.parse.urlencode(params), browser
 
 
@@ -110,27 +131,30 @@ def callback(api, query, browser):
         raise ValueError("Outlook sign-in expired or the browser changed. Start Connect Outlook again.")
     if not code or "error" in query:
         raise ValueError("Microsoft sign-in was cancelled or permission was not granted.")
+    account = int(row["account"] if "account" in row.keys() else 1)
+    email, scopes = mailbox(api, account)
     _, tokens = http(authority + "/token", form={"client_id": os.environ["OUTLOOK_CLIENT_ID"],
         "client_secret": os.environ["OUTLOOK_CLIENT_SECRET"], "grant_type": "authorization_code", "code": code,
-        "code_verifier": row["verifier"], "redirect_uri": os.environ["OUTLOOK_REDIRECT_URI"], "scope": SCOPES})
+        "code_verifier": row["verifier"], "redirect_uri": os.environ["OUTLOOK_REDIRECT_URI"], "scope": scopes})
     _, user = http("https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName", token=tokens["access_token"])
-    if SENDER not in {str(user.get(k, "")).lower() for k in ("mail", "userPrincipalName")}:
-        raise ValueError("Connect the requested mailbox: " + SENDER)
+    if email not in {str(user.get(k, "")).lower() for k in ("mail", "userPrincipalName")}:
+        raise ValueError("Connect the requested mailbox: " + email)
     if not tokens.get("refresh_token"):
         raise ValueError("Microsoft did not grant offline access. Reconnect and grant the requested permissions.")
     tokens["expires_at"] = time.time() + int(tokens.get("expires_in", 3600))
     encrypted = cipher().encrypt(json.dumps(tokens).encode()).decode()
     with LOCK, closing(api.connect()) as db, db:
-        api.run(db, """INSERT INTO outlook_account (id, email, tokens, tested) VALUES (1, ?, ?, 0)
-            ON CONFLICT(id) DO UPDATE SET email=excluded.email, tokens=excluded.tokens, tested=0""", (SENDER, encrypted))
-        growth.event(db, api.run, "global", None, None, "outlook_connected", {"sender": SENDER})
+        api.run(db, """INSERT INTO outlook_account (id, email, tokens, tested) VALUES (?, ?, ?, 0)
+            ON CONFLICT(id) DO UPDATE SET email=excluded.email, tokens=excluded.tokens, tested=0""", (account, email, encrypted))
+        growth.event(db, api.run, "global", None, None, "outlook_connected", {"sender": email})
 
 
-def access_token(api):
+def access_token(api, account=1):
     settings()
+    scopes = SCOPES if int(account) == 1 else SELLER_SCOPES
     with LOCK:
         with closing(api.connect()) as db:
-            row = api.run(db, "SELECT * FROM outlook_account WHERE id=1").fetchone()
+            row = api.run(db, "SELECT * FROM outlook_account WHERE id=?", (int(account),)).fetchone()
         if not row:
             raise ValueError("Connect Outlook first.")
         try:
@@ -140,11 +164,11 @@ def access_token(api):
         if tokens.get("expires_at", 0) < time.time() + 90:
             _, fresh = http(settings() + "/token", form={"client_id": os.environ["OUTLOOK_CLIENT_ID"],
                 "client_secret": os.environ["OUTLOOK_CLIENT_SECRET"], "grant_type": "refresh_token",
-                "refresh_token": tokens["refresh_token"], "scope": SCOPES})
+                "refresh_token": tokens["refresh_token"], "scope": scopes})
             tokens.update(fresh)
             tokens["expires_at"] = time.time() + int(fresh.get("expires_in", 3600))
             with closing(api.connect()) as db, db:
-                api.run(db, "UPDATE outlook_account SET tokens=? WHERE id=1", (cipher().encrypt(json.dumps(tokens).encode()).decode(),))
+                api.run(db, "UPDATE outlook_account SET tokens=? WHERE id=?", (cipher().encrypt(json.dumps(tokens).encode()).decode(), int(account)))
         return tokens["access_token"]
 
 
@@ -161,10 +185,16 @@ def status(db, run):
 def queue(api, payload):
     require_private(api)
     with LOCK, closing(api.connect()) as db, db:
-        row = api.run(db, "SELECT tested FROM outlook_account WHERE id=1").fetchone()
-        if not row or not row["tested"]:
-            raise ValueError("Connect Outlook and send the self-test before queuing lead outreach.")
         item = api.run(db, "SELECT * FROM growth_items WHERE id=?", (payload.get("item_id"),)).fetchone()
+        # Lead emails go from the lead's seller's mailbox (sir, 28 Nov); client updates and leads with no seller from the main one.
+        import sellers
+        seller = sellers.seller_for_lead(db, api.run, item["lead_id"]) if item and item["lead_id"] is not None else None
+        account = sellers.account_of(seller["id"]) if seller else 1
+        row = api.run(db, "SELECT tested FROM outlook_account WHERE id=?", (account,)).fetchone()
+        if seller and seller["state"] != "ready":
+            raise ValueError(seller["name"] + "'s mailbox is " + ("warming up" if seller["state"] == "warming" else "paused") + ". The email waits until it is ready.")
+        if not row or not row["tested"]:
+            raise ValueError(("Connect " + seller["name"] + "'s mailbox (" + seller["email"] + ") and send its self-test" if seller else "Connect Outlook and send the self-test") + " before queuing lead outreach.")
         if not item or item["kind"] != "outreach" or item["channel"] != "Email" or item["state"] != "approved" or type(payload.get("revision")) is not int or item["revision"] != payload["revision"]:
             raise ValueError("Review and approve the current email draft before sending.")
         if growth.is_paused(db, api.run, item["service"]):
@@ -197,14 +227,18 @@ def queue(api, payload):
         if api.run(db, "SELECT id FROM outlook_queue WHERE item_id=?", (item["id"],)).fetchone():
             raise ValueError("This draft already has a delivery record. Do not queue it twice.")
         job_id = secrets.token_urlsafe(18)
-        api.run(db, """INSERT INTO outlook_queue (id, item_id, revision, service, recipient, subject, body, timezone, state, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)""", (job_id, item["id"], item["revision"], item["service"], recipient, item["title"], with_signature(db, api.run, item["body"]), zone, api.now()))
+        api.run(db, """INSERT INTO outlook_queue (id, item_id, revision, service, recipient, subject, body, timezone, state, created_at, sender)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)""", (job_id, item["id"], item["revision"], item["service"], recipient, item["title"], with_signature(db, api.run, item["body"], seller), zone, api.now(), account))
         growth.event(db, api.run, item["service"], item["id"], item["lead_id"], "email_queued", {"recipient": recipient, "timezone": zone, "revision": item["revision"], "permission_confirmed": True})
     return {"message": "Queued for 09:00–17:00 weekdays in the recipient's timezone. Pause controls apply."}
 
 
-def with_signature(db, run, body):
-    """The signature from Rules goes under every email (who it is from), once."""
+def with_signature(db, run, body, seller=None):
+    """The signature from Rules goes under every email (who it is from), once; a seller's email carries theirs."""
+    if seller:
+        import sellers
+        sig = sellers.signature(seller)
+        return body if sig in body else body.rstrip() + "\n\n" + sig
     try:
         import playbook
         on, footer = playbook.rule(db, run, "footer")
@@ -246,9 +280,10 @@ def send(token, recipient, subject, body):
         raise RuntimeError("Microsoft did not acknowledge the send. Check Sent Items before retrying.")
 
 
-def test_email(api):
+def test_email(api, account=1):
     require_private(api)
-    token = access_token(api)
+    email, _ = mailbox(api, account)
+    token = access_token(api, account)
     job_id = secrets.token_urlsafe(18)
     with LOCK, closing(api.connect()) as db, db:
         if growth.is_paused(db, api.run, "global"):
@@ -256,18 +291,18 @@ def test_email(api):
         count = api.run(db, "SELECT COUNT(*) AS n FROM outlook_queue WHERE service='test' AND attempted_at>=?", (datetime.now(timezone.utc).date().isoformat(),)).fetchone()["n"]
         if count >= 3:
             raise ValueError("Three test attempts have been used today. Check your mailbox before trying tomorrow.")
-        api.run(db, "INSERT INTO outlook_queue (id, service, recipient, subject, body, timezone, state, attempted_at, created_at) VALUES (?, 'test', ?, 'Outlook connection test', '', 'UTC', 'sending', ?, ?)",
-                (job_id, SENDER, api.now(), api.now()))
+        api.run(db, "INSERT INTO outlook_queue (id, service, recipient, subject, body, timezone, state, attempted_at, created_at, sender) VALUES (?, 'test', ?, 'Outlook connection test', '', 'UTC', 'sending', ?, ?, ?)",
+                (job_id, email, api.now(), api.now(), int(account)))
     try:
-        send(token, SENDER, "Voxel1 Growth Engine — Outlook connection test", "This test confirms that Growth Engine can submit email through your connected Outlook mailbox. No lead outreach has been sent by this test.")
+        send(token, email, "Voxel1 Growth Engine — Outlook connection test", "This test confirms that Growth Engine can submit email through your connected Outlook mailbox. No lead outreach has been sent by this test.")
     except Exception:
         with closing(api.connect()) as db, db:
             api.run(db, "UPDATE outlook_queue SET state='uncertain', result='Self-test outcome unknown. Check Inbox and Sent Items.' WHERE id=?", (job_id,))
         raise ValueError("Self-test outcome unknown. Check Inbox and Sent Items before trying again.") from None
     with closing(api.connect()) as db, db:
-        api.run(db, "UPDATE outlook_account SET tested=1 WHERE id=1")
+        api.run(db, "UPDATE outlook_account SET tested=1 WHERE id=?", (int(account),))
         api.run(db, "UPDATE outlook_queue SET state='accepted', result='Microsoft accepted self-test; check Inbox and Sent Items.' WHERE id=?", (job_id,))
-    return {"message": "Microsoft accepted the test email to " + SENDER + ". Check Inbox and Sent Items; acceptance is not proof of delivery."}
+    return {"message": "Microsoft accepted the test email to " + email + ". Check Inbox and Sent Items; acceptance is not proof of delivery."}
 
 
 def recover(api):
@@ -279,10 +314,10 @@ def tick(api, instant=None):
     require_private(api)
     instant = instant or datetime.now(timezone.utc)
     with closing(api.connect()) as db:
-        account = api.run(db, "SELECT tested FROM outlook_account WHERE id=1").fetchone()
-        if not account or not account["tested"]:
-            return
-        jobs = [dict(r) for r in api.run(db, "SELECT * FROM outlook_queue WHERE state='queued' ORDER BY created_at")]
+        tested = {r["id"] for r in api.run(db, "SELECT id FROM outlook_account WHERE tested=1").fetchall()}
+        jobs = [dict(r) for r in api.run(db, "SELECT * FROM outlook_queue WHERE state='queued' ORDER BY created_at") if int(r["sender"] or 1) in tested]
+    if not jobs:
+        return
     sr = sending_rules(api)
     if sr is None:
         return
@@ -293,12 +328,13 @@ def tick(api, instant=None):
             continue
         if paused_play(api, job):
             continue  # its play is paused: the email waits in the queue until the play runs again
+        sender = int(job.get("sender") or 1)
         try:
-            token = access_token(api)
+            token = access_token(api, sender)
         except (ValueError, RuntimeError):
             with closing(api.connect()) as db, db:
-                api.run(db, "UPDATE outlook_queue SET result='Outlook authorization needs attention. Reconnect and test the mailbox.' WHERE state='queued'")
-            return
+                api.run(db, "UPDATE outlook_queue SET result='Outlook authorization needs attention. Reconnect and test the mailbox.' WHERE state='queued' AND sender=?", (sender,))
+            continue
         with LOCK, closing(api.connect()) as db, db:
             if growth.is_paused(db, api.run, job["service"]):
                 continue
@@ -314,9 +350,16 @@ def tick(api, instant=None):
                 continue
             # UTC-day cap includes uncertain attempts; never reset on a restart.
             day = instant.astimezone(timezone.utc).date().isoformat()
-            count = api.run(db, "SELECT COUNT(*) AS n FROM outlook_queue WHERE service=? AND attempted_at>=?", (job["service"], day)).fetchone()["n"]
-            if count >= sr["cap"]:
-                continue
+            if sender == 1:
+                count = api.run(db, "SELECT COUNT(*) AS n FROM outlook_queue WHERE service=? AND attempted_at>=? AND sender=1", (job["service"], day)).fetchone()["n"]
+                if count >= sr["cap"]:
+                    continue
+            else:
+                # A seller's mailbox: its own ramped cap (warming or paused sends nothing).
+                import sellers
+                seller = sellers.get(db, api.run, sellers.seller_of_account(sender))
+                if not seller or sellers.sent_today(db, api.run, seller["id"], day) >= sellers.cap_today(seller, instant.date()):
+                    continue
             claimed = api.run(db, "UPDATE outlook_queue SET state='sending', attempted_at=? WHERE id=? AND state='queued' RETURNING id", (instant.isoformat(), job["id"])).fetchone()
             if not claimed:
                 continue

@@ -29,6 +29,8 @@ class OutlookTest(unittest.TestCase):
         for p in self.patches:
             p.start()
         server.init_db()
+        with closing(server.connect()) as _db, _db:
+            server.run(_db, "DELETE FROM pb_play_seller")  # these tests cover the main mailbox; sellers are in test_sellers
         self.instant = datetime(2026, 10, 15, 10, tzinfo=timezone.utc)
         self.account()
 

@@ -82,6 +82,8 @@ def init(db, run, identity):
     init_more(db, run, identity)
     import play_engine
     play_engine.init(db, run, identity)
+    import sellers
+    sellers.init(db, run, identity)
     if not run(db, "SELECT code FROM plays LIMIT 1").fetchone():
         for n, (code, off, name, offer, ch, accounts) in enumerate(SEED):
             run(db, "INSERT INTO plays (code, offering, name, offer, channels, status, accounts_json, position, updated_at) VALUES (?, ?, ?, ?, ?, 'live', ?, ?, ?)",
@@ -336,7 +338,9 @@ def _engine(db, run):
     import play_engine
     try:
         brief = play_engine.briefs(db, run)
-        return {"briefs": brief, "search_runs": play_engine.runs(db, run), "rotation": play_engine.rotation(db, run),
+        import sellers
+        return {"sellers": sellers.overview(db, run), "play_sellers": sellers.play_sellers(db, run), "replies": sellers.replies(db, run),
+                "briefs": brief, "search_runs": play_engine.runs(db, run), "rotation": play_engine.rotation(db, run),
                 "post_plays": play_engine.post_plays(db, run, _play_rows(db, run), brief), "first_drafts": play_engine.first_drafts(db, run),
                 "search_ready": all(os.environ.get(k) for k in ("APOLLO_API_KEY", "BRAVE_SEARCH_API_KEY", "GEMINI_API_KEY"))}
     except Exception:
@@ -366,6 +370,22 @@ def _apply(db, run, actions, codes):
                 accounts.append([name, str(a.get("city") or "")[:60]])
                 run(db, "UPDATE plays SET accounts_json=?, updated_at=? WHERE code=?", (json.dumps(accounts), stamp(), code))
             done.append(kind)
+        elif kind in ("assign_play", "add_seller", "set_seller"):
+            import sellers
+            try:
+                if kind == "assign_play" and code in codes:
+                    who = sellers.assign(db, run, code, a.get("seller"))
+                    done.append(f"{code} to {who['name'] if who else 'nobody'}")
+                elif kind == "add_seller":
+                    done.append(f"seller {sellers.add(db, run, a)['name']}")
+                elif kind == "set_seller":
+                    who = sellers.find(db, run, a.get("seller"))
+                    if not who:
+                        raise ValueError(f"no seller called {a.get('seller')}")
+                    sellers.save(db, run, who["id"], {k: a[k] for k in ("state", "title", "signature", "phone", "linkedin", "daily_max") if k in a})
+                    done.append(f"seller {who['name']} updated")
+            except (ValueError, LookupError, TypeError) as exc:
+                done.append(f"could not {kind.replace('_', ' ')}: {exc}")
         elif kind == "remove_account" and code in codes and isinstance(a.get("company"), str) and a["company"].strip():
             removed = remove_account(db, run, code, a["company"])
             done.append(f"removed {removed} from {code}" if removed else f"could not remove account: {a['company']} is not on {code}")
@@ -399,6 +419,8 @@ def prompt(context, history, text):
             "You may take only these actions, and only when the owner clearly asks or tells you something: "
             "pause_play {play}, resume_play {play}, note {kind: 'heard' for something someone heard or a rumour, 'said' for an instruction or fact to remember, text, play (optional code)}, "
             "add_account {play, company, city}, remove_account {play, company} (the name as listed, or the start of it), "
+            "assign_play {play, seller} (seller by first name, or 'none'), add_seller {name, email, title}, "
+            "set_seller {seller, state: warming|ready|paused, title, signature, phone, linkedin, daily_max}, "
             "add_play {name, offering (one of Rebar Studio, VITALS, XIM, Building Services, AI Agents, Academy), offer, channels, accounts: [company names]}, "
             "add_client {name, project, offering, contact, email, phone, linkedin}, add_event {name, when, where, kind, plays, cost, note}, "
             "add_question {text, play}, set_rule {key, value} or {key, on} using the rule keys given in context. "
@@ -441,7 +463,10 @@ def chat(db, run, payload, waiting, ask=ask_gemini):
         import provider_search
         offerings = {name: {"product": provider_search.ICP_RULES[sid]["product"][:300], "buyer": provider_search.ICP_RULES[sid]["who"][:300]}
                      for name, sid in OFFERING_SERVICE.items() if sid in provider_search.ICP_RULES}
-        context = {"offerings": offerings, "plays": [{k: p[k] for k in ("code", "name", "offer", "status")} | {"accounts": [f"{a['name']} ({a['stage']})" for a in p["accounts"]]} for p in current],
+        import sellers
+        team = sellers.overview(db, run)
+        context = {"offerings": offerings, "sellers": [{k: s[k] for k in ("name", "email", "state", "cap_today", "sent_today", "plays")} for s in team],
+                   "plays": [{k: p[k] for k in ("code", "name", "offer", "status")} | {"accounts": [f"{a['name']} ({a['stage']})" for a in p["accounts"]]} for p in current],
                    "waiting_for_owner": waiting, "rules": [f"[{r['key']}] {r['area']} · {r['label']}: {r['value'] or '(none)'}{'' if r['on'] else ' (switched off)'}" for r in rules(db, run) if r["kind"] != "fixed"],
                    "play_numbers": play_links(db, run)["play_stats"], "recent": [f"{f['what']} {f['detail']}".strip() for f in feed(db, run, 15)]}
         history = [f"{m['role']}: {m['text']}" for m in messages(db, run, 12)[:-1]]
@@ -1089,12 +1114,11 @@ def send_approved(server):
     with server.connect() as db:
         if not rule(db, server.run, "auto_send")[0]:
             return 0
-        account = server.run(db, "SELECT tested FROM outlook_account WHERE id=1").fetchone()
-        if not account or not account["tested"]:
-            return 0
+        if not server.run(db, "SELECT id FROM outlook_account WHERE tested=1 LIMIT 1").fetchone():
+            return 0  # no mailbox connected and tested yet
         rows = [dict(r) for r in server.run(db, """SELECT g.id, g.revision, g.lead_id, l.email AS lead_email, l.country AS lead_country FROM growth_items g
                     LEFT JOIN leads l ON l.id=g.lead_id WHERE g.kind='outreach' AND g.channel='Email' AND g.state='approved'
-                    AND NOT EXISTS (SELECT 1 FROM outlook_queue q WHERE q.item_id=g.id AND q.state<>'cancelled') ORDER BY g.id LIMIT 20""").fetchall()]
+                    AND NOT EXISTS (SELECT 1 FROM outlook_queue q WHERE q.item_id=g.id AND q.state<>'cancelled') ORDER BY g.id LIMIT 200""").fetchall()]
         for r in rows:
             if r["lead_id"] is None:
                 c = client_recipient(db, server.run, r["id"])

@@ -1,0 +1,162 @@
+import json
+import os
+import tempfile
+import time
+import unittest
+from contextlib import closing
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+from cryptography.fernet import Fernet
+
+import growth
+import outlook
+import playbook
+import sellers
+import server
+
+
+class SellersTest(unittest.TestCase):
+    """Sales team mailboxes: each lead's emails go from its play's seller, within a ramped cap; replies come back."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.patches = [patch.object(server, "DB_PATH", Path(self.temp.name) / "test.db"),
+                        patch.object(server, "AUTH_USER", "owner"), patch.object(server, "AUTH_PASSWORD", "test-password"),
+                        patch.object(server, "PUBLIC_NO_AUTH", False), patch.dict(os.environ, {
+                            "OUTLOOK_CLIENT_ID": "id", "OUTLOOK_CLIENT_SECRET": "secret", "OUTLOOK_TENANT_ID": "tenant",
+                            "OUTLOOK_REDIRECT_URI": "https://example.test/api/outlook/callback", "OUTLOOK_TOKEN_KEY": Fernet.generate_key().decode()})]
+        for p in self.patches:
+            p.start()
+        os.environ.pop("GEMINI_API_KEY", None)
+        server.init_db()
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        try:
+            self.temp.cleanup()
+        except PermissionError:
+            pass  # Windows keeps the SQLite file open a moment longer
+
+    def sql(self, statement, values=()):
+        with closing(server.connect()) as db, db:
+            cur = server.run(db, statement, values)
+            return [dict(r) for r in cur] if cur.description else []
+
+    def connect_mailbox(self, seller_id):
+        tokens = outlook.cipher().encrypt(json.dumps({"access_token": "a", "refresh_token": "r", "expires_at": time.time() + 3600}).encode()).decode()
+        self.sql("INSERT INTO outlook_account (id, email, tokens, tested) VALUES (?, 'x', ?, 1)", (sellers.account_of(seller_id), tokens))
+
+    def mirah(self):
+        with closing(server.connect()) as db:
+            return sellers.find(db, server.run, "mirah")
+
+    def approved_r2_email(self, company="KNR Constructions", email="s@knr.example"):
+        with closing(server.connect()) as db, db:
+            lead = growth.add_company(db, server.run, {"service": "rebar", "company": company, "contact_name": "S Reddy", "email": email, "country": "India"}, server.log_event)
+            server.run(db, "UPDATE plays SET accounts_json=? WHERE code='R2'", (json.dumps([[company, "Hyderabad"]]),))
+            item = growth.save_item(db, server.run, None, {"service": "rebar", "kind": "outreach", "title": "Steel on your next tower", "body": "Hello.\n\nMirah",
+                                                           "channel": "Email", "lead_id": lead["id"]})
+            return growth.save_item(db, server.run, item["id"], {"action": "approve", "revision": item["revision"]}), lead
+
+    def test_the_team_starts_with_mirah_and_isha_and_their_plays(self):
+        with closing(server.connect()) as db:
+            team = sellers.overview(db, server.run)
+        self.assertEqual([(s["name"], s["email"], s["state"]) for s in team], [("Mirah Sen", "mirah@voxel1.ai", "warming"), ("Isha Mehta", "isha@voxel1.ai", "warming")])
+        self.assertIn("R2", team[0]["plays"])
+        self.assertIn("B2", team[1]["plays"])
+        with closing(server.connect()) as db, db:
+            sellers.assign(db, server.run, "r2", "isha")
+            self.assertEqual(sellers.play_sellers(db, server.run)["R2"], team[1]["id"])
+            with self.assertRaises(ValueError):
+                sellers.assign(db, server.run, "R2", "nobody")
+
+    def test_the_daily_cap_ramps_up(self):
+        s = {"state": "warming", "ready_at": "", "daily_max": 50}
+        self.assertEqual(sellers.cap_today(s), 0)
+        start = date(2026, 12, 1)
+        s = {"state": "ready", "ready_at": "2026-12-01T09:00:00+00:00", "daily_max": 50}
+        self.assertEqual([sellers.cap_today(s, start + timedelta(days=d)) for d in (0, 6, 7, 13, 14, 40)], [20, 20, 30, 30, 50, 50])
+        self.assertEqual(sellers.cap_today({**s, "state": "paused"}, start), 0)
+
+    def test_emails_go_from_the_sellers_mailbox_with_their_signature(self):
+        item, lead = self.approved_r2_email()
+        payload = {"item_id": item["id"], "revision": item["revision"], "recipient": lead["email"], "timezone": "UTC", "permission_confirmed": True}
+        with self.assertRaises(ValueError) as err:
+            outlook.queue(server, payload)
+        self.assertIn("Mirah Sen's mailbox is warming up", str(err.exception))
+        m = self.mirah()
+        with closing(server.connect()) as db, db:
+            sellers.save(db, server.run, m["id"], {"state": "ready", "title": "Business Development", "phone": "+91 98480 12345"})
+        with self.assertRaises(ValueError) as err:
+            outlook.queue(server, payload)
+        self.assertIn("mirah@voxel1.ai", str(err.exception))
+        self.connect_mailbox(m["id"])
+        outlook.queue(server, payload)
+        job = self.sql("SELECT * FROM outlook_queue WHERE item_id=?", (item["id"],))[0]
+        self.assertEqual(job["sender"], sellers.account_of(m["id"]))
+        self.assertTrue(job["body"].endswith("Mirah Sen\nBusiness Development, Voxel1\n+91 98480 12345"))
+        sent = []
+        with patch.object(outlook, "send", lambda token, to, subject, body: sent.append(to)), \
+                patch("playbook.send_rules", return_value={"cap": 0}), patch("playbook.can_send_now", return_value=True):
+            outlook.tick(server, datetime.now(timezone.utc))
+        self.assertEqual(sent, ["s@knr.example"])  # the main mailbox's cap (0 here) does not hold back a seller's email
+
+    def test_a_seller_sends_no_more_than_todays_cap(self):
+        m = self.mirah()
+        with closing(server.connect()) as db, db:
+            sellers.save(db, server.run, m["id"], {"state": "ready", "daily_max": 1})
+        self.connect_mailbox(m["id"])
+        for n in range(2):
+            item, lead = self.approved_r2_email(f"Firm {n}", f"p{n}@firm.example")
+            with closing(server.connect()) as db, db:
+                server.run(db, "UPDATE plays SET accounts_json=? WHERE code='R2'", (json.dumps([["Firm 0", ""], ["Firm 1", ""]]),))
+            outlook.queue(server, {"item_id": item["id"], "revision": item["revision"], "recipient": lead["email"], "timezone": "UTC", "permission_confirmed": True})
+        sent = []
+        with patch.object(outlook, "send", lambda token, to, subject, body: sent.append(to)), \
+                patch("playbook.send_rules", return_value={"cap": 99}), patch("playbook.can_send_now", return_value=True):
+            outlook.tick(server, datetime.now(timezone.utc))
+        self.assertEqual(len(sent), 1)
+
+    def test_replies_are_matched_sorted_and_bounces_pause_the_mailbox(self):
+        item, lead = self.approved_r2_email()
+        m = self.mirah()
+        with closing(server.connect()) as db, db:
+            sellers.save(db, server.run, m["id"], {"state": "ready"})
+        self.connect_mailbox(m["id"])
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        messages = [{"id": "m1", "from": {"emailAddress": {"address": "S@KNR.example"}}, "subject": "Re: Steel", "bodyPreview": "Please remove me, not relevant.", "receivedDateTime": now},
+                    {"id": "m2", "from": {"emailAddress": {"address": "friend@other.example"}}, "subject": "Lunch?", "bodyPreview": "Hi", "receivedDateTime": now}]
+        self.assertEqual(sellers.read_inboxes(server, fetch=lambda s, since: messages), 1)
+        self.assertEqual(sellers.read_inboxes(server, fetch=lambda s, since: messages), 0)  # read once
+        reply = self.sql("SELECT * FROM pb_replies")[0]
+        self.assertEqual((reply["lead_id"], reply["kind"]), (lead["id"], "unsubscribe"))
+        self.assertEqual(self.sql("SELECT status FROM leads WHERE id=?", (lead["id"],))[0]["status"], "not_interested")
+        # 50 sends this week, 2 bounces (4 percent): the mailbox pauses itself
+        for n in range(50):
+            self.sql("INSERT INTO outlook_queue (id, service, recipient, subject, body, timezone, state, attempted_at, created_at, sender) VALUES (?, 'rebar', 'x', 's', 'b', 'UTC', 'accepted', ?, ?, ?)",
+                     (f"q{n}", datetime.now(timezone.utc).isoformat(), datetime.now(timezone.utc).isoformat(), sellers.account_of(m["id"])))
+        bounces = [{"id": f"b{n}", "from": {"emailAddress": {"address": "postmaster@knr.example"}}, "subject": "Undeliverable: Steel",
+                    "bodyPreview": "Delivery to s@knr.example failed.", "receivedDateTime": now} for n in range(2)]
+        sellers.read_inboxes(server, fetch=lambda s, since: bounces)
+        with closing(server.connect()) as db:
+            me = next(s for s in sellers.overview(db, server.run) if s["id"] == m["id"])
+        self.assertEqual(me["bounces_7d"], 2)
+        self.assertEqual(me["state"], "paused")
+        self.assertIn("bounced", me["note"])
+
+    def test_the_agent_assigns_plays_and_manages_sellers(self):
+        with closing(server.connect()) as db, db:
+            codes = {p["code"] for p in playbook.plays(db, server.run)}
+            done = playbook._apply(db, server.run, [{"type": "assign_play", "play": "R4", "seller": "Mirah"},
+                                                    {"type": "add_seller", "name": "Ravi Kumar", "email": "ravi@voxel1.ai"},
+                                                    {"type": "set_seller", "seller": "isha", "state": "ready"}], codes)
+            self.assertEqual(done, ["R4 to Mirah Sen", "seller Ravi Kumar", "seller Isha Mehta updated"])
+            self.assertEqual(sellers.find(db, server.run, "isha")["state"], "ready")
+            self.assertTrue(sellers.find(db, server.run, "isha")["ready_at"])
+
+
+if __name__ == "__main__":
+    unittest.main()

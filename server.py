@@ -1149,8 +1149,10 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 payload = self.read_json()
                 outlook.require_private(sys.modules[__name__])
+                import sellers
+                account = sellers.account_of(int(payload["seller"])) if str(payload.get("seller") or "").isdigit() else 1
                 if parts[2:] == ["connect"]:
-                    url, browser = outlook.begin(sys.modules[__name__])
+                    url, browser = outlook.begin(sys.modules[__name__], account)
                     body = json.dumps({"url": url}).encode()
                     self.send_response(200)
                     secure = "; Secure" if os.environ.get("OUTLOOK_REDIRECT_URI", "").startswith("https:") else ""
@@ -1162,14 +1164,14 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(body)
                     return
                 if parts[2:] == ["test"]:
-                    return self.respond(200, outlook.test_email(sys.modules[__name__]))
+                    return self.respond(200, outlook.test_email(sys.modules[__name__], account))
                 if parts[2:] == ["queue"]:
                     return self.respond(200, outlook.queue(sys.modules[__name__], payload))
                 if parts[2:] == ["disconnect"]:
                     with outlook.LOCK, connect() as db:
-                        run(db, "DELETE FROM outlook_account WHERE id=1")
-                        run(db, "UPDATE outlook_queue SET state='cancelled', result='Outlook disconnected.' WHERE state='queued'")
-                        growth.event(db, run, "global", None, None, "outlook_disconnected", {"sender": outlook.SENDER})
+                        run(db, "DELETE FROM outlook_account WHERE id=?", (account,))
+                        run(db, "UPDATE outlook_queue SET state='cancelled', result='Outlook disconnected.' WHERE state='queued' AND sender=?", (account,))
+                        growth.event(db, run, "global", None, None, "outlook_disconnected", {"sender": outlook.mailbox(sys.modules[__name__], account)[0]})
                     return self.respond(200, {"message": "Disconnected. Queued emails cancelled; a submission already in flight may finish."})
                 if parts[2:] == ["cancel"]:
                     with connect() as db:
@@ -1267,6 +1269,35 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(409, {"error": str(exc)})
             except (urllib.error.URLError, TimeoutError, OSError, provider_search.ProviderError):
                 return self.respond(502, {"error": "Gemini could not be reached. Try again in a minute."})
+        if parts[:3] == ["api", "playbook", "sellers"] and len(parts) in (3, 4):
+            # The sales team: add a seller, or change one (title, signature, phone, LinkedIn, daily maximum, warming/ready/paused).
+            import sellers
+            try:
+                payload = self.read_json()
+                with connect() as db:
+                    if len(parts) == 3:
+                        sellers.add(db, run, payload)
+                    elif parts[3].isdigit():
+                        sellers.save(db, run, int(parts[3]), payload)
+                    else:
+                        return self.respond(404, {"error": "Unknown seller."})
+                    return self.respond(200, playbook.snapshot(db, run))
+            except LookupError as exc:
+                return self.respond(404, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
+        if parts[:3] == ["api", "playbook", "plays"] and len(parts) == 5 and parts[4] == "seller":
+            # Who runs the play: {"seller": id or name, or "none"}.
+            import sellers
+            try:
+                payload = self.read_json()
+                with connect() as db:
+                    sellers.assign(db, run, parts[3], payload.get("seller"))
+                    return self.respond(200, playbook.snapshot(db, run))
+            except LookupError as exc:
+                return self.respond(404, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
         if parts[:3] == ["api", "playbook", "plays"] and len(parts) == 5 and parts[4] == "accounts":
             # Take a named account off a play: {"remove": "company name"}.
             try:
@@ -1719,7 +1750,7 @@ def record_heartbeat(error: str = "") -> None:
 
 
 def _playbook_tick() -> None:
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("first_emails", play_engine.draft_first_emails), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("first_emails", play_engine.draft_first_emails), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:

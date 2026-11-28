@@ -1123,6 +1123,7 @@ function pxBriefTab(p, st) {
     <div class="px-card"><div class="px-phase" style="margin:0">Where leads came from</div>${pxChart(st)}<p class="px-hint">${esc(hint)}</p></div>
     <div class="px-kv"><small>What we offer</small><p>${esc(p.offer)}</p></div>
     <div class="px-kv"><small>Channels</small><p>${esc(channels)}</p></div>
+    ${(S.pb?.sellers || []).length ? `<div class="px-kv"><small>Seller · emails go from their mailbox</small><div class="px-chips">${S.pb.sellers.map((s) => `<button type="button" class="px-chip px-pick${S.pb.play_sellers?.[p.code] === s.id ? " on" : ""}" data-act="px-seller" data-code="${esc(p.code)}" data-id="${s.id}" aria-pressed="${S.pb.play_sellers?.[p.code] === s.id}" data-busy="…">${esc(s.name)}</button>`).join("")}</div></div>` : ""}
     <div class="px-btns"><button type="button" class="px-btn" data-act="pb-say" data-text="${paused ? "Resume" : "Pause"} ${esc(p.code)}">${paused ? "Resume play" : "Pause play"}</button><button type="button" class="px-btn pri" data-act="pb-prefill" data-text="In ${esc(p.code)}, ">Change something</button></div>`;
 }
 const PX_FIELDS = [["countries", "Countries"], ["words", "Company words"], ["more_words", "Related words, used when the search runs dry"], ["leave_out", "Leave out"], ["roles", "Who we write to"]];
@@ -2590,8 +2591,31 @@ function outlookPage() {
   return pbShell("Outlook", "", `<div class="pb-blk" style="margin-top:8px"><div class="pb-it static"><span class="pb-ic">${pbSvg("said")}</span><span class="pb-rm"><b>${esc(o.sender)}</b><small>Sends your approved emails</small></span><span class="pb-pill${state[1] ? " on" : ""}">${state[0]}</span></div></div>
     ${step}
     <div class="pb-bl"><small>How sending works</small><p>${auto ? "An approved email goes out on its own" : "Approved emails wait for you to press Send"}, inside each recipient's working hours. Change this in Playbook → Rules → Sending. Failed sends are never retried on their own.</p></div>
+    ${pxTeam()}
     <div class="pb-revh" style="margin:14px 0 4px"><span>Going out and sent</span><button type="button" class="pb-link" data-act="refresh-jobs">Refresh</button></div>
     ${rows || `<p class="pb-empty">Nothing sent yet.</p>`}`);
+}
+// The sales team's mailboxes (sir, 28 Nov): each seller connects their own Outlook; a new mailbox warms up, then sends
+// 20 a day, 30 in week 2 and its maximum from week 3. Too many bounces pause it on its own.
+function pxTeam() {
+  const team = S.pb?.sellers || [];
+  if (!team.length) return "";
+  const o = S.growth.outlook || { missing: [] };
+  const row = (s) => {
+    const pill = s.state === "ready" ? `<span class="px-pill ok">Sending · ${s.cap_today} a day</span>` : s.state === "paused" ? `<span class="px-pill warn">Paused</span>` : `<span class="px-pill run">Warming up</span>`;
+    const r = s.replies_7d || {}, replies = Object.values(r).reduce((a, b) => a + b, 0);
+    const btn = !s.connected ? `<button type="button" class="px-btn pri" data-act="seller-connect" data-id="${s.id}" ${o.missing.length ? "disabled" : ""}>Connect ${esc(s.email)}</button>`
+      : !s.tested ? `<button type="button" class="px-btn pri" data-act="seller-test" data-id="${s.id}" data-busy="Sending…">Send test email</button>`
+      : s.state === "warming" ? `<button type="button" class="px-btn pri" data-act="seller-state" data-id="${s.id}" data-state="ready" data-busy="…">Warm-up done: start sending</button>`
+      : s.state === "ready" ? `<button type="button" class="px-btn" data-act="seller-state" data-id="${s.id}" data-state="paused" data-busy="…">Pause sending</button>`
+      : `<button type="button" class="px-btn pri" data-act="seller-state" data-id="${s.id}" data-state="ready" data-busy="…">Start sending again</button>`;
+    return `<div class="px-card"><div class="px-row px-flat"><span class="px-m"><b>${esc(s.name)}</b><small>${esc(s.email)}${s.title ? " · " + esc(s.title) : ""}</small></span>${pill}</div>
+      <span class="px-mini"><span>Plays: ${s.plays.length ? esc(s.plays.join(", ")) : "none yet"}</span></span>
+      <span class="px-mini"><span>${s.state === "ready" ? `<b>${s.sent_today}</b> of ${s.cap_today} sent today` : "Not sending yet"}</span><span><b>${s.sent_7d}</b> this week</span><span><b>${replies}</b> ${replies === 1 ? "reply" : "replies"}${r.positive ? ` · ${r.positive} positive` : ""}</span><span><b>${s.bounces_7d}</b> bounced</span></span>
+      ${s.note ? `<p class="px-hint">${esc(s.note)}</p>` : s.state === "warming" ? `<p class="px-hint">${s.connected ? "Send 5 to 10 normal emails a day from this mailbox for 2 to 3 weeks, then start sending." : "Connect the mailbox. Sign in as " + esc(s.name.split(" ")[0]) + "; the app sends and reads replies, it never stores the password."}</p>` : ""}
+      ${btn}</div>`;
+  };
+  return `<div class="pbx" style="margin-top:14px"><div class="px-phase">Sales team</div><p class="px-hint">Emails to a lead go from the mailbox of its play's seller, signed in their name. Replies come back here.</p>${team.map(row).join("")}</div>`;
 }
 
 function approvalsPage() {
@@ -3131,6 +3155,19 @@ async function act(el) {
       } catch (error) { notice(error.message, true); }
       return;
     }
+    case "seller-connect": {
+      try {
+        const result = await api("/api/outlook/connect", { method: "POST", body: JSON.stringify({ seller: Number(d.id) }) });
+        window.location.assign(result.url);
+      } catch (error) { notice(error.message, true); }
+      return;
+    }
+    case "seller-test": await run(() => api("/api/outlook/test", { method: "POST", body: JSON.stringify({ seller: Number(d.id) }) }), (r) => r.message).catch(() => {}); return;
+    case "seller-state": await run(() => api(`/api/playbook/sellers/${d.id}`, { method: "POST", body: JSON.stringify({ state: d.state }) }), null).catch(() => {}); return;
+    case "px-seller":
+      if (S.pb?.play_sellers?.[d.code] === Number(d.id)) return;
+      await run(() => api(`/api/playbook/plays/${encodeURIComponent(d.code)}/seller`, { method: "POST", body: JSON.stringify({ seller: Number(d.id) }) }), null).catch(() => {});
+      return;
     case "outlook-test":
       if (confirm(`Send a test email from ${S.growth.outlook.sender} to the same address?`)) await run(() => api("/api/outlook/test", { method: "POST", body: "{}" }), (r) => r.message).catch(() => {});
       return;
