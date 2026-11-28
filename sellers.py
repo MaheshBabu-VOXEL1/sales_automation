@@ -21,9 +21,9 @@ RAMP = ((7, 20), (14, 30))  # days since ready -> daily cap; then the seller's d
 BOUNCE_LIMIT, BOUNCE_MIN_SENT = 0.02, 50
 REPLY_KINDS = ("positive", "not_now", "not_interested", "wrong_person", "out_of_office", "unsubscribe", "other")
 STOP_KINDS = ("not_interested", "unsubscribe")  # the lead is not written to again
-# Who starts (sir, 28 Nov): Mirah Sen for India, Isha Mehta for the Gulf and international plays.
-SEED = [("Mirah Sen", "mirah@voxel1.ai", ["R1", "R2", "R3", "R5", "V1", "V2", "X1", "X2", "X3"]),
-        ("Isha Mehta", "isha@voxel1.ai", ["B1", "A1", "R4", "B2", "V3", "B3", "C1", "C2"])]
+# The team starts empty: sir adds each person himself on the Sales team screen (28 Nov). The first deploy (1f155ee)
+# created two placeholder sellers with wrong names and addresses; they are taken out on startup (see drop_first_seed).
+FIRST_SEED = (("mirah@voxel1.ai", "Mirah Sen"), ("isha@voxel1.ai", "Isha Mehta"))
 EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+")
 
 
@@ -43,12 +43,29 @@ def init(db, run, identity):
         preview TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'other', reason TEXT NOT NULL DEFAULT '',
         bounce INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)""")
     run(db, "CREATE TABLE IF NOT EXISTS pb_inbox_read (seller_id BIGINT PRIMARY KEY, last_at TEXT NOT NULL)")
-    if not run(db, "SELECT id FROM pb_sellers LIMIT 1").fetchone():
-        for name, email, plays in SEED:
-            run(db, "INSERT INTO pb_sellers (name, email, created_at) VALUES (?, ?, ?)", (name, email, stamp()))
-            sid = run(db, "SELECT id FROM pb_sellers WHERE email=?", (email,)).fetchone()["id"]
-            for code in plays:
-                run(db, "INSERT INTO pb_play_seller (code, seller_id) VALUES (?, ?) ON CONFLICT(code) DO NOTHING", (code, sid))
+    drop_first_seed(db, run)
+
+
+def _has_table(db, run, name):
+    if os.environ.get("DATABASE_URL"):
+        return bool(run(db, "SELECT 1 AS t FROM information_schema.tables WHERE table_name=?", (name,)).fetchone())
+    return bool(run(db, "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+
+
+def drop_first_seed(db, run):
+    """Take out the first deploy's two placeholder sellers, only while nobody has used them: same name and address
+    as seeded, no mailbox connected and nothing queued or sent from them. Their plays go back to nobody."""
+    has_outlook = _has_table(db, run, "outlook_account")
+    for email, name in FIRST_SEED:
+        row = run(db, "SELECT id FROM pb_sellers WHERE email=? AND name=?", (email, name)).fetchone()
+        if not row:
+            continue
+        account = account_of(row["id"])
+        if has_outlook and (run(db, "SELECT id FROM outlook_account WHERE id=?", (account,)).fetchone()
+                            or run(db, "SELECT id FROM outlook_queue WHERE sender=? LIMIT 1", (account,)).fetchone()):
+            continue  # someone used it: it stays, and can be removed on the screen
+        run(db, "DELETE FROM pb_play_seller WHERE seller_id=?", (row["id"],))
+        run(db, "DELETE FROM pb_sellers WHERE id=?", (row["id"],))
 
 
 def account_of(seller_id):
@@ -121,11 +138,29 @@ def add(db, run, payload):
     name = str(payload.get("name") or "").strip()[:120]
     email = str(payload.get("email") or "").strip().lower()[:200]
     if not name or not EMAIL.fullmatch(email):
-        raise ValueError("Give the seller's name and mailbox, e.g. Mirah Sen, mirah@voxel1.ai.")
+        raise ValueError("Give the seller's name and mailbox, e.g. Mirah Sen, mirah.s@voxel1.ai.")
     if run(db, "SELECT id FROM pb_sellers WHERE email=?", (email,)).fetchone():
-        raise ValueError("That mailbox is already a seller.")
+        raise ValueError("That mailbox is already on the team.")
     run(db, "INSERT INTO pb_sellers (name, email, title, created_at) VALUES (?, ?, ?, ?)", (name, email, str(payload.get("title") or "")[:120], stamp()))
-    return find(db, run, email)
+    seller = find(db, run, email)
+    extra = {k: payload[k] for k in ("phone", "linkedin", "signature") if payload.get(k)}
+    return save(db, run, seller["id"], extra) if extra else seller  # a bad phone or link fails the whole add (same transaction)
+
+
+def remove(db, run, seller_id):
+    """Take someone off the team: their plays go back to nobody, their mailbox is disconnected and their queued
+    emails are cancelled. What they already sent stays in the history."""
+    s = get(db, run, seller_id)
+    if not s:
+        raise LookupError("Seller not found.")
+    run(db, "DELETE FROM pb_play_seller WHERE seller_id=?", (seller_id,))
+    try:
+        run(db, "DELETE FROM outlook_account WHERE id=?", (account_of(seller_id),))
+        run(db, "UPDATE outlook_queue SET state='cancelled', result=? WHERE state='queued' AND sender=?", (f"{s['name']} left the team.", account_of(seller_id)))
+    except Exception:
+        pass  # a database without the Outlook tables (some tests)
+    run(db, "DELETE FROM pb_sellers WHERE id=?", (seller_id,))
+    return s
 
 
 def save(db, run, seller_id, payload):

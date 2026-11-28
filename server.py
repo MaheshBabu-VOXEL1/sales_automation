@@ -1269,13 +1269,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(409, {"error": str(exc)})
             except (urllib.error.URLError, TimeoutError, OSError, provider_search.ProviderError):
                 return self.respond(502, {"error": "Gemini could not be reached. Try again in a minute."})
-        if parts[:3] == ["api", "playbook", "sellers"] and len(parts) in (3, 4):
-            # The sales team: add a seller, or change one (title, signature, phone, LinkedIn, daily maximum, warming/ready/paused).
+        if parts[:3] == ["api", "playbook", "sellers"] and len(parts) in (3, 4, 5):
+            # The sales team: add a seller, change one (title, signature, phone, LinkedIn, daily maximum, warming/ready/paused),
+            # or take one off the team (…/<id>/remove).
             import sellers
             try:
                 payload = self.read_json()
                 with connect() as db:
-                    if len(parts) == 3:
+                    if len(parts) == 5:
+                        if parts[4] != "remove" or not parts[3].isdigit():
+                            return self.respond(404, {"error": "Unknown action."})
+                        sellers.remove(db, run, int(parts[3]))
+                    elif len(parts) == 3:
                         sellers.add(db, run, payload)
                     elif parts[3].isdigit():
                         sellers.save(db, run, int(parts[3]), payload)

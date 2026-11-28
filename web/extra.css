@@ -2372,7 +2372,27 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 .pbx .px-sorts .px-em { color: var(--x-muted); }
 .pbx .px-sorts .px-em.on { color: var(--x-blue); }
 .pbx .px-row > .px-pill { align-self: flex-start; margin-top: 2px; }
-'
+
+/* ---------- Sales team screen (sir, 28 Nov) ---------- */
+.pbx .px-av { border-radius: 50%; background: var(--x-blue-soft); color: var(--x-blue); font-size: 12.5px; }
+.pbx .px-av.lg { width: 48px; height: 48px; font-size: 16px; }
+.pbx .px-pcard { width: 100%; text-align: left; cursor: pointer; }
+.pbx .px-pcard .px-chips .px-chip { font-size: 11.5px; }
+.pbx .px-warnline { color: var(--x-amber) !important; }
+.pbx .px-field { display: grid; gap: 4px; min-width: 0; }
+.pbx .px-field > span { font-size: 11.5px; font-weight: 600; color: var(--x-muted); }
+.pbx .px-field input { width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--x-line); border-radius: 11px; font: inherit; font-size: 14.5px; color: var(--x-ink); background: var(--x-phone); }
+.pbx .px-field input:focus { outline: none; border-color: var(--x-blue); box-shadow: 0 0 0 3px var(--x-blue-soft); }
+.pbx .px-field small { font-size: 11.5px; }
+.pbx .px-check { flex: none; width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid #d4d4d8; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: #fff; }
+.pbx .px-check.on { background: var(--x-ink); border-color: var(--x-ink); }
+.pbx .px-row .px-code.sm { margin-top: 0 !important; align-self: center; }
+.pbx .px-sig { white-space: pre-line; font-size: 13px !important; color: var(--x-ink2) !important; background: var(--x-fill); border-radius: 10px; padding: 8px 10px; }
+.pbx .px-link { justify-self: start; font-size: 13px; font-weight: 600; color: var(--x-blue); padding: 4px 0; }
+.pbx .px-btn.px-danger { background: #b91c1c; color: #fff; }
+.pbx .px-link.px-danger-t { color: #b91c1c; justify-self: center; margin-top: 6px; }
+.pbx > .px-card > .px-btn:last-child { width: 100%; }
+
 /* Post pictures in lists (sir, 28 Nov: they were placeholders) */
 .pb-ic.pb-thumb { padding: 0; overflow: hidden; background: var(--soft, #f4f4f5); }
 .pb-ic.pb-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }

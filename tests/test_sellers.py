@@ -31,6 +31,14 @@ class SellersTest(unittest.TestCase):
             p.start()
         os.environ.pop("GEMINI_API_KEY", None)
         server.init_db()
+        # The team starts empty; sir adds people on the Sales team screen. The tests add two the same way.
+        with closing(server.connect()) as db, db:
+            for name, email, plays in (("Mirah Sen", "mirah.s@voxel1.ai", ["R1", "R2", "R3", "V1", "V2", "X1", "X2", "X3"]),
+                                       ("Risha Mehta", "risha.m@voxel1.ai", ["B1", "A1", "R4", "B2", "V3", "B3", "C1", "C2"])):
+                sellers.add(db, server.run, {"name": name, "email": email})
+                for code in plays:
+                    if server.run(db, "SELECT code FROM plays WHERE code=?", (code,)).fetchone():
+                        sellers.assign(db, server.run, code, email)
 
     def tearDown(self):
         for p in reversed(self.patches):
@@ -61,17 +69,40 @@ class SellersTest(unittest.TestCase):
                                                            "channel": "Email", "lead_id": lead["id"]})
             return growth.save_item(db, server.run, item["id"], {"action": "approve", "revision": item["revision"]}), lead
 
-    def test_the_team_starts_with_mirah_and_isha_and_their_plays(self):
+    def test_a_new_database_has_no_sales_team(self):
+        with patch.object(server, "DB_PATH", Path(self.temp.name) / "fresh.db"):
+            server.init_db()
+            with closing(server.connect()) as db:
+                self.assertEqual(sellers.overview(db, server.run), [])
+                self.assertEqual(sellers.play_sellers(db, server.run), {})
+
+    def test_plays_can_be_given_to_a_person(self):
         with closing(server.connect()) as db:
             team = sellers.overview(db, server.run)
-        self.assertEqual([(s["name"], s["email"], s["state"]) for s in team], [("Mirah Sen", "mirah@voxel1.ai", "warming"), ("Isha Mehta", "isha@voxel1.ai", "warming")])
+        self.assertEqual([(s["name"], s["email"], s["state"]) for s in team], [("Mirah Sen", "mirah.s@voxel1.ai", "warming"), ("Risha Mehta", "risha.m@voxel1.ai", "warming")])
         self.assertIn("R2", team[0]["plays"])
-        self.assertIn("B2", team[1]["plays"])
         with closing(server.connect()) as db, db:
-            sellers.assign(db, server.run, "r2", "isha")
+            sellers.assign(db, server.run, "r2", "risha")
             self.assertEqual(sellers.play_sellers(db, server.run)["R2"], team[1]["id"])
             with self.assertRaises(ValueError):
                 sellers.assign(db, server.run, "R2", "nobody")
+
+    def test_the_first_deploys_placeholders_go_unless_used(self):
+        with closing(server.connect()) as db, db:
+            for email, name in sellers.FIRST_SEED:
+                sellers.add(db, server.run, {"name": name, "email": email})
+            isha = sellers.find(db, server.run, "isha@voxel1.ai")
+            sellers.assign(db, server.run, "R3", isha["id"])
+            placeholder_mirah = sellers.find(db, server.run, "mirah@voxel1.ai")
+        self.connect_mailbox(placeholder_mirah["id"])  # someone connected this one: it stays
+        with closing(server.connect()) as db, db:
+            sellers.drop_first_seed(db, server.run)
+            sellers.drop_first_seed(db, server.run)  # running again changes nothing
+            emails = [s["email"] for s in sellers.overview(db, server.run)]
+            self.assertNotIn("isha@voxel1.ai", emails)
+            self.assertIn("mirah@voxel1.ai", emails)
+            self.assertNotIn("R3", sellers.play_sellers(db, server.run))
+            self.assertIn("risha.m@voxel1.ai", emails)  # people you added are never touched
 
     def test_the_daily_cap_ramps_up(self):
         s = {"state": "warming", "ready_at": "", "daily_max": 50}
@@ -92,7 +123,7 @@ class SellersTest(unittest.TestCase):
             sellers.save(db, server.run, m["id"], {"state": "ready", "title": "Business Development", "phone": "+91 98480 12345"})
         with self.assertRaises(ValueError) as err:
             outlook.queue(server, payload)
-        self.assertIn("mirah@voxel1.ai", str(err.exception))
+        self.assertIn("mirah.s@voxel1.ai", str(err.exception))
         self.connect_mailbox(m["id"])
         outlook.queue(server, payload)
         job = self.sql("SELECT * FROM outlook_queue WHERE item_id=?", (item["id"],))[0]
@@ -147,15 +178,40 @@ class SellersTest(unittest.TestCase):
         self.assertEqual(me["state"], "paused")
         self.assertIn("bounced", me["note"])
 
+    def test_add_with_contact_details_and_remove_a_person(self):
+        with closing(server.connect()) as db, db:
+            s = sellers.add(db, server.run, {"name": "Ravi Kumar", "email": "Ravi@voxel1.ai", "title": "Sales", "phone": "+91 98480 12345",
+                                             "linkedin": "https://www.linkedin.com/in/ravi"})
+            self.assertEqual((s["email"], s["phone"]), ("ravi@voxel1.ai", "+91 98480 12345"))
+            with self.assertRaises(ValueError):
+                sellers.add(db, server.run, {"name": "Ravi again", "email": "ravi@voxel1.ai"})
+        with self.assertRaises(ValueError):
+            with closing(server.connect()) as db, db:
+                sellers.add(db, server.run, {"name": "Bad Phone", "email": "bad@voxel1.ai", "phone": "call me"})
+        with closing(server.connect()) as db:
+            self.assertIsNone(sellers.find(db, server.run, "bad@voxel1.ai"))  # nothing half-saved
+        m = self.mirah()
+        self.connect_mailbox(m["id"])
+        self.sql("INSERT INTO outlook_queue (id, service, recipient, subject, body, timezone, state, created_at, sender) VALUES ('q1', 'rebar', 'x', 's', 'b', 'UTC', 'queued', ?, ?)",
+                 (datetime.now(timezone.utc).isoformat(), sellers.account_of(m["id"])))
+        with closing(server.connect()) as db, db:
+            sellers.remove(db, server.run, m["id"])
+            self.assertIsNone(sellers.get(db, server.run, m["id"]))
+            self.assertNotIn(m["id"], sellers.play_sellers(db, server.run).values())
+            with self.assertRaises(LookupError):
+                sellers.remove(db, server.run, m["id"])
+        self.assertEqual(self.sql("SELECT state FROM outlook_queue WHERE id='q1'")[0]["state"], "cancelled")
+        self.assertEqual(self.sql("SELECT COUNT(*) AS n FROM outlook_account WHERE id=?", (sellers.account_of(m["id"]),))[0]["n"], 0)
+
     def test_the_agent_assigns_plays_and_manages_sellers(self):
         with closing(server.connect()) as db, db:
             codes = {p["code"] for p in playbook.plays(db, server.run)}
             done = playbook._apply(db, server.run, [{"type": "assign_play", "play": "R4", "seller": "Mirah"},
                                                     {"type": "add_seller", "name": "Ravi Kumar", "email": "ravi@voxel1.ai"},
-                                                    {"type": "set_seller", "seller": "isha", "state": "ready"}], codes)
-            self.assertEqual(done, ["R4 to Mirah Sen", "seller Ravi Kumar", "seller Isha Mehta updated"])
-            self.assertEqual(sellers.find(db, server.run, "isha")["state"], "ready")
-            self.assertTrue(sellers.find(db, server.run, "isha")["ready_at"])
+                                                    {"type": "set_seller", "seller": "risha", "state": "ready"}], codes)
+            self.assertEqual(done, ["R4 to Mirah Sen", "seller Ravi Kumar", "seller Risha Mehta updated"])
+            self.assertEqual(sellers.find(db, server.run, "risha")["state"], "ready")
+            self.assertTrue(sellers.find(db, server.run, "risha")["ready_at"])
 
 
 if __name__ == "__main__":

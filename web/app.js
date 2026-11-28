@@ -215,7 +215,7 @@ function topbar() {
     + (SUBS[id] || []).map(([sid, sl]) => `<button type="button" class="sec sub" data-view="${id}" data-sub="${sid}" aria-current="${S.page === "service" && section() === id && subOf() === sid ? "page" : "false"}">${sl}${tick}</button>`).join("")).join("");
   const sec = section();
   S.feedTarget = "all";  // the menu has no offering picker; every post shows its offering
-  $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : S.page === "outlook" ? "Outlook" : S.page === "addlead" ? "Add a lead" : esc(subOf() ? (SUBS[sec].find(([id]) => id === subOf()) || [])[1] : SECTIONS.find(([id]) => id === sec)[1]);
+  $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : S.page === "outlook" ? "Outlook" : S.page === "addlead" ? "Add a lead" : S.page === "team" ? "Sales team" : esc(subOf() ? (SUBS[sec].find(([id]) => id === subOf()) || [])[1] : SECTIONS.find(([id]) => id === sec)[1]);
   $("drawer").hidden = $("veil").hidden = !S.menu;
   $("tb-add").hidden = S.page !== "service";
   $("tb-add").setAttribute("aria-label", { content: "Add posts", leads: "Add a company", emails: "Write an email", plan: "Add an action" }[sec] || "Add");
@@ -1280,7 +1280,7 @@ function playbookPage() {
   const reviewable = waiting.filter((w) => !w.c).length;
   const revBtn = tab === "wait" && reviewable ? `<button type="button" class="pb-revstart" data-act="pb-review"><span><b>Review all ${reviewable}</b><small>About ${Math.max(1, Math.ceil(reviewable / 3))} ${reviewable > 3 ? "minutes" : "minute"} · one at a time</small></span><span class="pb-revgo">Start</span></button>` : "";
   if (tab === "wait") body = (waiting.length ? waiting.map((w, i) => pbWaitRow(w, (waiting[i + 1] || waiting[i - 1] || {}).key)).join("") : `<p class="pb-empty">Nothing waiting for you.</p>`);
-  else if (tab === "plays") { const open = S.pbPlay && pb.plays.find((x) => x.code === S.pbPlay); body = open ? pbPlayScreen(open) : pb.plays.length ? `<div class="pbx px-list">${pbTodayCard()}<div>${pb.plays.map(pbPlay).join("")}</div></div>` : `<p class="pb-empty">No plays yet. Tell the agent what to go after.</p>`; }
+  else if (tab === "plays") { const open = S.pbPlay && pb.plays.find((x) => x.code === S.pbPlay); body = open ? pbPlayScreen(open) : pb.plays.length ? `<div class="pbx px-list">${pxTeamCard()}${pbTodayCard()}<div>${pb.plays.map(pbPlay).join("")}</div></div>` : `<p class="pb-empty">No plays yet. Tell the agent what to go after.</p>`; }
   else {
     let day = "";
     for (const f of pb.feed) {
@@ -2710,6 +2710,89 @@ function pxTeam() {
   return `<div class="pbx" style="margin-top:14px"><div class="px-phase">Sales team</div><p class="px-hint">Emails to a lead go from the mailbox of its play's seller, signed in their name. Replies come back here.</p>${team.map(row).join("")}</div>`;
 }
 
+// ---------- Sales team (sir, 28 Nov): add people, give them plays, connect their mailbox ----------
+// No password box: Microsoft no longer lets apps take a mailbox password. Each person taps Connect mailbox and signs
+// in on Microsoft's own page; Growth Engine never sees or stores the password.
+const pxInitials = (n) => String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+function pxStatePill(s) {
+  return s.state === "ready" ? `<span class="px-pill ok">Sending · ${s.cap_today} a day</span>` : s.state === "paused" ? `<span class="px-pill warn">Paused</span>` : `<span class="px-pill run">Warming up</span>`;
+}
+const pxMailState = (s) => !s.connected ? "Mailbox not connected" : !s.tested ? "Mailbox connected · test needed" : "Mailbox connected";
+function pxTeamCard() {
+  const team = S.pb?.sellers || [];
+  const rows = team.map((s) => `<button type="button" class="px-row" data-act="team-person" data-id="${s.id}"><span class="px-code px-av">${esc(pxInitials(s.name))}</span><span class="px-m"><b>${esc(s.name)}</b><small>${s.plays.length} ${s.plays.length === 1 ? "play" : "plays"} · ${!s.connected ? "not connected" : !s.tested ? "test needed" : "connected"}</small></span>${pxStatePill(s)}<span class="px-chev">›</span></button>`).join("");
+  return `<div class="px-card"><div class="px-phase" style="margin:0">Sales team <button type="button" class="px-em" data-act="team-open">Manage</button></div>
+    ${rows || `<p class="px-hint">Nobody yet. Add the people who will send emails.</p>`}
+    <button type="button" class="px-btn" data-act="team-add">Add a sales person</button></div>`;
+}
+function pxField(id, label, value, attrs = "", hint = "") {
+  return `<label class="px-field" for="${id}"><span>${label}</span><input id="${id}" name="${id.replace(/^tm-/, "")}" value="${esc(value || "")}" autocomplete="off" ${attrs}>${hint ? `<small>${hint}</small>` : ""}</label>`;
+}
+function pxPersonFields(s = {}) {
+  return pxField("tm-name", "Name", s.name, 'maxlength="120" required')
+    + (s.id ? "" : pxField("tm-email", "Work email", s.email, 'type="email" maxlength="200" inputmode="email" autocapitalize="off" spellcheck="false" required', "Their own mailbox, for example mirah.s@voxel1.ai. Emails go out from it."))
+    + pxField("tm-title", "Title", s.title, 'maxlength="120" placeholder="Business Development"')
+    + pxField("tm-phone", "Phone or WhatsApp", s.phone, 'type="tel" maxlength="40" inputmode="tel" placeholder="+91 98480 12345"')
+    + pxField("tm-linkedin", "LinkedIn profile", s.linkedin, 'maxlength="300" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://www.linkedin.com/in/…"');
+}
+function teamPage() {
+  const team = S.pb?.sellers || [], plays = S.pb?.plays || [], owned = S.pb?.play_sellers || {};
+  if (S.teamOpen) { const s = team.find((x) => x.id === S.teamOpen); if (s) return pbShell("Sales team", "", personPage(s, plays, owned, team)); S.teamOpen = null; }
+  const nobody = plays.filter((p) => p.status !== "paused" && !owned[p.code]).map((p) => p.code);
+  const cards = team.map((s) => `<button type="button" class="px-card px-pcard" data-act="team-person" data-id="${s.id}">
+      <span class="px-row px-flat"><span class="px-code px-av">${esc(pxInitials(s.name))}</span><span class="px-m"><b>${esc(s.name)}</b><small>${esc(s.email)}${s.title ? " · " + esc(s.title) : ""}</small></span><span class="px-chev">›</span></span>
+      <span class="px-mini">${pxStatePill(s)}<span>${esc(pxMailState(s))}</span></span>
+      <span class="px-chips">${s.plays.length ? s.plays.map((c) => `<span class="px-chip">${esc(c)}</span>`).join("") : `<span class="px-hint">No plays yet</span>`}</span></button>`).join("");
+  const add = S.teamAdd ? `<form class="px-card" id="team-add-form" novalidate><div class="px-phase" style="margin:0">Add a sales person</div>${pxPersonFields()}
+      <p class="px-hint px-err" id="team-err" hidden></p>
+      <div class="px-btns"><button type="button" class="px-btn" data-act="team-add-cancel">Cancel</button><button type="submit" class="px-btn pri">Add</button></div></form>`
+    : `<button type="button" class="px-btn pri" data-act="team-add">Add a sales person</button>`;
+  return pbShell("Sales team", "", `<div class="pbx px-scr"><button type="button" class="px-back" data-act="team-close">‹ Playbook</button>
+    <h2 class="px-ptitle">Sales team</h2>
+    <p class="px-hint">Each person sends from their own mailbox, signed in their name. A lead's emails always go from the person who runs its play.</p>
+    ${cards || `<p class="px-hint">Nobody on the team yet.</p>`}
+    ${nobody.length ? `<p class="px-hint px-warnline">${nobody.length} live ${nobody.length === 1 ? "play has" : "plays have"} nobody: ${esc(nobody.join(", "))}. ${nobody.length === 1 ? "Its" : "Their"} emails go from the main mailbox.</p>` : ""}
+    ${add}</div>`);
+}
+function personPage(s, plays, owned, team) {
+  const o = S.growth.outlook || { missing: [] }, first = s.name.split(" ")[0], names = Object.fromEntries(team.map((x) => [x.id, x.name.split(" ")[0]]));
+  const ask = S.teamConfirm;
+  const action = !s.connected
+    ? `<button type="button" class="px-btn pri" data-act="seller-connect" data-id="${s.id}" ${o.missing.length ? "disabled" : ""}>Connect mailbox</button>
+       <p class="px-hint">${o.missing.length ? "Your Microsoft 365 admin has to add the app keys on the server first." : `${esc(first)} signs in on Microsoft's page with ${esc(s.email)} and its password. Growth Engine never sees or stores the password.`}</p>`
+    : !s.tested ? `<button type="button" class="px-btn pri" data-act="seller-test" data-id="${s.id}" data-busy="Sending…">Send test email</button><p class="px-hint">One email to ${esc(s.email)} confirms sending works.</p>`
+    : s.state === "warming" ? `<button type="button" class="px-btn pri" data-act="seller-state" data-id="${s.id}" data-state="ready" data-busy="…">Warm-up done: start sending</button><p class="px-hint">Send 5 to 10 normal emails a day from this mailbox for 2 to 3 weeks first. Then it sends 20 a day, 30 in week 2 and ${s.daily_max} from week 3.</p>`
+    : s.state === "ready" ? `<button type="button" class="px-btn" data-act="seller-state" data-id="${s.id}" data-state="paused" data-busy="…">Pause sending</button>`
+    : `<button type="button" class="px-btn pri" data-act="seller-state" data-id="${s.id}" data-state="ready" data-busy="…">Start sending again</button>`;
+  const r = s.replies_7d || {}, replies = Object.values(r).reduce((a, b) => a + b, 0);
+  const mailbox = `<div class="px-card"><div class="px-phase" style="margin:0">Mailbox</div>
+    <div class="px-row px-flat"><span class="px-m"><b>${esc(s.email)}</b><small>${esc(pxMailState(s))}</small></span>${pxStatePill(s)}</div>
+    ${s.connected ? `<span class="px-mini"><span>${s.state === "ready" ? `<b>${s.sent_today}</b> of ${s.cap_today} sent today` : "Not sending yet"}</span><span><b>${s.sent_7d}</b> this week</span><span><b>${replies}</b> ${replies === 1 ? "reply" : "replies"}</span><span><b>${s.bounces_7d}</b> bounced</span></span>` : ""}
+    ${s.note ? `<p class="px-hint px-warnline">${esc(s.note)}</p>` : ""}
+    ${action}
+    ${s.connected ? (ask === "disconnect" ? `<p class="px-hint">Disconnect ${esc(s.email)}? Emails waiting to go from it are cancelled.</p><div class="px-btns"><button type="button" class="px-btn" data-act="team-confirm" data-v="">Keep it</button><button type="button" class="px-btn px-danger" data-act="seller-disconnect" data-id="${s.id}" data-busy="…">Disconnect</button></div>`
+      : `<button type="button" class="px-link" data-act="team-confirm" data-v="disconnect">Disconnect mailbox</button>`) : ""}</div>`;
+  const rows = plays.map((p) => {
+    const mine = owned[p.code] === s.id, other = owned[p.code] && !mine ? names[owned[p.code]] : "";
+    return `<button type="button" class="px-row" data-act="team-play" data-code="${esc(p.code)}" data-id="${s.id}" aria-pressed="${mine}" data-busy="…"><span class="px-check${mine ? " on" : ""}" aria-hidden="true">${mine ? "✓" : ""}</span><span class="px-code sm">${esc(p.code)}</span><span class="px-m"><b>${esc(p.name)}</b><small>${mine ? `${esc(first)} runs it` : other ? `Runs now: ${esc(other)} · tap to move it to ${esc(first)}` : "Nobody runs it · tap to give it to " + esc(first)}${p.status === "paused" ? " · paused" : ""}</small></span></button>`;
+  }).join("");
+  const remove = ask === "remove"
+    ? `<div class="px-card"><p class="px-hint">Take ${esc(s.name)} off the team? Their ${s.plays.length} ${s.plays.length === 1 ? "play goes" : "plays go"} back to nobody and their mailbox is disconnected. What they already sent stays in the history.</p>
+       <div class="px-btns"><button type="button" class="px-btn" data-act="team-confirm" data-v="">Keep ${esc(first)}</button><button type="button" class="px-btn px-danger" data-act="team-remove" data-id="${s.id}" data-busy="Removing…">Remove</button></div></div>`
+    : `<button type="button" class="px-link px-danger-t" data-act="team-confirm" data-v="remove">Remove ${esc(first)} from the team</button>`;
+  return `<div class="pbx px-scr"><button type="button" class="px-back" data-act="team-back">‹ Sales team</button>
+    <div class="px-row px-flat"><span class="px-code px-av lg">${esc(pxInitials(s.name))}</span><span class="px-m"><h2 class="px-ptitle">${esc(s.name)}</h2><small>${esc(s.title || "Sales")} · ${s.plays.length} ${s.plays.length === 1 ? "play" : "plays"}</small></span></div>
+    ${mailbox}
+    <div class="px-phase">Plays · ${s.plays.length} of ${plays.length}</div>
+    <p class="px-hint">Tap a play to give it to ${esc(first)}. A play has one person; its leads' emails go from their mailbox.</p>
+    <div>${rows}</div>
+    <form class="px-card" id="team-profile-form" data-id="${s.id}" novalidate><div class="px-phase" style="margin:0">Profile</div>${pxPersonFields(s)}
+      <div class="px-kv"><small>Signature under every email</small><p class="px-sig">${esc(s.signature)}</p></div>
+      <p class="px-hint px-err" id="team-err" hidden></p>
+      <button type="submit" class="px-btn pri">Save</button></form>
+    ${remove}</div>`;
+}
+
 function approvalsPage() {
   const f = S.af, all = approvalRows();
   const open = all.filter((a) => a.i.state === "pending");
@@ -2747,6 +2830,7 @@ function approvalsPage() {
 /* ---------- render ---------- */
 function main() {
   if (S.page === "outlook") { $("main").innerHTML = outlookPage(); return; }
+  if (S.page === "team") { $("main").innerHTML = teamPage(); return; }
   if (S.page === "addlead") { $("main").innerHTML = addLeadPage(); return; }
   if (S.page === "approvals") { $("main").innerHTML = approvalsPage(); return; }
   const s = svc(S.sel);
@@ -3255,6 +3339,25 @@ async function act(el) {
       return;
     }
     case "seller-test": await run(() => api("/api/outlook/test", { method: "POST", body: JSON.stringify({ seller: Number(d.id) }) }), (r) => r.message).catch(() => {}); return;
+    case "team-open": case "team-add": case "team-person":
+      S.teamBack = S.page === "team" ? S.teamBack : { page: S.page, view: S.view, pbTab: S.pbTab };
+      S.page = "team"; S.teamOpen = d.act === "team-person" ? Number(d.id) : null; S.teamAdd = d.act === "team-add"; S.teamConfirm = null; S.menu = false;
+      window.scrollTo({ top: 0 }); render(); if (S.teamAdd) $("tm-name")?.focus(); return;
+    case "team-close": { const b = S.teamBack || {}; S.page = b.page && b.page !== "team" ? b.page : "playbook"; S.view = b.view || "playbook"; S.pbTab = b.pbTab || "plays"; S.teamOpen = null; S.teamAdd = false; window.scrollTo({ top: 0 }); render(); return; }
+    case "team-back": S.teamOpen = null; S.teamConfirm = null; window.scrollTo({ top: 0 }); render(); return;
+    case "team-add-cancel": S.teamAdd = false; render(); return;
+    case "team-confirm": S.teamConfirm = d.v || null; render(); return;
+    case "team-play": {
+      const mine = S.pb?.play_sellers?.[d.code] === Number(d.id);
+      await run(() => api(`/api/playbook/plays/${encodeURIComponent(d.code)}/seller`, { method: "POST", body: JSON.stringify({ seller: mine ? "none" : Number(d.id) }) }), null).catch(() => {});
+      return;
+    }
+    case "team-remove":
+      await run(async () => { await api(`/api/playbook/sellers/${d.id}/remove`, { method: "POST", body: "{}" }); S.teamOpen = null; S.teamConfirm = null; }, null).catch(() => {});
+      return;
+    case "seller-disconnect":
+      await run(async () => { const r = await api("/api/outlook/disconnect", { method: "POST", body: JSON.stringify({ seller: Number(d.id) }) }); S.teamConfirm = null; return r; }, (r) => r.message).catch(() => {});
+      return;
     case "seller-state": await run(() => api(`/api/playbook/sellers/${d.id}`, { method: "POST", body: JSON.stringify({ state: d.state }) }), null).catch(() => {}); return;
     case "px-seller":
       if (S.pb?.play_sellers?.[d.code] === Number(d.id)) return;
@@ -3829,6 +3932,23 @@ document.addEventListener("submit", async (e) => {
       S.pb = await call(); S.pbForm = null;
       if (kind === "update") { S.clTab = "week"; S.pbOpen = `e${S.pb.new_item}`; }
     }, null).catch(() => {});
+    return;
+  }
+  if (e.target.id === "team-add-form" || e.target.id === "team-profile-form") {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target).entries()), err = $("team-err"), add = e.target.id === "team-add-form";
+    Object.keys(f).forEach((k) => { f[k] = String(f[k] || "").trim(); });
+    if (f.linkedin && !/^https?:\/\//i.test(f.linkedin)) f.linkedin = "https://" + f.linkedin.replace(/^\/+/, "");
+    const bad = !f.name ? ["name", "Add their name."] : add && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email || "") ? ["email", "Add their work email, like mirah.s@voxel1.ai."]
+      : f.phone && !/^\+?[\d\s()-]{7,20}$/.test(f.phone) ? ["phone", "Write the phone with its country code, like +91 98480 12345."]
+      : f.linkedin && !/^https:\/\/([a-z]{2,3}\.)?linkedin\.com\/\S+$/i.test(f.linkedin) ? ["linkedin", "Paste their LinkedIn profile link."] : null;
+    if (bad) { err.textContent = bad[1]; err.hidden = false; e.target.querySelector(`[name="${bad[0]}"]`)?.focus(); return; }
+    err.hidden = true;
+    const url = add ? "/api/playbook/sellers" : `/api/playbook/sellers/${e.target.dataset.id}`;
+    try {
+      await run(async () => { await api(url, { method: "POST", body: JSON.stringify(f) }); }, add ? null : "Saved.");
+      if (add) { const s = (S.pb?.sellers || []).find((x) => x.email === String(f.email).toLowerCase()); S.teamAdd = false; S.teamOpen = s ? s.id : null; window.scrollTo({ top: 0 }); render(); }
+    } catch (error) { const el = $("team-err"); if (el) { el.textContent = error.message; el.hidden = false; } }
     return;
   }
   if (e.target.id === "al-form") {
