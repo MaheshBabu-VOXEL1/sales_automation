@@ -42,6 +42,9 @@ class DailyLeadsTest(unittest.TestCase):
         server.DB_PATH = Path(self.temp.name) / "test.db"
         server.init_db()
         self.calls = []
+        # These tests cover the whole-ICP search, used when no play is live; plays searching is in test_play_engine.
+        with server.connect() as db:
+            server.run(db, "UPDATE plays SET status='paused'")
 
     def tearDown(self):
         server.DB_PATH = self.old_db
@@ -81,6 +84,16 @@ class DailyLeadsTest(unittest.TestCase):
         self.assertEqual(state["runs"][0]["added"], 3)
         self.assertEqual([(r["service"], r["company"]) for r in leads], [("bim", "Company 11"), ("bim", "Company 12"), ("bim", "Company 13")])
         self.assertEqual(cursor["page"], 4)  # the daily search keeps its own place in Apollo's results
+
+    def test_with_live_plays_the_daily_search_runs_by_play(self):
+        with server.connect() as db:
+            server.run(db, "UPDATE plays SET status='live'")
+        self.turn_on()
+        self.tick(AFTER)
+        self.assertTrue(self.calls)
+        self.assertNotEqual(self.calls[0]["service"], "icp")  # each play searches for its own offering
+        with server.connect() as db:
+            self.assertGreater(server.run(db, "SELECT COUNT(*) AS n FROM pb_search_runs").fetchone()["n"], 0)
 
     def test_companies_saved_for_any_offering_are_skipped(self):
         with server.connect() as db:

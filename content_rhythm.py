@@ -518,6 +518,14 @@ def proposals(api, service, day=None):
              "recent_topics": topics, "daily_rhythm_IST": {k: v for k, v in rhythm.items() if k != "agent"}}
     guidance = ("Suggest a useful daily content rhythm; select topics, channels and publication times. Use the saved publishing time as the preferred slot. "
                 "For each post also choose a format: \"carousel\" (a cover plus three slides, one point each) for steps, lists or comparisons, otherwise \"single\".")
+    try:
+        import play_engine
+        with closing(api.connect()) as pdb:
+            facts["plays"] = play_engine.content_plays(pdb, api.run, service)
+        guidance += (" Each post serves one of the plays in facts.plays: pick the play whose turn it is this week (each live play gets one post "
+                     "a week where the rhythm allows), use one of its topics, and make the offer and wording match that play's offer.")
+    except Exception:
+        pass  # plays unavailable: the rhythm still works
     if agent:
         facts["agent_settings"] = agent_facts(agent)
         guidance += (f" Propose exactly one post for this day, published at {agent['post_time']}. Follow agent_settings: write for its audience and regions, "

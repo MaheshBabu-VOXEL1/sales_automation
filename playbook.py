@@ -6,8 +6,10 @@ every email and post still waits for the owner's approval in Waiting for you.
 """
 
 import json
+import logging
 import os
 import re
+from datetime import datetime, timedelta
 import urllib.error
 import urllib.request
 
@@ -41,11 +43,13 @@ RULES = [dict(zip(("key", "area", "label", "value", "kind", "used_by", "why", "u
 RULE = {r["key"]: r for r in RULES}
 # The steps every play follows: only what the product does today, each pointing to the screen where it happens.
 STEPS = [
-    ("Finding them", [("Daily", "Research", "Leads finds the company, the person who decides and a verified email or phone.", "Agent", "Leads", "leads")]),
-    ("Reaching out", [("Day 1", "First email", "Opens with one fact about their project and offers a free POC. Drafted for your approval.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
-                      ("Day 4+", "Follow-up email", "Drafted 3 or more days after the first email went out, in the same thread, for your approval.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
-                      ("No email", "LinkedIn", "A connection note, then a message asking for the best email; only for promising leads.", "Agent drafts · one tap to send", "Outreach → LinkedIn", "emails:linkedin"),
-                      ("Phone only", "Call or WhatsApp", "Approved leads with only a phone number, one tap to call or WhatsApp.", "Your team", "Outreach → Phone", "emails:phone")]),
+    ("Warm up", [("Weekly", "The play's posts reach their feed", "One post a week on the play's topics, in the content mix.", "Agent writes · you approve", "Content", "content"),
+                 ("Day 0", "Like or comment on their company's posts", "Before the first email, so the name is familiar.", "Team", "Outreach → LinkedIn", "emails:linkedin")]),
+    ("Finding them", [("Daily", "Lead search", "The plays take turns; each search uses this play's brief and looks its named accounts up by name.", "Agent", "Leads", "leads")]),
+    ("Reach out", [("Day 1", "First email with the play's offer", "Drafted as soon as you approve the lead.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
+                   ("Day 4+", "Follow-up email", "Drafted 3 or more days after the first email went out, in the same thread.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
+                   ("No email", "LinkedIn connect", "A connection note, then a message asking for the best email.", "Agent drafts · team sends", "Outreach → LinkedIn", "emails:linkedin"),
+                   ("Phone only", "WhatsApp or call", "Only when we have a number.", "Team", "Outreach → Phone", "emails:phone")]),
     ("When they engage", [("Meeting", "Meeting or visit", "Booked in Events with who goes and the prep; follow-up due within 24 hours.", "You · team", "Events", "events")]),
     ("After they buy", [("Weekly", "Client update", "A Monday update with their numbers, by email, WhatsApp or LinkedIn.", "Agent drafts · you approve", "Clients", "clients")]),
 ]
@@ -76,6 +80,8 @@ def init(db, run, identity):
     run(db, f"""CREATE TABLE IF NOT EXISTS agent_messages (
         id {identity} PRIMARY KEY, role TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL)""")
     init_more(db, run, identity)
+    import play_engine
+    play_engine.init(db, run, identity)
     if not run(db, "SELECT code FROM plays LIMIT 1").fetchone():
         for n, (code, off, name, offer, ch, accounts) in enumerate(SEED):
             run(db, "INSERT INTO plays (code, offering, name, offer, channels, status, accounts_json, position, updated_at) VALUES (?, ?, ?, ?, ?, 'live', ?, ?, ?)",
@@ -321,8 +327,21 @@ def add_note(db, run, payload):
 def snapshot(db, run):
     return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS,
             "steps": [{"phase": ph, "steps": [dict(zip(("day", "title", "what", "who", "where", "view"), st)) for st in steps]} for ph, steps in STEPS],
-            **play_links(db, run), "touches": touches(db, run), "choosing": choosing(db, run),
+            **play_links(db, run), "touches": touches(db, run), "choosing": choosing(db, run), **_engine(db, run),
             "agent_ready": bool(os.environ.get("GEMINI_API_KEY"))}
+
+
+def _engine(db, run):
+    """The plays' configuration and lead search: briefs, searches, today's turn, posts by play, first-email drafts."""
+    import play_engine
+    try:
+        brief = play_engine.briefs(db, run)
+        return {"briefs": brief, "search_runs": play_engine.runs(db, run), "rotation": play_engine.rotation(db, run),
+                "post_plays": play_engine.post_plays(db, run, _play_rows(db, run), brief), "first_drafts": play_engine.first_drafts(db, run),
+                "search_ready": all(os.environ.get(k) for k in ("APOLLO_API_KEY", "BRAVE_SEARCH_API_KEY", "GEMINI_API_KEY"))}
+    except Exception:
+        logging.exception("Play search details unavailable")
+        return {}
 
 
 # ---------- the agent ----------
@@ -895,29 +914,55 @@ def play_for_lead(db, run, lead_id):
 
 
 def play_links(db, run):
-    """lead -> play, and each play's real numbers: leads, emails, meetings, LinkedIn, web finds."""
+    """Every lead's plays (one leads the conversation) and each play's real numbers: leads and where they came from,
+    emails, meetings, LinkedIn, web finds, and leads per week by source (plays run the lead search, sir 28 Nov)."""
+    import play_engine
     try:
         rows = _play_rows(db, run)
         leads = [dict(r) for r in run(db, "SELECT * FROM leads WHERE review_decision='active' OR review_reason='no_contact'").fetchall()]
     except Exception:
-        return {"lead_plays": {}, "play_stats": {}, "play_leads": {}}
-    waiting = set(choosing(db, run))  # the Playbook has not placed these yet: no play until it does
-    lead_plays = {l["id"]: "" if l["id"] in waiting else play_of(l, rows) for l in leads}
-    stats = {p["code"]: {"leads": 0, "waiting": 0, "drafts": 0, "sent": 0, "meetings": 0, "linkedin": 0, "finds": 0} for p in rows}
+        return {"lead_plays": {}, "lead_play_list": {}, "play_stats": {}, "play_leads": {}}
+    waiting_ids = set(choosing(db, run))  # the Playbook has not placed these yet: no play until it does
+    lists = play_engine.lead_lists(db, run, leads, rows, waiting_ids)
+    lead_plays = {l["id"]: (lists.get(l["id"]) or [{"code": ""}])[0]["code"] for l in leads}
+    blank = {"leads": 0, "waiting": 0, "drafts": 0, "sent": 0, "meetings": 0, "linkedin": 0, "finds": 0,
+             "sources": {k: 0 for k in play_engine.SOURCES}}
+    stats = {p["code"]: json.loads(json.dumps(blank)) for p in rows}
+    import growth
+    today = datetime.now(growth.IST).date()
+    starts = [today - timedelta(days=27 - 7 * i) for i in range(4)]
+    for code in stats:
+        stats[code]["weeks"] = [{"from": d.isoformat(), "search": 0, "post": 0, "account": 0, "other": 0} for d in starts]
     play_leads = {p["code"]: [] for p in rows}
+    by_id = {l["id"]: l for l in leads}
     # Active leads first, then older leads still waiting for an email or phone: the play finds both (owner call, 27 Nov 2026).
     for l in sorted(leads, key=lambda x: x.get("review_decision") != "active"):
-        code = lead_plays[l["id"]]
-        if code not in stats or l.get("review_decision") == "rejected":
+        if l.get("review_decision") == "rejected":
             continue
         waiting = l.get("review_decision") != "active"
-        stats[code]["waiting" if waiting else "leads"] += 1
-        if len(play_leads[code]) < 30:
-            play_leads[code].append({"id": l["id"], "service": l.get("service"), "company": l.get("company"), "contact": l.get("contact_name") or "",
-                                     "title": l.get("contact_title") or "", "waiting": waiting})
+        for x in lists.get(l["id"], []):
+            code = x["code"]
+            if code not in stats:
+                continue
+            st = stats[code]
+            st["waiting" if waiting else "leads"] += 1
+            if not waiting:
+                st["sources"][x["source"]] += 1
+                day = str(x.get("at") or "")[:10]
+                for w in reversed(st["weeks"]):
+                    if day >= w["from"]:
+                        if day <= today.isoformat():
+                            key = "search" if x["source"] in ("search", "news") else x["source"] if x["source"] in ("post", "account") else "other"
+                            w[key] += 1
+                        break
+            if len(play_leads[code]) < 40:
+                play_leads[code].append({"id": l["id"], "service": l.get("service"), "company": l.get("company"), "contact": l.get("contact_name") or "",
+                                         "title": l.get("contact_title") or "", "waiting": waiting, "source": x["source"], "detail": x.get("detail") or "",
+                                         "at": x.get("at") or "", "lead": x["lead"], "also": [y["code"] for y in lists[l["id"]] if y["code"] != code],
+                                         "has_email": bool(l.get("email"))})
     try:
         for r in run(db, "SELECT lead_id, state FROM growth_items WHERE kind='outreach' AND lead_id IS NOT NULL").fetchall():
-            code = lead_plays.get(r["lead_id"])
+            code = lead_plays.get(r["lead_id"])  # emails count on the play that leads the conversation
             if code in stats:
                 stats[code]["sent" if r["state"] == "done" else "drafts"] += int(r["state"] in ("done", "pending", "approved"))
     except Exception:
@@ -935,7 +980,8 @@ def play_links(db, run):
                 stats[r["play"]]["finds"] += 1
     except Exception:
         pass
-    return {"lead_plays": {str(k): v for k, v in lead_plays.items()}, "play_stats": stats, "play_leads": play_leads}
+    return {"lead_plays": {str(k): v for k, v in lead_plays.items()}, "lead_play_list": {str(k): v for k, v in lists.items()},
+            "play_stats": stats, "play_leads": play_leads}
 
 
 def add_play(db, run, payload):

@@ -609,7 +609,7 @@ function leadRow(l) {
   const quick = "";  // decisions are made inside the profile (sir, 26 Nov), not from the list
   // A new lead nobody has opened yet: bold name and a green dot, like an unread chat.
   return `<div class="lr-wrap${quick ? " has-quick" : ""}"><button type="button" class="lead-row${l.new ? " is-new" : ""}" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}${l.new ? ", new" : ""}">${leadAvatar(l)}
-    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small>${reach}</span><span class="lr-tags">${S.pb?.lead_plays?.[String(l.id)] ? `<span class="pb-pill">${esc(S.pb.lead_plays[String(l.id)])}</span>` : ""}</span><span class="lr-go" aria-hidden="true">›</span></button>${quick}</div>`;
+    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small>${reach}</span><span class="lr-tags">${S.pb?.lead_plays?.[String(l.id)] ? `<span class="pb-pill">${esc(S.pb.lead_plays[String(l.id)])}${(S.pb.lead_play_list?.[String(l.id)] || []).length > 1 ? ` +${S.pb.lead_play_list[String(l.id)].length - 1}` : ""}</span>` : ""}</span><span class="lr-go" aria-hidden="true">›</span></button>${quick}</div>`;
 }
 // Page numbers: first, last, and the pages around the current one.
 function leadPager(pages) {
@@ -660,11 +660,11 @@ function leadCard(l) {
     const radio = (value, label) => `<label><input type="radio" name="${name}" data-fit="${s.id}" data-person="${esc(l.person)}" value="${value}" ${a && a.fit === (value === "yes") ? "checked" : ""}> ${label}</label>`;
     return `<div class="lc-fit-row"><b>${esc(s.name)}</b><span class="lc-fit-yn">${radio("yes", "Yes")}${radio("no", "No")}</span>${a ? `<small>${a.source === "you" ? "Set by you" : esc(a.reason)}</small>` : ""}</div>`;
   }).join("")}</div>` : "";
-  const decision = emailDecision(l);
+  const decision = emailDecision(l), leadPlay = S.pb?.lead_plays?.[String(l.id)], fd = S.pb?.first_drafts?.[String(l.id)];
   const decide = l.person ? `<div class="lc-decide2">
     <div class="pb-btns"><button type="button" class="pb-btn${decision === "rejected" ? " on-reject" : ""}" data-email="rejected" data-person="${esc(l.person)}" aria-pressed="${decision === "rejected"}">Reject</button>
     <button type="button" class="pb-btn pri" data-email="approved" data-person="${esc(l.person)}" aria-pressed="${decision === "approved"}">${decision === "approved" ? "Approved" : "Approve"}</button></div>
-    <small>${decision === "approved" ? (l.email || l.contact_phone || l.phone || l.contact_linkedin ? `Approved: they go to Outreach → ${l.email ? "Email" : (l.contact_phone || l.phone) ? "Phone" : "LinkedIn"}.` : "Approved. No email, phone or LinkedIn profile yet, so it waits until a contact is found.") : decision === "rejected" ? "Rejected. Tap Approve to change it." : "Approve to start reaching out to them."}</small></div>` : "";
+    <small>${decision === "approved" ? (l.email || l.contact_phone || l.phone || l.contact_linkedin ? (l.email && fd?.state === "drafted" ? `Approved. The first email with ${esc(leadPlay || "its play")}'s offer is drafted and waiting in To approve.` : l.email && leadPlay && S.pb?.agent_ready ? `Approved. The agent is drafting the first email with ${esc(leadPlay)}'s offer.` : `Approved: they go to Outreach → ${l.email ? "Email" : (l.contact_phone || l.phone) ? "Phone" : "LinkedIn"}.`) : "Approved. No email, phone or LinkedIn profile yet, so it waits until a contact is found.") : decision === "rejected" ? "Rejected. Tap Approve to change it." : (leadPlay && l.email ? `Approving drafts the first email with ${esc(leadPlay)}'s offer today.` : "Approve to start reaching out to them.")}</small></div>` : "";
   const t = l.lead_type;
   const pitch = t && t.main ? `<div class="lc-pitch"><span>${esc(t.label)}</span><b>Main: ${esc(t.main)}</b>${t.addon ? `<b class="lc-addon">Add-on: ${esc(t.addon)}</b>` : ""}${t.reason ? `<small>${esc(t.reason)}</small>` : ""}</div>`
     : t ? `<div class="lc-pitch lc-pitch-none"><span>${esc(t.label)}</span>${t.reason ? `<small>${esc(t.reason)}</small>` : ""}</div>` : "";
@@ -675,6 +675,7 @@ function leadCard(l) {
       <span class="lc-company">${esc(l.company)}</span>
       <small>${esc([l.city, l.country].filter(Boolean).join(", ") || "Location unknown")}${play ? ` · Play ${esc(play)}` : (S.pb?.choosing || []).includes(l.id) ? " · Playbook choosing" : ""}</small></div></header>
     ${decide}
+    ${pxLeadPlays(l)}
     <div class="lc-body">
       ${row("email", "Email", l.email && link(`mailto:${encodeURIComponent(l.email)}`, l.email))}
       ${row("phone", "Phone", phone && `${link(`tel:${encodeURIComponent(phone)}`, phone)}${l.contact_phone ? "" : "<small>Company line</small>"}`)}
@@ -1065,30 +1066,173 @@ function pbWaitRow(w, next) {
   }
   return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="pb-open" data-key="${w.key}" aria-expanded="${open}"><span class="pb-ic">${ic}</span><span class="pb-rm"><b>${esc(title)}</b><small>${esc(sub)}</small></span><span class="pb-chev">›</span></button>${body}</div>`;
 }
-const pbStats = (code) => S.pb?.play_stats?.[code] || { leads: 0, waiting: 0, drafts: 0, sent: 0, meetings: 0, linkedin: 0, finds: 0 };
-function pbPlay(p) {
-  const paused = p.status === "paused", st = pbStats(p.code);
-  return `<div class="pb-blk"><button type="button" class="pb-it" data-act="pb-play" data-code="${esc(p.code)}"><span class="pb-code">${esc(p.code)}</span><span class="pb-rm"><b>${esc(p.name)}</b><small>${esc(p.offering)} · ${esc(p.offer)}</small><span class="pb-mini">${paused ? `<span class="pb-paused">Paused</span>` : ""}<span>${st.leads} leads</span><span>${st.sent} emails sent</span><span>${st.meetings} ${st.meetings === 1 ? "meeting" : "meetings"}</span>${st.finds ? `<span>${st.finds} web finds</span>` : ""}</span></span><span class="pb-chev">›</span></button></div>`;
+const pbStats = (code) => S.pb?.play_stats?.[code] || { leads: 0, waiting: 0, drafts: 0, sent: 0, meetings: 0, linkedin: 0, finds: 0, sources: {}, weeks: [] };
+// Plays run the lead search (sir, 28 Nov 2026). These screens follow the approved mock exactly (class .pbx).
+const pxBrief = (code) => S.pb?.briefs?.[code] || null;
+const pxRuns = (code) => S.pb?.search_runs?.[code] || [];
+const pxDay = (iso) => { const d = String(iso || "").slice(0, 10); if (!d) return ""; if (d === today()) return "Today"; return new Date(d + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
+const pxDm = (iso) => new Date(String(iso || "").slice(0, 10) + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+const pxWeekday = (iso) => { const d = String(iso || "").slice(0, 10); return d === today() ? "today" : new Date(d + "T00:00:00").toLocaleDateString("en-GB", { weekday: "short" }); };
+const pxDayLong = (iso) => { const d = String(iso || "").slice(0, 10); return d === today() ? "Today" : new Date(d + "T00:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }); };
+const pxList = (a) => a.length <= 1 ? (a[0] || "") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`;
+const pxPosts = (code) => (S.growth.own_posts || []).filter((p) => S.pb?.post_plays?.[p.id] === code && p.state !== "rejected");
+const pxSrc = { search: "Search", news: "From the news", account: "Named account", post: "From a post", you: "Added by you", match: "Fits this play" };
+function pxNextOf(code) {
+  const r = S.pb?.rotation || {};
+  if ((r.today || []).includes(code)) return (r.done_today || []).includes(code) ? { day: today(), done: true } : { day: today() };
+  const n = (r.next || []).find((x) => x.code === code);
+  return n ? { day: n.day } : null;
 }
-const PB_PTABS = [["brief", "Brief"], ["steps", "Steps"], ["accounts", "Accounts"]];
+function pxSeg(p, tab) {
+  const st = pbStats(p.code), n = { leads: st.leads + (st.waiting || 0), posts: pxPosts(p.code).length };
+  return `<nav class="px-seg" aria-label="${esc(p.code)}">${[["brief", "Brief"], ["search", "Search"], ["leads", "Leads"], ["posts", "Posts"], ["steps", "Steps"]]
+    .map(([id, label]) => `<button type="button" data-act="pb-ptab" data-tab="${id}" class="${tab === id ? "on" : ""}" aria-pressed="${tab === id}">${label}${n[id] ? `<i>${n[id]}</i>` : ""}</button>`).join("")}</nav>`;
+}
+function pbTodayCard() {
+  const r = S.pb?.rotation, live = (S.pb?.plays || []).filter((x) => x.status !== "paused").length;
+  if (!r || !(r.today || []).length) return "";
+  const todo = r.today.filter((c) => !(r.done_today || []).includes(c)), first = todo[0] || r.today[0];
+  const title = todo.length ? `${pxList(todo)} ${todo.length === 1 ? "searches" : "search"} today` : `${pxList(r.today)} searched today`;
+  const next = (r.next || []).slice(0, 2).map((x) => `${x.code} on ${pxWeekday(x.day)}`);
+  const sub = !S.pb.search_ready ? "Lead search needs its keys on the server before it can run."
+    : `${r.per_day} ${r.per_day === 1 ? "lead" : "leads"} a day, shared by the ${live} live plays.${next.length ? ` Next: ${pxList(next)}` : ""}`;
+  return `<div class="px-card fill"><div class="px-phase" style="margin:0">Lead search today</div>
+    <button type="button" class="px-row px-flat" data-act="pb-play" data-code="${esc(first)}"><span class="px-code">${esc(first)}</span><span class="px-m"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button></div>`;
+}
+function pbPlay(p) {
+  const paused = p.status === "paused", st = pbStats(p.code), s = st.sources || {}, last = pxRuns(p.code)[0];
+  const from = [s.search + (s.news || 0) ? `${s.search + (s.news || 0)} search` : "", s.post ? `${s.post} ${s.post === 1 ? "post" : "posts"}` : "", s.account ? `${s.account} named` : ""].filter(Boolean);
+  const when = last ? `Searched ${pxDay(last.at).toLowerCase() === "today" ? "today" : pxDay(last.at)}` : paused ? "" : "Not searched yet";
+  return `<button type="button" class="px-row" data-act="pb-play" data-code="${esc(p.code)}"><span class="px-code">${esc(p.code)}</span><span class="px-m"><b>${esc(p.name)}</b><small>${esc(p.offering)} · ${esc(p.offer)}</small>
+    <span class="px-mini">${paused ? `<span class="px-pill warn">Paused</span>` : ""}<span>${st.leads} ${st.leads === 1 ? "lead" : "leads"}</span><span>${st.sent} ${st.sent === 1 ? "email" : "emails"} sent</span><span>${st.meetings} ${st.meetings === 1 ? "meeting" : "meetings"}</span></span>
+    ${from.length || when ? `<span class="px-mini">${from.length ? `<span>${from.join(" · ")}</span>` : ""}${when ? `<span>${when}</span>` : ""}</span>` : ""}</span><span class="px-chev">›</span></button>`;
+}
+function pxChart(st) {
+  const weeks = st.weeks || [], tot = weeks.map((w) => w.search + w.post + w.account + w.other), max = Math.max(4, ...tot);
+  const bar = (w, k, cls) => w[k] ? `<i class="${cls}" style="height:${(100 * w[k] / max).toFixed(1)}%"></i>` : "";
+  const s = st.sources || {}, search = (s.search || 0) + (s.news || 0), other = (s.match || 0) + (s.you || 0);
+  return `<div class="px-chart" role="img" aria-label="Leads per week by source">${weeks.map((w, i) => `<div class="px-col">${bar(w, "search", "s")}${bar(w, "post", "p")}${bar(w, "account", "a")}${bar(w, "other", "o")}<em>${tot[i] || ""}</em></div>`).join("")}</div>
+    <div class="px-axis">${weeks.map((w) => `<span>${esc(pxDay(w.from))}</span>`).join("")}</div>
+    <div class="px-keys"><span><i class="s"></i>Search · ${search}</span><span><i class="p"></i>Posts · ${s.post || 0}</span><span><i class="a"></i>Named accounts · ${s.account || 0}</span>${other ? `<span><i class="o"></i>Other · ${other}</span>` : ""}</div>`;
+}
+function pxBriefTab(p, st) {
+  const paused = p.status === "paused", s = st.sources || {};
+  const channels = /post/i.test(p.channels) ? p.channels : `Posts · ${p.channels}`;
+  const hint = s.post ? `Posts brought ${s.post} ${s.post === 1 ? "lead" : "leads"} at no search cost.` : "People who engage with this play's posts show here as they become leads.";
+  return `<div class="px-card"><div class="px-fun"><span><b>${st.leads}</b>Leads</span><span><b>${st.drafts}</b>${st.drafts === 1 ? "Email" : "Emails"} waiting</span><span><b>${st.sent}</b>${st.sent === 1 ? "Email" : "Emails"} sent</span><span><b>${st.meetings}</b>${st.meetings === 1 ? "Meeting" : "Meetings"}</span></div></div>
+    <div class="px-card"><div class="px-phase" style="margin:0">Where leads came from</div>${pxChart(st)}<p class="px-hint">${esc(hint)}</p></div>
+    <div class="px-kv"><small>What we offer</small><p>${esc(p.offer)}</p></div>
+    <div class="px-kv"><small>Channels</small><p>${esc(channels)}</p></div>
+    <div class="px-btns"><button type="button" class="px-btn" data-act="pb-say" data-text="${paused ? "Resume" : "Pause"} ${esc(p.code)}">${paused ? "Resume play" : "Pause play"}</button><button type="button" class="px-btn pri" data-act="pb-prefill" data-text="In ${esc(p.code)}, ">Change something</button></div>`;
+}
+const PX_FIELDS = [["countries", "Countries"], ["words", "Company words"], ["more_words", "Related words, used when the search runs dry"], ["leave_out", "Leave out"], ["roles", "Who we write to"]];
+function pxBriefEdit(p) {
+  const d = S.briefDraft;
+  const field = ([k, label]) => `<div class="px-kv"><small>${label}</small><div class="px-chips">${(d[k] || []).map((v, i) => `<span class="px-chip${k === "leave_out" ? " x" : ""} ed">${esc(v)}<button type="button" data-act="px-chip-del" data-k="${k}" data-i="${i}" aria-label="Remove ${esc(v)}">×</button></span>`).join("")}
+    <input class="px-chipin" id="px-in-${k}" data-k="${k}" maxlength="60" placeholder="Add" enterkeyhint="done" autocomplete="off"></div></div>`;
+  return `<form class="px-card" id="px-briefform"><div class="px-phase" style="margin:0">Who we look for</div>${PX_FIELDS.map(field).join("")}
+    <div class="px-kv"><small>Company size (staff)</small><div class="px-size"><input id="px-smin" inputmode="numeric" maxlength="7" value="${d.size_min || ""}" placeholder="Any" aria-label="Smallest"><span>to</span><input id="px-smax" inputmode="numeric" maxlength="7" value="${d.size_max || ""}" placeholder="Any" aria-label="Largest"></div></div>
+    <p class="px-hint px-err" id="px-brief-err" hidden></p>
+    <div class="px-btns"><button type="button" class="px-btn" data-act="px-brief-cancel">Cancel</button><button type="submit" class="px-btn pri">Save</button></div></form>`;
+}
+function pxSearchTab(p) {
+  const b = pxBrief(p.code), runs = pxRuns(p.code), next = pxNextOf(p.code), r = S.pb?.rotation || {};
+  if (!b) return `<p class="px-hint">The brief is being written.</p>`;
+  const chips = (list, x) => list.length ? `<div class="px-chips">${list.map((v) => `<span class="px-chip${x ? " x" : ""}">${esc(v)}</span>`).join("")}</div>` : `<p>None</p>`;
+  const size = b.size_min && b.size_max ? `${b.size_min.toLocaleString("en-US")} to ${b.size_max.toLocaleString("en-US")} staff` : b.size_min ? `${b.size_min.toLocaleString("en-US")} staff or more` : b.size_max ? `Up to ${b.size_max.toLocaleString("en-US")} staff` : "Any size";
+  const by = b.by === "you" ? `Edited by you on ${pxDm(b.updated_at)}.` : b.by === "agent" ? `Written by the agent from the play's offer on ${pxDm(b.updated_at)}.` : "A first version from the play's name; the agent rewrites it shortly.";
+  const card = S.pbBriefEdit === p.code ? pxBriefEdit(p) : `<div class="px-card"><div class="px-phase" style="margin:0">Who we look for <button type="button" class="px-em" data-act="px-brief-edit">Edit</button></div>
+    <div class="px-kv"><small>Countries</small>${chips(b.countries)}</div>
+    <div class="px-kv"><small>Company words</small>${chips(b.words)}</div>
+    ${b.more_words.length ? `<div class="px-kv"><small>Related words, used when the search runs dry</small>${chips(b.more_words)}</div>` : ""}
+    <div class="px-kv"><small>Leave out</small>${chips(b.leave_out, true)}</div>
+    <div class="px-kv"><small>Who we write to</small>${chips(b.roles)}</div>
+    <div class="px-kv"><small>Company size</small><p>${size}</p></div>
+    <p class="px-hint">${by} Named accounts are looked up first.</p></div>`;
+  const list = runs.length ? runs.map((x) => {
+    const brief = x.steps.findIndex((st) => st.label === "Search with the brief");
+    const lead = brief >= 0 ? (x.steps.length - 1 > brief ? `The first try found ${x.steps[brief].found}. It widened:` : "The company database matched the brief's words.") : "";
+    const sub = x.note ? x.note : x.steps.length === 1 ? (brief === 0 ? lead : x.steps[0].label) : [x.steps.slice(0, Math.max(0, brief)).map((st) => `${st.label}: ${st.found ? "+" + st.found : "not found"}.`).join(" "), lead].filter(Boolean).join(" ");
+    return `<div class="px-run"><span class="px-d">${esc(pxDm(x.at))}${pxDay(x.at) === "Today" ? "<small>Today</small>" : ""}</span><span class="px-m"><b>${x.found} found · ${x.with_email} with email</b><small>${esc(sub)}</small>
+      ${!x.note && brief >= 0 && x.steps.length - 1 > brief ? `<span class="px-widen">${x.steps.slice(brief + 1).map((st, k) => `<span>${k + 1}. ${esc(st.label)}: +${st.found}</span>`).join("")}</span>` : ""}</span></div>`;
+  }).join("") : `<p class="px-hint" style="padding:8px 0">No search yet.${next ? ` ${p.code}'s first turn is ${next.day === today() ? "today" : "on " + pxDayLong(next.day)}.` : ""}</p>`;
+  const nextLine = next ? (next.done ? "Searched today" : next.day === today() ? "Searches today" : `Next search: ${pxDayLong(next.day)}`) : p.status === "paused" ? "Paused: no searches" : "Next search: after the others' turn";
+  const busy = S.pxSearching === p.code;
+  return `${card}<div class="px-phase">Searches</div><div>${list}</div>
+    <div class="px-card fill"><div class="px-row px-flat"><span class="px-m"><b>${nextLine}</b><small>${S.pb.search_ready ? `Or run one now: up to ${r.each || 1} ${r.each === 1 ? "lead" : "leads"}, counted in this month's budget` : "Lead search needs its keys on the server."}</small></span>
+    <button type="button" class="px-btn pri px-go" data-act="px-search" data-code="${esc(p.code)}" ${S.pb.search_ready && !busy ? "" : "disabled"}>${busy ? "Searching…" : "Search now"}</button></div></div>`;
+}
+function pxKeepSize() {
+  if (!S.briefDraft) return;
+  const n = (id) => { const v = String($(id)?.value ?? "").replace(/\D/g, ""); return v ? Number(v) : 0; };
+  if ($("px-smin")) { S.briefDraft.size_min = n("px-smin"); S.briefDraft.size_max = n("px-smax"); }
+}
+function pxTakeChips() {
+  document.querySelectorAll(".px-chipin").forEach((el) => { const v = el.value.trim(); if (v && !S.briefDraft[el.dataset.k].some((x) => x.toLowerCase() === v.toLowerCase())) S.briefDraft[el.dataset.k].push(v.slice(0, 60)); el.value = ""; });
+}
+document.addEventListener("keydown", (e) => {
+  if (!e.target.classList?.contains("px-chipin") || (e.key !== "Enter" && e.key !== ",")) return;
+  e.preventDefault();
+  const k = e.target.dataset.k; pxKeepSize(); pxTakeChips(); render(); $(`px-in-${k}`)?.focus();
+});
+function pxLeadPills(l, code) {
+  const out = [];
+  if (l.waiting) out.push(`<span class="px-pill warn">Needs a contact</span>`);
+  const src = l.source === "search" ? `Search ${pxDm(l.at)}` : l.source === "post" ? "From a post" : pxSrc[l.source] || "";
+  if (src && l.source !== "match") out.push(`<span class="px-pill${l.source === "post" ? " post" : ""}">${esc(src)}</span>`);
+  if (!l.waiting && l.lead && l.has_email) out.push(`<span class="px-pill run">First email from ${esc(code)}</span>`);
+  if (!l.waiting && !l.lead) out.push(`<span class="px-pill">Later angle</span>`);
+  if (l.also.length) out.push(`<span class="px-pill">Also on ${esc(pxList(l.also))}</span>`);
+  return out.join("");
+}
+function pxLeadsTab(p, st) {
+  const leads = S.pb?.play_leads?.[p.code] || [], total = st.leads + (st.waiting || 0);
+  const acc = p.accounts.map((a) => `<div class="px-row"><span class="px-m"><b>${esc(a.name)}</b><small>${esc([a.city, a.stage === "In Leads" ? "in Leads" : "searched by name on its turn"].filter(Boolean).join(" · "))}</small></span><span class="px-pill${a.stage === "In Leads" ? " ok" : ""}">${esc(a.stage)}</span></div>`).join("");
+  const rows = leads.map((l) => `<button type="button" class="px-row" data-act="px-lead" data-id="${l.id}" data-svc="${esc(l.service)}"><span class="px-m"><b>${esc(l.company)}</b><small>${esc([l.contact, l.title].filter(Boolean).join(" · ") || "Contact being found")}</small><span class="px-chips">${pxLeadPills(l, p.code)}</span></span><span class="px-chev">›</span></button>`).join("");
+  return `<div class="px-phase">Named accounts · ${p.accounts.length}</div><div>${acc || `<p class="px-hint">None yet. Tell the agent, like “add L&amp;T to ${esc(p.code)}”.</p>`}</div>
+    <div class="px-phase">Leads in this play · ${total}</div><div>${rows || `<p class="px-hint">No leads on ${esc(p.code)} yet. Its search brings them on its turn.</p>`}</div>
+    ${total > leads.length ? `<p class="px-hint">Showing ${leads.length} of ${total}. All of them are in Leads.</p>` : ""}`;
+}
+function pxPostState(x) {
+  return x.state === "done" ? `<span class="px-pill ok">Published ${esc(pxDm(x.updated_at))}</span>` : x.state === "approved" ? `<span class="px-pill run">Scheduled${x.scheduled_at ? " " + esc(pxDm(x.scheduled_at)) : ""}</span>` : `<span class="px-pill warn">To approve</span>`;
+}
+function pxPostsTab(p) {
+  const b = pxBrief(p.code), posts = pxPosts(p.code), leads = (S.pb?.play_leads?.[p.code] || []).filter((l) => l.source === "post");
+  const engaged = (id) => leads.filter((l) => l.detail === id);
+  const fmt = (x) => x.plan?.format === "carousel" || Object.keys(x.images || {}).length > 1 ? "Carousel" : "Single image";
+  const pub = posts.filter((x) => x.state === "done"), rest = posts.filter((x) => x.state !== "done").sort((a, b) => String(a.scheduled_at || "9").localeCompare(String(b.scheduled_at || "9")));
+  const card = (x) => { const n = ownPostNums(x), e = engaged(x.id), ch = Object.keys(x.results || {}).filter((k) => PUB_NAME[k]).map((k) => PUB_NAME[k])[0] || "LinkedIn";
+    return `<div class="px-post"><div class="px-img"><small>${fmt(x)} · ${esc(ch)}</small><b>${esc(x.title)}</b></div><div class="px-pm">
+      <span class="px-mini">${pxPostState(x)}${n ? `<span><b>${fmtN(n.reach)}</b> views</span><span><b>${fmtN(n.acts)}</b> reactions</span>` : ""}</span>
+      ${e.length ? `<span class="px-mini"><span><b>${e.length}</b> ${e.length === 1 ? "person" : "people"} who engaged became ${esc(p.code)} ${e.length === 1 ? "a lead" : "leads"}</span></span>` : ""}</div></div>`; };
+  return `<div class="px-card fill"><div class="px-kv"><small>This play's topics</small><p>${b?.topics?.length ? esc(b.topics.join(" · ")) : "The agent writes this play's topics with its brief."}</p></div><p class="px-hint">They use the same offer and wording as ${esc(p.code)}'s emails. Each live play gets a post in the week's content mix.</p></div>
+    ${pub.map(card).join("")}
+    ${rest.map((x) => `<div class="px-row"><span class="px-m"><b>${esc(x.title)}</b><small>${esc([x.scheduled_at ? pxDayLong(x.scheduled_at) : "", fmt(x).toLowerCase()].filter(Boolean).join(" · "))}</small></span>${pxPostState(x)}</div>`).join("")}
+    ${!posts.length ? `<p class="px-hint">No posts on ${esc(p.code)} yet. Posts about its topics are placed here.</p>` : ""}
+    <div class="px-phase">People who engaged</div>
+    ${leads.map((l) => `<button type="button" class="px-row" data-act="px-lead" data-id="${l.id}" data-svc="${esc(l.service)}"><span class="px-m"><b>${esc([l.contact, l.company].filter(Boolean).join(" · "))}</b><small>${esc(posts.find((x) => x.id === l.detail)?.title ? `Engaged with “${posts.find((x) => x.id === l.detail).title}”` : `Added ${pxDay(l.at)}`)}</small></span><span class="px-pill post">Now ${l.lead ? "an " + esc(p.code) + " lead" : "on " + esc(p.code)}</span></button>`).join("")}
+    ${!leads.length ? `<p class="px-hint">Someone from a matching company liked or commented? Add them and they become an ${esc(p.code)} lead.</p>` : ""}
+    <button type="button" class="px-btn" data-act="px-engaged" data-code="${esc(p.code)}">Add someone who engaged</button>`;
+}
+function pxStepsTab(p) {
+  const pill = (w) => `<span class="px-pill${/you/i.test(w) ? " run" : /team/i.test(w) ? " warn" : ""}">${esc(w.charAt(0).toUpperCase() + w.slice(1))}</span>`;
+  return `<p class="px-hint">What happens for every lead in ${esc(p.code)}, and who does it.</p>`
+    + (S.pb?.steps || []).map(({ phase, steps }) => `<div class="px-phase">${esc(phase)}</div><div>${steps.map((x) => `<div class="px-step"><span class="px-day">${esc(x.day)}</span><span class="px-m"><b>${esc(x.title)}</b><small>${esc(x.what)}</small><span class="px-who">${x.who.split(" · ").map(pill).join("")}</span></span></div>`).join("")}</div>`).join("");
+}
 function pbPlayScreen(p) {
-  const tab = PB_PTABS.some(([id]) => id === S.pbPtab) ? S.pbPtab : "brief", paused = p.status === "paused", steps = S.pb?.steps || [], st = pbStats(p.code);
-  const leads = S.pb?.play_leads?.[p.code] || [];
-  const chips = PB_PTABS.map(([id, label]) => `<button type="button" data-act="pb-ptab" data-tab="${id}" aria-pressed="${tab === id}">${label}${id === "accounts" ? `<span>${p.accounts.length + st.leads + (st.waiting || 0)}</span>` : id === "steps" ? `<span>${steps.reduce((a, x) => a + x.steps.length, 0)}</span>` : ""}</button>`).join("");
-  let body = "";
-  if (tab === "brief") body = `<section class="pb-pcard"><div class="pb-pch"><span class="pb-code">${esc(p.code)}</span><span><b>${esc(p.name)}</b><small>${esc(p.offering)} · ${paused ? `<span class="pb-paused">Paused: its emails wait</span>` : "Running"}</small></span></div>
-      <div class="pb-pfun four"><span><b>${st.leads}</b>Leads</span><span><b>${st.drafts}</b>Emails waiting</span><span><b>${st.sent}</b>Emails sent</span><span><b>${st.meetings}</b>Meetings</span></div>
-      ${st.linkedin || st.finds || st.waiting ? `<p class="pb-hint" style="margin:8px 0 0">${[st.waiting ? `${st.waiting} older ${st.waiting === 1 ? "lead needs" : "leads need"} a contact` : "", st.linkedin ? `${st.linkedin} on the LinkedIn route` : "", st.finds ? `${st.finds} web finds` : ""].filter(Boolean).join(" · ")}</p>` : ""}</section>
-    ${[["What we offer", p.offer], ["Channels", p.channels]].map(([k, v]) => `<div class="pb-bl"><small>${k}</small><p>${esc(v)}</p></div>`).join("")}
-    <div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-say" data-text="${paused ? "Resume" : "Pause"} ${esc(p.code)}">${paused ? "Resume play" : "Pause play"}</button><button type="button" class="pb-btn pri" data-act="pb-prefill" data-text="In ${esc(p.code)}, ">Change something</button></div>`;
-  else if (tab === "steps") body = `<p class="pb-hint" style="margin-top:12px">What happens for every account in ${esc(p.code)}, and where to see it.</p>`
-    + steps.map(({ phase, steps: list }) => `<p class="pb-phase">${esc(phase)}</p><div class="pb-steps">${list.map((x) => `<div class="pb-step"><span class="pb-sday">${esc(x.day)}</span><span class="pb-smain"><b>${esc(x.title)}</b><small>${esc(x.what)}</small><span class="pb-schips"><span class="pb-sc${/you|team|owner/i.test(x.who) ? " you" : ""}">${esc(x.who)}</span><button type="button" class="pb-sc go" data-act="pb-goto" data-goto-view="${esc(x.view)}">Open ${esc(x.where)} ›</button></span></span></div>`).join("")}</div>`).join("");
-  else body = `<p class="pb-phase">Named accounts · ${p.accounts.length}</p>` + p.accounts.map((a) => `<div class="pb-acc pb-acc-wide"><span><b>${esc(a.name)}</b><small>${esc(a.city)}</small></span><span class="pb-pill${a.stage === "In Leads" ? " on" : ""}">${esc(a.stage)}</span></div>`).join("")
-    + `<p class="pb-phase">Leads in this play · ${st.leads}${st.waiting ? ` · ${st.waiting} need a contact` : ""}</p>` + (leads.length ? leads.map((l) => `<button type="button" class="pb-acc pb-acc-wide pb-accbtn" data-goto="${esc(l.service)}:${l.id}"><span><b>${esc(l.company)}</b><small>${esc([l.contact, l.title].filter(Boolean).join(" · ") || "Contact being found")}</small></span>${l.waiting ? `<span class="pb-pill">Needs a contact</span>` : ""}<span class="pb-chev">›</span></button>`).join("")
-      + (st.leads + (st.waiting || 0) > leads.length ? `<p class="pb-hint">Showing ${leads.length} of ${st.leads + (st.waiting || 0)}. All of them are in Leads${st.waiting ? " (older ones under No contact)" : ""}.</p>` : "") : `<p class="pb-empty">No leads matched to ${esc(p.code)} yet.</p>`)
-    + `<p class="pb-hint">To add an account, tell the agent, like “add L&amp;T to ${esc(p.code)}”.</p>`;
-  return `<button type="button" class="pb-back" data-act="pb-play-close">${pbSvg("back")}Plays</button><h2 class="pb-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>
-    <nav class="own-seg pb-subseg" aria-label="${esc(p.code)}">${chips}</nav>${body}`;
+  const tabs = ["brief", "search", "leads", "posts", "steps"], tab = tabs.includes(S.pbPtab) ? S.pbPtab : "brief", st = pbStats(p.code);
+  const body = tab === "brief" ? pxBriefTab(p, st) : tab === "search" ? pxSearchTab(p) : tab === "leads" ? pxLeadsTab(p, st) : tab === "posts" ? pxPostsTab(p) : pxStepsTab(p);
+  return `<div class="pbx px-scr"><button type="button" class="px-back" data-act="pb-play-close">‹ Plays</button><h2 class="px-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>${pxSeg(p, tab)}${body}</div>`;
+}
+// The lead page: every play the lead is on; one leads the conversation (sir, 28 Nov).
+function pxLeadPlays(l) {
+  const list = S.pb?.lead_play_list?.[String(l.id)] || [];
+  if (!list.length) return "";
+  const names = Object.fromEntries((S.pb?.plays || []).map((p) => [p.code, p.name]));
+  const posts = Object.fromEntries((S.growth.own_posts || []).map((p) => [p.id, p.title]));
+  const why = (x) => x.source === "post" ? (posts[x.detail] ? `engaged with “${posts[x.detail]}”` : "came from a post") : x.source === "search" ? `found by its search on ${pxDm(x.at)}` : x.source === "account" ? "named account" : x.source === "news" ? "found in the news" : x.source === "you" ? "added by you" : "fits this play";
+  return `<div class="pbx"><div class="px-card"><div class="px-phase" style="margin:0">Plays</div>${list.map((x) => `<button type="button" class="px-row px-flat" data-act="pb-open-play" data-code="${esc(x.code)}"><span class="px-code sm${x.lead ? " main" : ""}">${esc(x.code)}</span><span class="px-m"><b>${esc(names[x.code] || x.code)}</b><small>${x.lead ? `Leads the conversation · ${esc(why(x))}` : `Later angle · ${esc(why(x))}`}</small></span></button>`).join("")}
+    ${list.length > 1 ? `<p class="px-hint">One person gets one conversation. Other plays wait their turn.</p>` : ""}</div></div>`;
 }
 const PB_TABS = [["wait", "To approve"], ["plays", "Plays"], ["feed", "What happened"]];
 const pbDay = (at) => { const d = String(at || "").slice(0, 10), t = today(), y = new Date(Date.now() - 864e5).toISOString().slice(0, 10); return d === t ? "Today" : d === y ? "Yesterday" : d ? fmtDate(d) : "Earlier"; };
@@ -1102,7 +1246,8 @@ function pbReview() {
   let kind, body, approve, reject;
   if (w.i) {
     const i = w.i, cl = pbClientOf(i.id), l = i.lead_id ? lead(i.lead_id) : null, play = S.pb?.lead_plays?.[String(i.lead_id)];
-    kind = cl ? `Client update · ${i.channel}` : `Email${play ? " · " + play : ""}`;
+    const first = i.label === "First contact" && S.pb?.first_drafts?.[String(i.lead_id)]?.item_id === i.id;
+    kind = cl ? `Client update · ${i.channel}` : `Email${play ? " · " + play : ""}${first ? " · first email after you approved the lead" : ""}`;
     body = `${emWho(i)}<h2 class="pb-revsubj">${esc(i.title)}</h2><div class="em-text">${esc((i.body || "").trim())}</div><button type="button" class="pb-link" style="margin-top:10px" data-item="edit" data-id="${i.id}">Edit the wording</button>`;
     approve = `data-item="approve" data-id="${i.id}"`; reject = `data-item="reject" data-id="${i.id}"`;
   } else {
@@ -1132,7 +1277,7 @@ function playbookPage() {
   const reviewable = waiting.filter((w) => !w.c).length;
   const revBtn = tab === "wait" && reviewable ? `<button type="button" class="pb-revstart" data-act="pb-review"><span><b>Review all ${reviewable}</b><small>About ${Math.max(1, Math.ceil(reviewable / 3))} ${reviewable > 3 ? "minutes" : "minute"} · one at a time</small></span><span class="pb-revgo">Start</span></button>` : "";
   if (tab === "wait") body = (waiting.length ? waiting.map((w, i) => pbWaitRow(w, (waiting[i + 1] || waiting[i - 1] || {}).key)).join("") : `<p class="pb-empty">Nothing waiting for you.</p>`);
-  else if (tab === "plays") { const open = S.pbPlay && pb.plays.find((x) => x.code === S.pbPlay); body = open ? pbPlayScreen(open) : pb.plays.map(pbPlay).join("") || `<p class="pb-empty">No plays yet. Tell the agent what to go after.</p>`; }
+  else if (tab === "plays") { const open = S.pbPlay && pb.plays.find((x) => x.code === S.pbPlay); body = open ? pbPlayScreen(open) : pb.plays.length ? `<div class="pbx px-list">${pbTodayCard()}<div>${pb.plays.map(pbPlay).join("")}</div></div>` : `<p class="pb-empty">No plays yet. Tell the agent what to go after.</p>`; }
   else {
     let day = "";
     for (const f of pb.feed) {
@@ -1152,13 +1297,13 @@ function playbookPage() {
         .map(([k, ic, label, sub]) => `<button type="button" class="pb-addrow" data-act="pb-add-pick" data-kind="${k}"><span class="pb-ic">${pbSvg(ic)}</span><span class="pb-rm"><b>${label}</b><small>${sub}</small></span><span class="pb-chev">›</span></button>`).join("")}</section>`;
   return `<div class="rf em pb-page"><header class="rf-top"><nav class="own-seg" aria-label="Playbook">${chips}</nav></header>
     <div class="pb">${revBtn}
-    <section class="pb-goal"><div class="pb-goal-h"><small>Won this quarter</small><button type="button" class="pb-rules-btn" data-act="pb-rules">Rules</button></div>
+    ${tab === "plays" && S.pbPlay ? "" : `<section class="pb-goal"><div class="pb-goal-h"><small>Won this quarter</small><button type="button" class="pb-rules-btn" data-act="pb-rules">Rules</button></div>
       ${S.goalEdit ? `<form class="pb-goalf" id="pb-goalf"><span class="pb-goalq">Projects to win this quarter</span>
         <span class="pb-gstep"><button type="button" data-act="pb-goal-step" data-d="-1" aria-label="One less" ${S.goalDraft <= 1 ? "disabled" : ""}>−</button><b id="pb-goalv" aria-live="polite">${S.goalDraft}</b><button type="button" data-act="pb-goal-step" data-d="1" aria-label="One more" ${S.goalDraft >= 99 ? "disabled" : ""}>+</button></span>
         <span class="pb-goalbtns"><button type="button" class="pb-goalx" data-act="pb-goal">Cancel</button><button type="submit" class="pb-goalok">Save</button></span></form>`
         : `<div class="pb-row"><b>${won}</b><span>${goal ? `of ${goal}` : "won so far"}</span><button type="button" class="pb-goalset" data-act="pb-goal">${goal ? "Edit goal" : "Set a goal"}</button></div>`}
       ${goal ? `<div class="pb-bar"><i style="width:${Math.min(100, Math.round(100 * won / goal))}%"></i></div>` : ""}
-      <div class="pb-stats">${stats.map(([l, v, to]) => `<button type="button" data-act="pb-stat" data-to="${to}"><b>${v}</b><span>${l} ›</span></button>`).join("")}</div></section>
+      <div class="pb-stats">${stats.map(([l, v, to]) => `<button type="button" data-act="pb-stat" data-to="${to}"><b>${v}</b><span>${l} ›</span></button>`).join("")}</div></section>`}
     ${add}${rules}${body}
   </div></div>`;
 }
@@ -2852,10 +2997,10 @@ function addCompany() {
   S.page = "addlead"; S.pbAdd = null; S.menu = false; window.scrollTo({ top: 0 }); render(); $("al-company")?.focus();
 }
 function addLeadPage() {
-  const pick = "auto";
+  const pick = "auto", ap = S.alPlay;
   const f = (name, label, attrs = "", half = false) => `<label${half ? ' class="half"' : ""}><span>${label}</span><input name="${name}" ${attrs} autocomplete="off"></label>`;
   return pbShell("Add a lead", "", `<form class="pb-form pb-leadf" id="al-form" novalidate>
-    <div class="pb-fgrp"><span class="pb-fl">For</span><div class="pb-chips" role="radiogroup" aria-label="Offering"><label class="pb-chip"><input type="radio" name="service" value="auto" ${pick === "auto" ? "checked" : ""}><span>Playbook decides</span></label>${SERVICES.map((x) => `<label class="pb-chip"><input type="radio" name="service" value="${x.id}" ${x.id === pick ? "checked" : ""}><span>${esc(x.name)}</span></label>`).join("")}</div></div>
+    ${ap ? `<div class="pb-fgrp"><span class="pb-fl">For</span><p class="pb-hint" style="margin:0">Play ${esc(ap.code)}${ap.title ? ` · engaged with “${esc(ap.title)}”` : ap.via === "post" ? " · engaged with a post" : ""}</p></div>` : `<div class="pb-fgrp"><span class="pb-fl">For</span><div class="pb-chips" role="radiogroup" aria-label="Offering"><label class="pb-chip"><input type="radio" name="service" value="auto" ${pick === "auto" ? "checked" : ""}><span>Playbook decides</span></label>${SERVICES.map((x) => `<label class="pb-chip"><input type="radio" name="service" value="${x.id}" ${x.id === pick ? "checked" : ""}><span>${esc(x.name)}</span></label>`).join("")}</div></div>`}
     <p class="pb-fsec">Company</p>
     ${f("company", "Name", 'id="al-company" required maxlength="200" enterkeyhint="next"')}
     ${f("country", "Country", 'maxlength="100"', true)}${f("city", "City", 'maxlength="100"', true)}
@@ -3167,7 +3312,23 @@ async function act(el) {
     case "vis-tab": S.visTab = d.tab; S.pbForm = null; render(); return;
     case "vq-open": S.vqOpen = S.vqOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "vq-check": await run(async () => { S.pb = await api(`/api/playbook/questions/${d.id}/check`, { method: "POST" }); S.vqOpen = Number(d.id); }, null).catch(() => {}); return;
-    case "pb-ptab": S.pbPtab = d.tab; render(); return;
+    case "pb-ptab": S.pbPtab = d.tab; S.pbBriefEdit = null; render(); return;
+    case "pb-open-play": S.page = "playbook"; S.view = "playbook"; S.pbTab = "plays"; S.pbPlay = d.code; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); render(); return;
+    case "px-brief-edit": { const b = pxBrief(S.pbPlay); S.briefDraft = JSON.parse(JSON.stringify(b)); S.pbBriefEdit = S.pbPlay; render(); return; }
+    case "px-lead": S.page = "service"; S.view = "leads"; S.sub = null; S.sel = d.svc || S.sel; S.lead = null; S.lf = "active"; S.listY = 0; S.leadOpen = Number(d.id); S.leadMore = null; window.scrollTo({ top: 0 }); render(); return;
+    case "px-brief-cancel": S.pbBriefEdit = null; render(); return;
+    case "px-chip-del": pxKeepSize(); S.briefDraft[d.k].splice(Number(d.i), 1); render(); $(`px-in-${d.k}`)?.focus(); return;
+    case "px-search": {
+      S.pxSearching = d.code; render();
+      await run(async () => { const out = await api(`/api/playbook/plays/${encodeURIComponent(d.code)}/search`, { method: "POST", body: "{}" }); S.pbPtab = "search"; return out.search; },
+        (r) => r ? `${r.play}: ${r.found} found${r.found ? `, ${r.with_email} with email` : ""}.` : "").catch(() => {});
+      S.pxSearching = null; render(); return;
+    }
+    case "px-engaged": {
+      const posts = pxPosts(d.code).filter((x) => x.state === "done");
+      S.alPlay = { code: d.code, via: "post", post: posts[0]?.id || "", title: posts[0]?.title || "" };
+      addCompany(); return;
+    }
     case "pb-say": pbSay(d.text); return;
     case "pb-prefill": S.pbChat = true; pbDock(); $("pb-in").value = d.text; $("pb-in").focus(); return;
     case "pb-rule-edit": S.pbRuleEdit = S.pbRuleEdit === d.key ? null : d.key; S.pbRuleOpen = null; render(); $("pb-rulein")?.focus(); return;
@@ -3176,7 +3337,7 @@ async function act(el) {
     case "pb-rule-on": await run(async () => { S.pb = await api("/api/playbook/rules", { method: "POST", body: JSON.stringify({ key: d.key, on: d.on === "1" }) }); }, null).catch(() => {}); return;
     case "pb-rule-cancel": S.pbRuleEdit = null; render(); return;
     case "pb-add": S.pbAdd = S.pbAdd ? null : "pick"; S.pbRules = false; window.scrollTo({ top: 0 }); render(); return;
-    case "al-close": { const b = S.addBack || {}; S.page = b.page && b.page !== "addlead" ? b.page : "service"; S.view = b.view || S.view; S.sub = b.sub || null; window.scrollTo({ top: 0 }); render(); return; }
+    case "al-close": { S.alPlay = null; const b = S.addBack || {}; S.page = b.page && b.page !== "addlead" ? b.page : "service"; S.view = b.view || S.view; S.sub = b.sub || null; window.scrollTo({ top: 0 }); render(); return; }
     case "pb-add-pick":
       if (d.kind === "heard") { S.pbAdd = "heard"; render(); $("pb-addin")?.focus(); return; }
       S.pbAdd = null; render();
@@ -3542,10 +3703,20 @@ document.addEventListener("submit", async (e) => {
     if (bad) { err.textContent = bad[1]; err.hidden = false; e.target.querySelector(`[name="${bad[0]}"]`).focus(); return; }
     if (f.website && !/^https?:\/\//i.test(f.website)) f.website = "https://" + f.website;
     Object.keys(f).forEach((k) => { if (!f[k]) delete f[k]; });
+    if (S.alPlay) Object.assign(f, { play: S.alPlay.code, via: S.alPlay.via, post_id: S.alPlay.post || undefined });
     await run(async () => {
       const lead = await api("/api/growth/companies", { method: "POST", body: JSON.stringify(f) });
-      S.page = "service"; S.view = "leads"; S.sub = null; S.sel = lead?.service || S.sel; S.lead = null; S.lf = "active"; S.listY = 0; S.leadOpen = lead?.id || null; S.leadMore = null; window.scrollTo({ top: 0 });
+      S.alPlay = null; S.page = "service"; S.view = "leads"; S.sub = null; S.sel = lead?.service || S.sel; S.lead = null; S.lf = "active"; S.listY = 0; S.leadOpen = lead?.id || null; S.leadMore = null; window.scrollTo({ top: 0 });
     }, null).catch(() => {});
+    return;
+  }
+  if (e.target.id === "px-briefform") {
+    e.preventDefault();
+    pxKeepSize(); pxTakeChips();
+    const d = S.briefDraft, err = $("px-brief-err");
+    const bad = !d.countries.length ? "Add at least one country." : !d.words.length ? "Add at least one company word." : d.size_min && d.size_max && d.size_min > d.size_max ? "The smallest size must be below the largest." : "";
+    if (bad) { err.textContent = bad; err.hidden = false; return; }
+    await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(S.pbBriefEdit)}/brief`, { method: "POST", body: JSON.stringify(d) }); S.pbBriefEdit = null; }, null).catch(() => {});
     return;
   }
   if (e.target.id === "pb-addf") {

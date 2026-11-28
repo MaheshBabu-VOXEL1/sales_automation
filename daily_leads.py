@@ -103,6 +103,12 @@ def search(server):
     if not server.search_lock.acquire(blocking=False):
         raise Busy()
     try:
+        # Plays run the lead search (sir, 28 Nov): today's plays take their turn, each with its brief.
+        import play_engine
+        with closing(server.connect()) as rdb:
+            turn = play_engine.rotation(rdb, server.run)
+        if turn["today"]:
+            return play_engine.search_today(server)
         want = PER_DAY
         try:
             import playbook

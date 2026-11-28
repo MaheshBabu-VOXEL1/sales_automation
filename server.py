@@ -37,6 +37,7 @@ import outlook
 import linkedin
 import daily_leads
 import playbook
+import play_engine
 import web_watch
 import lead_fit
 import draft_outputs
@@ -1266,6 +1267,41 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(409, {"error": str(exc)})
             except (urllib.error.URLError, TimeoutError, OSError, provider_search.ProviderError):
                 return self.respond(502, {"error": "Gemini could not be reached. Try again in a minute."})
+        if parts[:3] == ["api", "playbook", "plays"] and len(parts) == 5 and parts[4] in ("brief", "search"):
+            # A play's search brief (you edit it), or "Search now": this play's lead search, within the monthly caps.
+            code = parts[3].upper()
+            try:
+                if parts[4] == "brief":
+                    payload = self.read_json()
+                    with connect() as db:
+                        play_engine.save_brief(db, run, code, payload)
+                        return self.respond(200, playbook.snapshot(db, run))
+                if not search_lock.acquire(blocking=False):
+                    return self.respond(409, {"error": "Another search is running. Try again in a minute."})
+                try:
+                    result = play_engine.search_play(sys.modules[__name__], code)
+                finally:
+                    search_lock.release()
+                with connect() as db:
+                    return self.respond(200, {**playbook.snapshot(db, run), "search": result})
+            except LookupError as exc:
+                return self.respond(404, {"error": str(exc)})
+            except BudgetBlocked as exc:
+                return self.respond(409, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
+            except (provider_search.ProviderError, OSError) as exc:
+                return self.respond(502, {"error": f"The search could not finish: {exc}"})
+        if parts[:3] == ["api", "playbook", "posts"] and len(parts) == 5 and parts[4] == "play":
+            try:
+                payload = self.read_json()
+                with connect() as db:
+                    play_engine.set_post_play(db, run, parts[3], str(payload.get("play") or "").upper())
+                    return self.respond(200, playbook.snapshot(db, run))
+            except LookupError as exc:
+                return self.respond(404, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
         if parts == ["api", "playbook", "touch"]:
             try:
                 payload = self.read_json()
@@ -1399,9 +1435,17 @@ class Handler(BaseHTTPRequestHandler):
                 payload = self.read_json()
                 auto = payload.get("service") == "auto"
                 with connect() as db:
+                    # Added from a play (someone who engaged with its post, or added by you): stored under the play's
+                    # offering and linked to the play.
+                    play = run(db, "SELECT code, offering FROM plays WHERE code=?", (str(payload.get("play") or ""),)).fetchone() if payload.get("play") else None
+                    if play:
+                        auto, payload = False, {**payload, "service": playbook.OFFERING_SERVICE.get(play["offering"], "bim")}
                     lead = growth.add_company(db, run, {**payload, "service": playbook.first_service(db, run)} if auto else payload, log_event)
                     if auto:
                         playbook.mark_choosing(db, run, lead["id"])
+                    if play:
+                        via = "post" if payload.get("via") == "post" else "you"
+                        play_engine.link(db, run, lead["id"], play["code"], via, str(payload.get("post_id") or "")[:64] if via == "post" else "")
                 if auto:
                     try:
                         lead_fit.check(sys.modules[__name__], 1)
@@ -1440,7 +1484,11 @@ class Handler(BaseHTTPRequestHandler):
             if parts[2:] == ["lead-email"] and method == "PUT":
                 # "Add to email list": Approve or Reject a lead (sir, 21 Nov); sending comes in a later step.
                 with connect() as db:
-                    self.respond(200, lead_fit.decide(db, run, self.read_json()))
+                    out = lead_fit.decide(db, run, self.read_json())
+                self.respond(200, out)
+                if out.get("decision") == "approved":
+                    # Approve starts outreach: the first email is drafted now with the lead's play offer (in the background).
+                    threading.Thread(target=lambda: play_engine.draft_first_emails(sys.modules[__name__]), daemon=True).start()
                 return True
             if parts[2:] == ["lead-fit", "check"] and method == "POST":
                 # Ask Gemini now about leads that have no answers yet (outside a DB transaction: it waits on the network).
@@ -1659,7 +1707,7 @@ def record_heartbeat(error: str = "") -> None:
 
 
 def _playbook_tick() -> None:
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("first_emails", play_engine.draft_first_emails), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:

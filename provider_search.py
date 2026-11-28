@@ -393,6 +393,13 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
         params["q_not_organization_keyword_tags[]"] = exclusions[:5]
     if icp.get("employee_min") or icp.get("employee_max"):
         params["organization_num_employees_ranges[]"] = f'{icp.get("employee_min") or 1},{icp.get("employee_max") or 1000000}'
+    named = str(icp.get("lookup_name") or "").strip()
+    if named:
+        # A play's named account (or a company in the news): looked up by its name; the owner already chose it, so the
+        # website check and Gemini's buyer screen are skipped and only the first match is taken.
+        params = {"q_organization_name": named[:120], "page": 1, "per_page": 3}
+        if countries:
+            params["organization_locations[]"] = countries
     # New companies only: pages are read from where the last search stopped, and companies already saved are
     # passed over, until there are enough new ones or MAX_PAGES pages have been read. Each extra page read leaves
     # room for one company fewer, so a search never needs more Apollo requests than the estimate (1 + LIMIT).
@@ -495,6 +502,16 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
             if not website:
                 continue
             domain = urllib.parse.urlparse(website).hostname
+            if named:
+                found.append({"source_id": "apollo/" + str(org["id"]), "company": str(org["name"])[:200],
+                              "category": str(org.get("industry") or "business")[:100], "city": str(org.get("city") or "")[:100],
+                              "country": str(org.get("country") or (countries[0] if len(countries) == 1 else ""))[:100], "email": None, "phone": None,
+                              "website": website, "source_url": website, "contact_name": "", "contact_title": "", "contact_linkedin": "", **company_social(org),
+                              "contact_photo": "", "company_logo": picture_url(org.get("logo_url")), "contact_phone": "",
+                              "company_size": str(org.get("estimated_num_employees") or "")[:12] if str(org.get("estimated_num_employees") or "").isdigit() else "",
+                              "evidence_url": "", "ai_screened": False, "match_reason": f"Searched by name: {named}.", "ai_reason": "", "ai_model": ""})
+                contact(found[-1])
+                break  # one company per name
             query = f'site:{domain} "{SERVICE_TERMS[service][0]}" OR "{SERVICE_TERMS[service][1]}"'
             try:
                 meter.charge("brave", "web_search")
