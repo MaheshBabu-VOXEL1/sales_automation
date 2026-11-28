@@ -3000,15 +3000,18 @@ function addLeadPage() {
   const pick = "auto", ap = S.alPlay;
   const f = (name, label, attrs = "", half = false) => `<label${half ? ' class="half"' : ""}><span>${label}</span><input name="${name}" ${attrs} autocomplete="off"></label>`;
   return pbShell("Add a lead", "", `<form class="pb-form pb-leadf" id="al-form" novalidate>
-    ${ap ? `<div class="pb-fgrp"><span class="pb-fl">For</span><p class="pb-hint" style="margin:0">Play ${esc(ap.code)}${ap.title ? ` · engaged with “${esc(ap.title)}”` : ap.via === "post" ? " · engaged with a post" : ""}</p></div>` : `<div class="pb-fgrp"><span class="pb-fl">For</span><div class="pb-chips" role="radiogroup" aria-label="Offering"><label class="pb-chip"><input type="radio" name="service" value="auto" ${pick === "auto" ? "checked" : ""}><span>Playbook decides</span></label>${SERVICES.map((x) => `<label class="pb-chip"><input type="radio" name="service" value="${x.id}" ${x.id === pick ? "checked" : ""}><span>${esc(x.name)}</span></label>`).join("")}</div></div>`}
-    <p class="pb-fsec">Company</p>
-    ${f("company", "Name", 'id="al-company" required maxlength="200" enterkeyhint="next"')}
+    ${ap ? `<div class="pb-fgrp"><span class="pb-fl">For</span><p class="pb-hint" style="margin:0">Play ${esc(ap.code)}${ap.title ? ` · engaged with “${esc(ap.title)}”` : ap.via === "post" ? " · engaged with a post" : ""}</p></div>` : ""}
+    ${f("company", "Company name", 'id="al-company" required maxlength="200" enterkeyhint="next"')}
+    ${f("contact_name", "Contact name", 'maxlength="200" enterkeyhint="next"')}
+    ${f("phone", "Phone or WhatsApp", 'type="tel" maxlength="100" inputmode="tel"')}
+    ${f("email", "Email", 'type="email" maxlength="254" inputmode="email" autocapitalize="off" spellcheck="false"')}
+    <p class="pb-hint pb-fnote">Only the company name is needed. Add the phone or email if you have it.</p>
+    <details class="pb-more"><summary>More details</summary><div class="pb-form pb-leadf">
+    ${ap ? "" : `<div class="pb-fgrp"><span class="pb-fl">For</span><div class="pb-chips" role="radiogroup" aria-label="Offering"><label class="pb-chip"><input type="radio" name="service" value="auto" ${pick === "auto" ? "checked" : ""}><span>Playbook decides</span></label>${SERVICES.map((x) => `<label class="pb-chip"><input type="radio" name="service" value="${x.id}" ${x.id === pick ? "checked" : ""}><span>${esc(x.name)}</span></label>`).join("")}</div></div>`}
+    ${f("contact_title", "Role", 'maxlength="200"')}
     ${f("country", "Country", 'maxlength="100"', true)}${f("city", "City", 'maxlength="100"', true)}
     ${f("website", "Website", 'maxlength="500" inputmode="url" autocapitalize="off" spellcheck="false"')}
-    <p class="pb-fsec">The person, if you know them</p>
-    ${f("contact_name", "Name", 'maxlength="200"', true)}${f("contact_title", "Role", 'maxlength="200"', true)}
-    ${f("email", "Work email", 'type="email" maxlength="254" inputmode="email" autocapitalize="off" spellcheck="false"')}
-    ${f("phone", "Phone or WhatsApp", 'type="tel" maxlength="100" inputmode="tel"')}
+    </div></details>
     <p class="pb-hint pb-ferr" id="al-err" hidden></p>
     <div class="pb-btns"><button type="button" class="pb-btn" data-act="al-close">Cancel</button><button type="submit" class="pb-btn pri">Add lead</button></div>
   </form>`);
