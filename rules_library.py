@@ -69,6 +69,6 @@ LIBRARY = [
 COUNTRY_ZONES = {
     "saudi arabia": ["Asia/Riyadh"], "qatar": ["Asia/Qatar"], "kuwait": ["Asia/Kuwait"], "oman": ["Asia/Muscat"], "bahrain": ["Asia/Bahrain"],
     "uae": ["Asia/Dubai"], "united arab emirates": ["Asia/Dubai"], "india": ["Asia/Kolkata", "Asia/Calcutta"], "singapore": ["Asia/Singapore"],
-    "uk": ["Europe/London"], "united kingdom": ["Europe/London"], "usa": ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles"],
+    "uk": ["Europe/London"], "united kingdom": ["Europe/London"], "germany": ["Europe/Berlin"], "usa": ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles"],
 }
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]

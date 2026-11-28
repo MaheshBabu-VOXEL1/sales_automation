@@ -214,7 +214,7 @@ def _countries(text):
     zones = []
     for name in [x.strip().lower() for x in text.split(",") if x.strip()]:
         if name not in COUNTRY_ZONES:
-            raise ValueError(f"Unknown country: {name}. Use one of: Saudi Arabia, Qatar, Kuwait, Oman, Bahrain, UAE, India, Singapore, UK, USA.")
+            raise ValueError(f"Unknown country: {name}. Use one of: Saudi Arabia, Qatar, Kuwait, Oman, Bahrain, UAE, India, Singapore, UK, USA, Germany.")
         zones += COUNTRY_ZONES[name]
     return zones
 
@@ -1032,7 +1032,8 @@ def touches(db, run):
 # ---------- Quick daily approvals: approve once, it goes out; channels you trust skip approval ----------
 COUNTRY_TZ = {"india": "Asia/Kolkata", "saudi arabia": "Asia/Riyadh", "ksa": "Asia/Riyadh", "uae": "Asia/Dubai", "united arab emirates": "Asia/Dubai",
               "qatar": "Asia/Qatar", "kuwait": "Asia/Kuwait", "oman": "Asia/Muscat", "bahrain": "Asia/Bahrain", "singapore": "Asia/Singapore",
-              "uk": "Europe/London", "united kingdom": "Europe/London", "usa": "America/New_York", "united states": "America/New_York"}
+              "uk": "Europe/London", "united kingdom": "Europe/London", "usa": "America/New_York", "united states": "America/New_York",
+              "germany": "Europe/Berlin"}
 
 
 def auto_approve(server):

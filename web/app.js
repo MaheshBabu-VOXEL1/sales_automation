@@ -1054,7 +1054,7 @@ function pbWaitRow(w, next) {
   }
   if (w.i) {
     const i = w.i, l = i.lead_id ? lead(i.lead_id) : null, cl = pbClientOf(i.id), name = l?.contact_name || l?.company || (cl ? `${cl.contact || cl.name}${cl.contact ? ", " + cl.name : ""}` : "No lead linked");
-    ic = PB_ICON.mail; title = i.title; sub = `${cl ? `Client update${i.channel !== "Email" ? " by " + i.channel : ""}` : "Email"} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${S.pb?.lead_plays?.[String(i.lead_id)] || svc(i.service)?.code || ""}`;
+    ic = PB_ICON.mail; title = i.title; sub = `${cl ? `Client update${i.channel !== "Email" ? " by " + i.channel : ""}` : i.channel} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${S.pb?.lead_plays?.[String(i.lead_id)] || svc(i.service)?.code || ""}`;
     if (open) body = `<div class="pb-body">${emWho(i)}<div class="em-text">${esc(i.body.trim())}</div>
       <div class="pb-btns"><button type="button" class="pb-btn" data-item="reject" data-id="${i.id}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-item="approve" data-id="${i.id}" ${nx} data-busy="Approving…">Approve</button></div>
       <button type="button" class="pb-link" style="margin-top:10px" data-item="edit" data-id="${i.id}">Edit the wording</button></div>`;
@@ -1247,7 +1247,7 @@ function pbReview() {
   if (w.i) {
     const i = w.i, cl = pbClientOf(i.id), l = i.lead_id ? lead(i.lead_id) : null, play = S.pb?.lead_plays?.[String(i.lead_id)];
     const first = i.label === "First contact" && S.pb?.first_drafts?.[String(i.lead_id)]?.item_id === i.id;
-    kind = cl ? `Client update · ${i.channel}` : `Email${play ? " · " + play : ""}${first ? " · first email after you approved the lead" : ""}`;
+    kind = cl ? `Client update · ${i.channel}` : `${esc(i.channel)}${play ? " · " + play : ""}${first ? " · first email after you approved the lead" : ""}`;
     body = `${emWho(i)}<h2 class="pb-revsubj">${esc(i.title)}</h2><div class="em-text">${esc((i.body || "").trim())}</div><button type="button" class="pb-link" style="margin-top:10px" data-item="edit" data-id="${i.id}">Edit the wording</button>`;
     approve = `data-item="approve" data-id="${i.id}"`; reject = `data-item="reject" data-id="${i.id}"`;
   } else {
@@ -2579,9 +2579,9 @@ function outlookPage() {
   if (!o) return pbShell("Outlook", "", `<p class="pb-empty">Outlook is not ready on the server yet. Refresh after the next deploy.</p>`);
   const auto = ((S.pb?.rules || []).find((r) => r.key === "auto_send") || {}).on !== false;
   const state = !o.connected ? ["Not connected", false] : !o.tested ? ["Test needed", false] : ["Connected", true];
-  const STATE = { queued: "Waiting", sending: "Sending", sent: "Sent", failed: "Failed", uncertain: "Check Sent Items", cancelled: "Cancelled" };
-  const rows = o.queue.map((q) => `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${pbSvg(q.state === "sent" ? "check" : "clock")}</span><span class="pb-rm"><b>${esc(q.recipient)}</b><small>${esc(q.result || `Goes out in their working hours · ${q.timezone}`)}</small></span>${q.state === "queued"
-    ? `<button type="button" class="pb-pill" data-act="outlook-cancel" data-queue="${esc(q.id)}" data-busy="…">Cancel</button>` : `<span class="pb-pill${q.state === "sent" ? " on" : ""}">${esc(STATE[q.state] || q.state)}</span>`}</div></div>`).join("");
+  const STATE = { queued: "Waiting", sending: "Sending", sent: "Sent", accepted: "Sent", failed: "Failed", uncertain: "Check Sent Items", cancelled: "Cancelled" };
+  const rows = o.queue.map((q) => `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${pbSvg(["sent", "accepted"].includes(q.state) ? "check" : "clock")}</span><span class="pb-rm"><b>${esc(q.recipient)}</b><small>${esc(q.result || `Goes out in their working hours · ${q.timezone}`)}</small></span>${q.state === "queued"
+    ? `<button type="button" class="pb-pill" data-act="outlook-cancel" data-queue="${esc(q.id)}" data-busy="…">Cancel</button>` : `<span class="pb-pill${["sent", "accepted"].includes(q.state) ? " on" : ""}">${esc(STATE[q.state] || q.state)}</span>`}</div></div>`).join("");
   const step = !o.connected
     ? `<p class="pb-hint">${o.missing.length ? `Your Microsoft 365 admin has to add the app keys on the server first (${o.missing.length} missing). <a href="/outlook-setup" target="_blank" rel="noopener">Setup steps</a>` : `Sign in as ${esc(o.sender)} and allow this app to send mail. No password is stored here.`}</p>
        <div class="pb-btns one"><button type="button" class="pb-btn pri" data-act="outlook-connect" ${o.missing.length ? "disabled" : ""}>Connect Outlook</button></div>`

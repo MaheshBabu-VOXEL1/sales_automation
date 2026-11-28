@@ -163,6 +163,15 @@ class RuleLibraryTests(unittest.TestCase):
         self.assertEqual(ai_draft.words_before_optout(body), 7)
 
 
+class SendCountryTests(unittest.TestCase):
+    def test_every_daily_search_country_can_be_sent_to_automatically(self):
+        import daily_leads
+        missing = [c for c in daily_leads.COUNTRIES if c.lower() not in playbook.COUNTRY_TZ]
+        self.assertEqual(missing, [])
+        self.assertEqual(playbook.COUNTRY_TZ["germany"], "Europe/Berlin")
+        self.assertEqual(playbook.parse_workweek("Mon–Fri: Germany")[1], {"Europe/Berlin": {0, 1, 2, 3, 4}})
+
+
 class MoreTests(unittest.TestCase):
     def test_a_client_company_is_recognised(self):
         playbook.add_client(self.db, run, {"name": "My Home", "service": "vitals", "email": "a@myhome.example"})
