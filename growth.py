@@ -181,15 +181,16 @@ def add_company(db, run, payload, log_lead_event):
     email = text(payload, "email", 254)
     if email and ("@" not in email or any(c.isspace() for c in email)):
         raise ValueError("Enter a valid business email.")
+    found_by = text(payload, "found_by", 100)  # e.g. Kunal Arora: his leads are credited to him (sir, 30 Nov)
     values = (service, "manual/" + uuid.uuid4().hex, company, text(payload, "category", 100) or "business",
               text(payload, "city", 100), text(payload, "country", 100), email or None,
               text(payload, "phone", 100) or None, website or None, website,
               text(payload, "contact_name", 200), text(payload, "contact_title", 200),
-              "Added manually by your team; not checked by a search provider.", stamp(), stamp())
+              f"Found by {found_by}; added by your team." if found_by else "Added manually by your team; not checked by a search provider.", stamp(), stamp())
     row = run(db, """INSERT INTO leads (service, source_id, company, category, city, country, email, phone,
         website, source_url, contact_name, contact_title, match_reason, discovered_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""", values).fetchone()
-    log_lead_event(db, row["id"], service, "discovered", {"source": "Manually entered", "match_reason": values[12]})
+    log_lead_event(db, row["id"], service, "discovered", {"source": f"Found by {found_by}" if found_by else "Manually entered", "match_reason": values[12]})
     return dict(run(db, "SELECT * FROM leads WHERE id=?", (row["id"],)).fetchone())
 
 

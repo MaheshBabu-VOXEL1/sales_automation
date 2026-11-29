@@ -77,6 +77,19 @@ class ReviewTest(unittest.TestCase):
     def leads(self, service="training"):
         return {lead["company"]: lead for lead in self.request("GET", f"/api/services/{service}/leads")[1]}
 
+    def test_kunal_leads_are_credited_and_his_companies_are_left_to_him(self):
+        """Leads Kunal Arora finds say so; a company he is already talking to is set aside, all of it (sir, 30 Nov)."""
+        code, lead = self.request("POST", "/api/growth/companies", {"service": "bim", "company": "Aparna Constructions",
+                                  "contact_name": "Anil Sharma", "email": "anil@aparna.in", "found_by": "Kunal Arora"})
+        self.assertEqual(code, 200, lead)
+        self.assertEqual(lead["match_reason"], "Found by Kunal Arora; added by your team.")
+        code, other = self.request("POST", "/api/growth/companies", {"service": "bim", "company": "aparna constructions",
+                                   "contact_name": "Ravi Kumar", "email": "ravi@aparna.in"})
+        code, updated = self.request("PATCH", f"/api/services/bim/leads/{lead['id']}/review", {"decision": "archived", "reason": "partner"})
+        self.assertEqual((code, updated["review_reason"]), (200, "partner"))
+        rest = {l["id"]: l for l in self.request("GET", "/api/services/bim/leads")[1]}
+        self.assertEqual((rest[other["id"]]["review_decision"], rest[other["id"]]["review_reason"]), ("archived", "partner"))
+
     def test_search_records_reason_source_and_ai_judgement(self):
         result = self.search(FakeProviders(), gemini=lambda *a: (True, "Architecture firm delivering client projects"))
         self.assertEqual(result["added"], 2)

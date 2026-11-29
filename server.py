@@ -127,6 +127,7 @@ REVIEW_REASONS = {
     "duplicate": "Duplicate of another company",
     "no_current_need": "No current need; revisit later",
     "no_contact": "No email found",
+    "partner": "Kunal Arora is already in touch",  # his LinkedIn work: the app never emails that company (sir, 30 Nov)
     "other": "Other (see note)",
 }
 BUDGET_LOCK_ID = 4207001  # PostgreSQL advisory lock serializing reservations.
@@ -585,6 +586,9 @@ def persist_discovery(service, discovery, cursor=None):
             existing = run(db, "SELECT id, review_decision FROM leads WHERE service=? AND source_id=?", (service, company["source_id"])).fetchone()
             if existing and existing["review_decision"] != "active":
                 skipped += 1  # A rejected or archived candidate keeps its saved record unchanged.
+                continue
+            if run(db, "SELECT 1 FROM leads WHERE LOWER(company)=LOWER(?) AND review_reason='partner' LIMIT 1", (company["company"],)).fetchone():
+                skipped += 1  # Kunal Arora is already in touch with this company (sir, 30 Nov)
                 continue
             if not growth.full_name(company.get("contact_name")):
                 no_email += 1  # no person's full name, no lead (sir, 29 Nov); counted with those not found
@@ -1573,6 +1577,10 @@ class Handler(BaseHTTPRequestHandler):
                     run(db, "UPDATE leads SET review_decision=?, review_reason=?, review_note=?, reviewed_at=?, updated_at=? WHERE id=?",
                         (decision, reason, notes, now(), now(), lead_id))
                     log_event(db, lead_id, service, "review", {"from": current["review_decision"], "to": decision, "reason": reason, "note": notes})
+                    if reason == "partner":  # the whole company is his: everyone else there is set aside too
+                        run(db, """UPDATE leads SET review_decision=?, review_reason='partner', review_note=?, reviewed_at=?, updated_at=?
+                                   WHERE LOWER(company)=LOWER(?) AND review_decision='active' AND id<>?""",
+                            (decision, notes, now(), now(), current["company"], lead_id))
                 return self.respond(200, dict(run(db, "SELECT * FROM leads WHERE id=?", (lead_id,)).fetchone()))
         except (ValueError, json.JSONDecodeError) as exc:
             self.respond(400, {"error": str(exc)})

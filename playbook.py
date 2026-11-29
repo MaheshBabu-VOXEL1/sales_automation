@@ -644,8 +644,8 @@ def prompt(context, history, text):
             "something or to start a new play, design the whole play yourself and add it in the same answer with add_play. Never ask the "
             "owner for the offering, offer, channels or accounts. Choose the offering from context.offerings (whose buyer matches the market; "
             "for projects still at pre-launch or design stage XIM, for projects under construction VITALS); write a short name for the market; "
-            "write the offer as a free POC on one small part of their work, in the style of the existing plays' offers; channels 'Email · LinkedIn' "
-            "unless the market needs phone or WhatsApp; who (who buys), trigger (what makes them buy now) and proof (what we can show); "
+            "write the offer as a free POC on one small part of their work, in the style of the existing plays' offers; channels 'Email' "
+            "(email only for now, sir 30 Nov: LinkedIn is Kunal Arora's work); who (who buys), trigger (what makes them buy now) and proof (what we can show); "
             "accounts: up to 8 real, well-known companies you are confident fit (company names only, never people or contact details), "
             "or none if you are not sure. The play is saved as a DRAFT and your accounts as SUGGESTIONS: say so, and that the owner "
             "starts it with 'start <code>' after checking its card and accounts. If an existing play already covers it, say which one and add only "
@@ -1388,7 +1388,7 @@ def add_play(db, run, payload):
     accounts = [[str(a)[:120], "", "agent", "suggested"] for a in (payload.get("accounts") or []) if isinstance(a, str) and a.strip()][:10]
     position = (run(db, "SELECT COALESCE(MAX(position), 0) AS m FROM plays").fetchone()["m"] or 0) + 1
     run(db, "INSERT INTO plays (code, offering, name, offer, channels, status, accounts_json, position, updated_at, who, trigger, proof) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)",
-        (f"{prefix}{n}", offering, name, _text(payload, "offer", 200) or "Free POC on one part of a live project", _text(payload, "channels", 120) or "Email · LinkedIn",
+        (f"{prefix}{n}", offering, name, _text(payload, "offer", 200) or "Free POC on one part of a live project", _text(payload, "channels", 120) or "Email",
          json.dumps(accounts), position, stamp(), _text(payload, "who", 400), _text(payload, "trigger", 400), _text(payload, "proof", 400)))
     return f"{prefix}{n}"
 
@@ -1464,7 +1464,7 @@ def send_approved(server):
             return 0  # no mailbox connected and tested yet
         rows = [dict(r) for r in server.run(db, """SELECT g.id, g.revision, g.lead_id, l.email AS lead_email, l.country AS lead_country FROM growth_items g
                     LEFT JOIN leads l ON l.id=g.lead_id WHERE g.kind='outreach' AND g.channel='Email' AND g.state='approved'
-                    AND COALESCE(l.email_check, '') NOT IN ('unverified', 'moved')
+                    AND COALESCE(l.email_check, '') NOT IN ('unverified', 'moved') AND COALESCE(l.review_reason, '') <> 'partner'
                     AND NOT EXISTS (SELECT 1 FROM outlook_queue q WHERE q.item_id=g.id AND q.state<>'cancelled') ORDER BY g.id LIMIT 200""").fetchall()]
         for r in rows:
             if r["lead_id"] is None:
@@ -1537,7 +1537,7 @@ def owner_play(db, run, create=False):
         return row["code"] if row else ""
     import play_engine
     code = add_play(db, run, {"name": "Owners of named accounts", "offering": "VITALS", "offer": "Every site's progress and cost in one place",
-                              "channels": "Email from you · LinkedIn", "who": "The owner, MD, CEO or director of a company you chose",
+                              "channels": "Email from you", "who": "The owner, MD, CEO or director of a company you chose",
                               "trigger": "A new project, a delay in the news, or their team talking to us"})
     run(db, "UPDATE plays SET kind='owner' WHERE code=?", (code,))
     b = play_engine.briefs(db, run).get(code) or {}

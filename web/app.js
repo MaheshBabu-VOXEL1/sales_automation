@@ -3532,6 +3532,7 @@ function addLeadPage() {
     <details class="pb-more"><summary>More details</summary><div class="pb-form pb-leadf">
     ${ap ? "" : `<div class="pb-fgrp"><span class="pb-fl">For</span><div class="pb-chips" role="radiogroup" aria-label="Offering"><label class="pb-chip"><input type="radio" name="service" value="auto" ${pick === "auto" ? "checked" : ""}><span>Playbook decides</span></label>${SERVICES.map((x) => `<label class="pb-chip"><input type="radio" name="service" value="${x.id}" ${x.id === pick ? "checked" : ""}><span>${esc(x.name)}</span></label>`).join("")}</div></div>`}
     ${f("contact_title", "Role", 'maxlength="200"')}
+    ${f("found_by", "Found by", 'maxlength="100" placeholder="e.g. Kunal Arora"')}
     ${f("country", "Country", 'maxlength="100"', true)}${f("city", "City", 'maxlength="100"', true)}
     ${f("website", "Website", 'maxlength="500" inputmode="url" autocapitalize="off" spellcheck="false"')}
     </div></details>
