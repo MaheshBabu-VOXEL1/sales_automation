@@ -215,6 +215,45 @@ def run(db, statement: str, values: tuple = ()):
     return db.execute(statement, values)
 
 
+def growth_payload(db) -> dict:
+    snapshot = growth.snapshot(db, run)
+    snapshot["outlook"] = outlook.status(db, run)
+    snapshot["facebook"] = social_publish.status()
+    snapshot["social"] = social_accounts.status()
+    snapshot["linkedin"] = linkedin.status(db, run)
+    snapshot["daily_leads"] = daily_leads.status(db, run)
+    beat = run(db, "SELECT last_tick, last_ok, last_error, last_error_at FROM worker_heartbeat WHERE name='rhythm'").fetchone()
+    with worker_runtime_lock:
+        runtime = dict(worker_runtime)
+    snapshot["worker"] = {**(dict(beat) if beat else {}), "commit": git_commit(), "runtime": runtime}
+    snapshot["knowledge"] = {service: knowledge.summary(service) for service in SERVICES}
+    snapshot["research_storage_allowed"] = os.environ.get("BRAVE_SEARCH_STORAGE_ALLOWED", "") == "1"
+    required = ("APOLLO_API_KEY", "BRAVE_SEARCH_API_KEY", "GEMINI_API_KEY",
+                "VOXEL1_MONTHLY_SEARCH_LIMIT", "VOXEL1_MONTHLY_APOLLO_REQUESTS",
+                "VOXEL1_MONTHLY_BRAVE_REQUESTS", "VOXEL1_MONTHLY_GEMINI_REQUESTS")
+    snapshot["automation_missing"] = [name for name in required if not os.environ.get(name)]
+    return snapshot
+
+
+def leads_shared(db) -> dict:
+    """What every service's lead list needs, read once."""
+    return {"fit": lead_fit.fits(db, run), "decided": lead_fit.email_list(db, run), "opened": lead_fit.seen(db, run),
+            "checked": lead_fit.checked_days(db, run), "kinds": lead_fit.types(db, run)}
+
+
+def leads_payload(db, service, shared=None) -> list:
+    # Each lead carries its person key (one person shows once in the Leads list) and the Yes / No per offering.
+    sh = shared or leads_shared(db)
+    rows = run(db, "SELECT * FROM leads WHERE service = ? ORDER BY updated_at DESC, id DESC", (service,)).fetchall()
+    out = []
+    for row in rows:
+        person = lead_fit.person_key(row["company"], row["contact_name"])
+        out.append({**dict(row), "person": person, "fit": sh["fit"].get(person, {}), "email_list": sh["decided"].get(person, ""),
+                    "new": lead_fit.is_new(row, person, sh["opened"]), "checked_on": sh["checked"].get(person, ""),
+                    "lead_type": sh["kinds"].get(lead_fit.company_of(person))})
+    return out
+
+
 def init_db() -> None:
     with connect() as db:
         run(db, """CREATE TABLE IF NOT EXISTS icps (
@@ -1016,25 +1055,16 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if parts == ["api", "boot"]:
+            # Everything the app needs to open, in one request on one connection (sir, 29 Nov: 10-30 s to open was
+            # 15 separate requests, each possibly a new server copy with its own database connection).
+            with connect() as db:
+                shared = leads_shared(db)
+                return self.respond(200, {"growth": growth_payload(db), "budget": budget_status(db), "playbook": playbook.snapshot(db, run),
+                                          "icp": {s: get_icp(db, s) for s in SERVICES}, "leads": {s: leads_payload(db, s, shared) for s in SERVICES}})
         if parts == ["api", "growth"]:
             with connect() as db:
-                snapshot = growth.snapshot(db, run)
-                snapshot["outlook"] = outlook.status(db, run)
-                snapshot["facebook"] = social_publish.status()
-                snapshot["social"] = social_accounts.status()
-                snapshot["linkedin"] = linkedin.status(db, run)
-                snapshot["daily_leads"] = daily_leads.status(db, run)
-                beat = run(db, "SELECT last_tick, last_ok, last_error, last_error_at FROM worker_heartbeat WHERE name='rhythm'").fetchone()
-                with worker_runtime_lock:
-                    runtime = dict(worker_runtime)
-                snapshot["worker"] = {**(dict(beat) if beat else {}), "commit": git_commit(), "runtime": runtime}
-                snapshot["knowledge"] = {service: knowledge.summary(service) for service in SERVICES}
-                snapshot["research_storage_allowed"] = os.environ.get("BRAVE_SEARCH_STORAGE_ALLOWED", "") == "1"
-                required = ("APOLLO_API_KEY", "BRAVE_SEARCH_API_KEY", "GEMINI_API_KEY",
-                            "VOXEL1_MONTHLY_SEARCH_LIMIT", "VOXEL1_MONTHLY_APOLLO_REQUESTS",
-                            "VOXEL1_MONTHLY_BRAVE_REQUESTS", "VOXEL1_MONTHLY_GEMINI_REQUESTS")
-                snapshot["automation_missing"] = [name for name in required if not os.environ.get(name)]
-                return self.respond(200, snapshot)
+                return self.respond(200, growth_payload(db))
         if parts == ["api", "playbook"]:
             with connect() as db:
                 return self.respond(200, playbook.snapshot(db, run))
@@ -1052,17 +1082,7 @@ class Handler(BaseHTTPRequestHandler):
                 if len(parts) == 4 and parts[3] == "icp":
                     return self.respond(200, get_icp(db, service))
                 if len(parts) == 4 and parts[3] == "leads":
-                    rows = run(db, "SELECT * FROM leads WHERE service = ? ORDER BY updated_at DESC, id DESC", (service,)).fetchall()
-                    # Each lead carries its person key (one person shows once in the Leads list) and the Yes / No per offering.
-                    fit, decided, opened = lead_fit.fits(db, run), lead_fit.email_list(db, run), lead_fit.seen(db, run)
-                    checked, kinds = lead_fit.checked_days(db, run), lead_fit.types(db, run)
-                    leads = []
-                    for row in rows:
-                        person = lead_fit.person_key(row["company"], row["contact_name"])
-                        leads.append({**dict(row), "person": person, "fit": fit.get(person, {}), "email_list": decided.get(person, ""),
-                                      "new": lead_fit.is_new(row, person, opened), "checked_on": checked.get(person, ""),
-                                      "lead_type": kinds.get(lead_fit.company_of(person))})
-                    return self.respond(200, leads)
+                    return self.respond(200, leads_payload(db, service))
                 if len(parts) == 6 and parts[3] == "leads" and parts[5] == "history":
                     rows = run(db, "SELECT event, detail_json, created_at FROM lead_events WHERE lead_id=? AND service=? ORDER BY id DESC", (int(parts[4]), service)).fetchall()
                     history = [{"event": row["event"], "detail": json.loads(row["detail_json"]), "created_at": row["created_at"]} for row in rows]

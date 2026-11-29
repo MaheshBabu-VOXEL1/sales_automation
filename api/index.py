@@ -22,7 +22,30 @@ if missing:
     # The app's disk is read-only and is wiped between runs, and an app without sign-in would be open to anyone.
     raise RuntimeError("Set these in Vercel's Environment Variables: " + ", ".join(missing))
 
-server.init_db()
+def ensure_schema():
+    """Create or update the tables once per deploy. Every Vercel start used to run ~180 setup statements, some of
+    which lock tables, while other starts waited on them (sir, 29 Nov: 10-30 s to open the app)."""
+    version = os.environ.get("VERCEL_GIT_COMMIT_SHA") or server.git_commit() or "local"
+    with server.connect() as db:
+        server.run(db, "CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        row = server.run(db, "SELECT value FROM app_meta WHERE key='schema'").fetchone()
+    if row and row["value"] == version:
+        return
+    pg = bool(server.DATABASE_URL)  # one start at a time on PostgreSQL; the others wait, then skip
+    with server.connect() as db:
+        if pg:
+            server.run(db, "SELECT pg_advisory_lock(7310001)")
+        try:
+            row = server.run(db, "SELECT value FROM app_meta WHERE key='schema'").fetchone()
+            if not (row and row["value"] == version):
+                server.init_db()
+                server.run(db, "INSERT INTO app_meta (key, value) VALUES ('schema', ?) ON CONFLICT (key) DO UPDATE SET value=excluded.value", (version,))
+        finally:
+            if pg:
+                server.run(db, "SELECT pg_advisory_unlock(7310001)")
+
+
+ensure_schema()
 
 
 class handler(server.Handler):
