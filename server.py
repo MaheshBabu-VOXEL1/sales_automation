@@ -951,6 +951,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            # The script and styles carry a version (?v=): the phone keeps them until the next deploy instead of
+            # downloading them again on every open (sir, 29 Nov: slow to open). The page itself is never kept.
+            self.send_header("Cache-Control", "private, max-age=31536000, immutable" if path != "/" and "?v=" in self.path else "no-store")
             self.end_headers()
             self.wfile.write(body)
             return
