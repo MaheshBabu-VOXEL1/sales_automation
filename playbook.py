@@ -82,7 +82,7 @@ def init(db, run, identity):
     play_engine.init(db, run, identity)
     import sellers
     sellers.init(db, run, identity)
-    for column in PLAY_CARD + ("replaced_by",):
+    for column in PLAY_CARD + ("replaced_by", "kind"):
         if os.environ.get("DATABASE_URL"):
             run(db, f"ALTER TABLE plays ADD COLUMN IF NOT EXISTS {column} TEXT NOT NULL DEFAULT ''")
         elif column not in [c[1] for c in run(db, "PRAGMA table_info(plays)").fetchall()]:
@@ -115,11 +115,13 @@ def plays(db, run):
             accounts.append({**a, "stage": "In Leads" if lead else "Not found yet" if a["state"] == "approved" else "Suggested"})
         out.append({"code": r["code"], "offering": r["offering"], "name": r["name"], "offer": r["offer"], "channels": r["channels"],
                     "status": r["status"], "accounts": accounts, "replaced_by": r["replaced_by"] if "replaced_by" in r.keys() else "",
+                    "kind": (r["kind"] if "kind" in r.keys() else "") or "team",
                     **{k: (r[k] if k in r.keys() else "") for k in PLAY_CARD}})
     return out
 
 
 # ---------- A play is planned (sir, 28 Nov): its card, its status, its chosen accounts ----------
+MAX_RUNNING = 3
 PLAY_CARD = ("who", "trigger", "proof")  # who buys; what makes them buy now; the proof we show
 STATUSES = ("draft", "live", "paused", "retired")
 ACCOUNT_SOURCES = ("you", "agent", "lead", "start")
@@ -219,6 +221,11 @@ def set_status(db, run, code, status, into=""):
         run(db, "DELETE FROM pb_play_seller WHERE code=?", (row["code"],))
     elif status == "live" and row["status"] == "draft" and not (row["who"] if "who" in row.keys() else ""):
         raise ValueError("Say who buys in this play before you start it (Edit the card).")
+    if status == "live" and row["status"] != "live" and (row["kind"] if "kind" in row.keys() else "") != "owner":
+        # At most 3 team plays at once (sir, 29 Nov): more splits the leads, and none reaches 30 emails soon enough to judge.
+        running = run(db, "SELECT COUNT(*) AS n FROM plays WHERE status='live' AND COALESCE(kind, '')<>'owner'").fetchone()["n"]
+        if running >= MAX_RUNNING:
+            raise ValueError(f"{running} plays are running. Pause one first: {MAX_RUNNING} at a time lets each reach 30 emails soon enough to judge it.")
     run(db, "UPDATE plays SET status=?, replaced_by=?, updated_at=? WHERE code=?", (status, into if status == "retired" else "", stamp(), row["code"]))
     return status
 
@@ -454,7 +461,7 @@ def snapshot(db, run):
     return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS, "learn": learned,
             "steps": [{"phase": ph, "steps": [dict(zip(("day", "title", "what", "who", "where", "view"), st)) for st in steps]} for ph, steps in STEPS],
             **links, "touches": touches(db, run), "choosing": choosing(db, run), **_engine(db, run),
-            "agent_ready": bool(os.environ.get("GEMINI_API_KEY"))}
+            "agent_ready": bool(os.environ.get("GEMINI_API_KEY")), "named_accounts": named_accounts(db, run), "owner_play": owner_play(db, run)}
 
 
 def _engine(db, run):
@@ -578,10 +585,34 @@ def prompt(context, history, text):
             f"Owner's message: {json.dumps(text, ensure_ascii=False)}")
 
 
-def ask_gemini(text):
+CHAT_FILE_TYPES = {"image/png", "image/jpeg", "image/webp", "application/pdf", "text/plain", "text/csv"}
+CHAT_FILES, CHAT_FILE_BYTES = 4, 5_000_000
+
+
+def chat_files(payload):
+    """Screenshots and files sent with a chat message (sir, 29 Nov), checked: type, count and size."""
+    import base64
+    out = []
+    for f in (payload.get("files") or [])[:CHAT_FILES + 1]:
+        if not isinstance(f, dict) or f.get("type") not in CHAT_FILE_TYPES:
+            raise ValueError("Attach images (PNG, JPG, WebP), PDFs or text files.")
+        try:
+            raw = base64.b64decode(str(f.get("data") or ""), validate=True)
+        except Exception:
+            raise ValueError("A file could not be read. Attach it again.")
+        if not raw or len(raw) > CHAT_FILE_BYTES:
+            raise ValueError("Each file must be under 5 MB.")
+        out.append({"name": str(f.get("name") or "file")[:120], "type": f["type"], "data": base64.b64encode(raw).decode()})
+    if len(out) > CHAT_FILES:
+        raise ValueError(f"Attach up to {CHAT_FILES} files at a time.")
+    return out
+
+
+def ask_gemini(text, files=()):
     key = os.environ.get("GEMINI_API_KEY", "")
     model = os.environ.get("GEMINI_AGENT_MODEL") or os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
-    body = {"contents": [{"parts": [{"text": text}]}], "generationConfig": gemini_config(model, 1500)}
+    parts = [{"text": text}] + [{"inlineData": {"mimeType": f["type"], "data": f["data"]}} for f in files]
+    body = {"contents": [{"parts": parts}], "generationConfig": gemini_config(model, 1500)}
     req = urllib.request.Request(GEMINI + model + ":generateContent", data=json.dumps(body).encode(),
                                  headers={"x-goog-api-key": key, "Content-Type": "application/json"}, method="POST")
     with urllib.request.urlopen(req, timeout=40) as response:
@@ -590,10 +621,14 @@ def ask_gemini(text):
 
 def chat(db, run, payload, waiting, ask=ask_gemini):
     text = payload.get("text") if isinstance(payload, dict) else None
-    if not isinstance(text, str) or not text.strip() or len(text) > TEXT_MAX:
-        raise ValueError(f"Write a message (up to {TEXT_MAX} characters).")
-    text = text.strip()
-    run(db, "INSERT INTO agent_messages (role, text, created_at) VALUES ('you', ?, ?)", (text, stamp()))
+    files = chat_files(payload) if isinstance(payload, dict) else []
+    text = text.strip() if isinstance(text, str) else ""
+    if (not text and not files) or len(text) > TEXT_MAX:
+        raise ValueError(f"Write a message (up to {TEXT_MAX} characters) or attach a file.")
+    if files and not text:
+        text = "Look at what I attached and tell me what to do."
+    shown = text + "".join(f"\n[Attached: {f['name']}]" for f in files)
+    run(db, "INSERT INTO agent_messages (role, text, created_at) VALUES ('you', ?, ?)", (shown, stamp()))
     current = plays(db, run)
     if not os.environ.get("GEMINI_API_KEY"):
         reply = "I can't think right now: the Gemini key (GEMINI_API_KEY) is not set on the server. Your message is saved."
@@ -609,7 +644,9 @@ def chat(db, run, payload, waiting, ask=ask_gemini):
                    "play_numbers": play_links(db, run)["play_stats"], "recent": [f"{f['what']} {f['detail']}".strip() for f in feed(db, run, 15)]}
         history = [f"{m['role']}: {m['text']}" for m in messages(db, run, 12)[:-1]]
         try:
-            answer = ask(prompt(context, history, text))
+            attached = f"\n(I attached {len(files)} file(s): {', '.join(f['name'] for f in files)}. Read them and use what they show.)" if files else ""
+            ask_text = prompt(context, history, text + attached)
+            answer = ask(ask_text, files) if files else ask(ask_text)
             reply = str(answer.get("reply") or "").strip()[:2000] if isinstance(answer, dict) else ""
             done = _apply(db, run, answer.get("actions") if isinstance(answer, dict) else [], {p["code"] for p in current})
             failed = [d for d in done if d.startswith("could not")]
@@ -992,7 +1029,26 @@ def scan_linkedin(db, run, limit=200):
             run(db, "UPDATE pb_linkedin SET stage='to_connect', score=?, why=?, note=?, message=?, updated_at=? WHERE lead_id=?",
                 (score, ", ".join(why), note, message, stamp(), lead["id"]))
         n += int(good)
+    # Email and LinkedIn together (sir, 29 Nov): on the day a lead's first email goes out, they join "To connect" when
+    # they have a profile. The message waits until they accept.
+    if not _has_column(db, run, "growth_items", "lead_id"):
+        return n  # a database without emails yet
+    for r in run(db, """SELECT l.* FROM leads l WHERE COALESCE(l.contact_linkedin, '')<>'' AND l.status<>'not_interested' AND l.review_decision='active'
+                        AND EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.channel='Email' AND g.label='First contact' AND g.state='done')
+                        AND NOT EXISTS (SELECT 1 FROM pb_linkedin x WHERE x.lead_id=l.id AND x.stage<>'skipped') LIMIT ?""", (limit,)).fetchall():
+        lead = dict(r)
+        note, message = _li_drafts(lead)
+        run(db, """INSERT INTO pb_linkedin (lead_id, stage, score, why, note, message, updated_at) VALUES (?, 'to_connect', 2, 'emailed today: connect the same day', ?, ?, ?)
+                   ON CONFLICT(lead_id) DO UPDATE SET stage='to_connect', why=excluded.why, note=excluded.note, message=excluded.message, updated_at=excluded.updated_at""",
+            (lead["id"], note, message, stamp()))
+        n += 1
     return n
+
+
+def _has_column(db, run, table, column):
+    if os.environ.get("DATABASE_URL"):
+        return bool(run(db, "SELECT 1 AS t FROM information_schema.columns WHERE table_name=? AND column_name=?", (table, column)).fetchone())
+    return column in [c[1] for c in run(db, f"PRAGMA table_info({table})").fetchall()]
 
 
 def snapshot_linkedin_stages(db, run):
@@ -1321,6 +1377,58 @@ def choose_play(lead, plays, fit, kind=""):
         best = max(plays, key=lambda p: (len(p["words"] & words), -plays.index(p)), default=None)
         return best if best and len(best["words"] & words) else None
     return max(pool, key=lambda p: (len(p["words"] & words), -pool.index(p)))
+
+
+# Named accounts (sir, 29 Nov): one list of chosen companies. They live on the owner play, whose emails go from your
+# own mailbox to the owner, MD or CEO; the team plays also look these companies up for their own job titles.
+OWNER_ROLES = ["Managing Director", "CEO", "Founder", "Chairman", "Director"]
+
+
+def owner_play(db, run, create=False):
+    row = run(db, "SELECT code FROM plays WHERE kind='owner' AND status<>'retired' ORDER BY position LIMIT 1").fetchone()
+    if row or not create:
+        return row["code"] if row else ""
+    import play_engine
+    code = add_play(db, run, {"name": "Owners of named accounts", "offering": "VITALS", "offer": "Every site's progress and cost in one place",
+                              "channels": "Email from you · LinkedIn", "who": "The owner, MD, CEO or director of a company you chose",
+                              "trigger": "A new project, a delay in the news, or their team talking to us"})
+    run(db, "UPDATE plays SET kind='owner' WHERE code=?", (code,))
+    b = play_engine.briefs(db, run).get(code) or {}
+    play_engine.save_brief(db, run, code, {"roles": OWNER_ROLES, "countries": b.get("countries") or ["India"], "words": b.get("words") or ["construction"]})
+    return code
+
+
+def add_named_account(db, run, payload):
+    """Add a company to the named accounts (the owner play is made, as a draft, the first time)."""
+    return account_action(db, run, owner_play(db, run, create=True), {"add": payload.get("add"), "city": payload.get("city")})
+
+
+def named_accounts(db, run):
+    """Every named company once, with the play that holds it."""
+    out, seen = [], set()
+    for p in plays(db, run):
+        for a in p["accounts"]:
+            key = a["name"].strip().lower()
+            if key not in seen:
+                seen.add(key)
+                out.append({**a, "play": p["code"], "owner": p["kind"] == "owner"})
+    return out
+
+
+def move_lead(db, run, lead_id, code, log_event):
+    """You move a person to another play: they leave the old one, and their offering follows the new play."""
+    import growth
+    import play_engine
+    play = next((p for p in _play_rows(db, run) if p["code"] == str(code or "").upper()), None)
+    if not play or play["status"] == "retired":
+        raise ValueError("Choose a play that is not retired.")
+    if not run(db, "SELECT 1 FROM leads WHERE id=?", (lead_id,)).fetchone():
+        raise LookupError("Lead not found.")
+    run(db, "DELETE FROM pb_lead_play WHERE lead_id=?", (lead_id,))
+    play_engine.link(db, run, lead_id, play["code"], "you")
+    if play["service"]:
+        growth.set_lead_offering(db, run, lead_id, {"service": play["service"]}, log_event, by="playbook")
+    return play["code"]
 
 
 def decide_offerings(server):

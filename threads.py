@@ -11,7 +11,9 @@ Status rules (shown on the lead and used by the agent):
 """
 from datetime import datetime, timedelta, timezone
 
-FOLLOW_UP_DAYS = 3
+ANSWER_HOURS = 2  # a positive reply gets an answer within 2 hours (sir, 29 Nov: speed is where deals are lost)
+FOLLOW_UP_DAYS = 3  # the follow-up: 3 days after the first email
+LAST_DAYS = 4  # the last email: 4 days after the follow-up (day 7); then the lead rests
 STAGE_LABEL = {"engaged": "Engaged", "meeting": "Meeting", "proposal": "Proposal", "negotiation": "Negotiation", "won": "Won", "lost": "Lost"}
 REPLY_LABEL = {"positive": "Positive", "not_now": "Not now", "not_interested": "Not interested", "wrong_person": "Wrong person",
                "out_of_office": "Out of office", "unsubscribe": "Asked not to be contacted", "other": "Reply"}
@@ -32,6 +34,9 @@ def all_threads(db, run, lead_ids=None):
     items = _rows(db, run, "SELECT id, lead_id, title, body, state, label, channel, updated_at, created_at FROM growth_items WHERE kind='outreach' AND lead_id IS NOT NULL")
     replies = _rows(db, run, "SELECT * FROM pb_replies WHERE lead_id IS NOT NULL")
     touches = _rows(db, run, "SELECT * FROM pb_touch")
+    answers = {}
+    for r in _rows(db, run, "SELECT lead_id, sent_at FROM pb_answers ORDER BY sent_at"):
+        answers.setdefault(r["lead_id"], []).append(str(r["sent_at"]))
     stages = {r["lead_id"]: r["stage"] for r in _rows(db, run, "SELECT lead_id, stage FROM growth_leads")}
     status = {r["id"]: r["status"] for r in _rows(db, run, "SELECT id, status FROM leads")}
     out = {}
@@ -49,7 +54,8 @@ def all_threads(db, run, lead_ids=None):
     for r in replies:
         if lead_ids is not None and r["lead_id"] not in lead_ids:
             continue
-        entry(r["lead_id"])["items"].append({"kind": "bounce" if r["bounce"] else "in", "at": r["received_at"], "title": r["subject"], "text": r["preview"],
+        answered = next((a for a in answers.get(r["lead_id"], []) if a > str(r["received_at"])), "")
+        entry(r["lead_id"])["items"].append({"kind": "bounce" if r["bounce"] else "in", "at": r["received_at"], "title": r["subject"], "text": r["preview"], "answered_at": answered,
                                              "sort": "bounce" if r["bounce"] else r["kind"], "label": "Bounced" if r["bounce"] else REPLY_LABEL.get(r["kind"], "Reply"),
                                              "to": sellers.get(r["seller_id"], "")})
     for t in touches:
@@ -73,6 +79,18 @@ def _status(items, stage, lead_status, now):
     who = (sent[-1]["who"] if sent else "") or "the seller"
     if lead_status == "not_interested" or stage == "lost":
         return "Lost", "Nothing more is sent to them."
+    waiting_answer = [x for x in replies if x["sort"] == "positive" and not x.get("answered_at")]
+    if waiting_answer:
+        try:
+            hours = (now - datetime.fromisoformat(str(waiting_answer[-1]["at"]).replace("Z", "+00:00"))).total_seconds() / 3600
+        except ValueError:
+            hours = 0
+        if stage not in ("new", "engaged") or hours > 7 * 24:
+            pass  # a meeting is already set, or the reply is older than this tracking: no reminder
+        elif hours >= ANSWER_HOURS:
+            return "Answer now", f"They replied yes {int(hours)} hours ago. {who} answers in Outlook now and offers two times."
+        else:
+            return "Answer within 2 hours", f"They replied yes. {who} answers in Outlook and offers two times."
     if stage in STAGE_LABEL:
         return STAGE_LABEL[stage], {"engaged": f"{who} replies in Outlook and books a meeting.", "meeting": "Prepare the meeting; follow up within 24 hours after it.",
                                     "proposal": "Follow up on the proposal.", "negotiation": "Close it.", "won": "Start the weekly client update."}[stage]
@@ -84,7 +102,7 @@ def _status(items, stage, lead_status, now):
     if any(x["kind"] == "bounce" for x in items):
         return "Bounced", "The email address is wrong. Find another contact for this company."
     if waiting:
-        kind = "Follow-up" if waiting[-1].get("label") == "Follow-up" else "Email"
+        kind = "Follow-up" if waiting[-1].get("label") in ("Follow-up", "Last follow-up") else "Email"
         return (f"{kind} to approve" if waiting[-1]["state"] == "To approve" else f"{kind} going out"), \
             ("Approve it in Emails." if waiting[-1]["state"] == "To approve" else "It goes out in their working hours.")
     if sent:
@@ -93,9 +111,14 @@ def _status(items, stage, lead_status, now):
         except ValueError:
             age = 0
         follow = any(x.get("label") == "Follow-up" for x in sent)
+        last = any(x.get("label") == "Last follow-up" for x in sent)
+        if last:
+            return "Emailed 3 times · no reply", "Nothing more is sent. The lead rests for 90 days."
         if not follow and age >= FOLLOW_UP_DAYS:
             return f"Emailed {age} days ago · no reply", "A follow-up is drafted, in the same email thread, for your approval."
-        return f"Emailed{' twice' if follow else ''} · no reply yet", (f"Follow-up in {FOLLOW_UP_DAYS - age} days if no reply." if not follow else "Waiting for a reply.")
+        if follow and age >= LAST_DAYS:
+            return f"Followed up {age} days ago · no reply", "A last short email is drafted, in the same thread, for your approval."
+        return f"Emailed{' twice' if follow else ''} · no reply yet", (f"Follow-up in {FOLLOW_UP_DAYS - age} days if no reply." if not follow else f"Last email in {LAST_DAYS - age} days if no reply.")
     if any(x["kind"] == "touch" for x in items):
         return "Contacted by phone", "Log the call outcome; move to email if they share it."
     return "Not contacted", "Approve the lead to start."

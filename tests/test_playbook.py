@@ -73,6 +73,23 @@ class PlaybookTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 playbook.chat(self.db, run, {"text": text}, {})
 
+    def test_chat_takes_screenshots_and_files(self):
+        import base64
+        png = base64.b64encode(b"PNG fake screenshot").decode()
+        seen = {}
+        def ask(prompt, files=()):
+            seen["files"], seen["prompt"] = files, prompt
+            return {"reply": "The screenshot shows R2 has no replies.", "actions": []}
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+            out = playbook.chat(self.db, run, {"text": "", "files": [{"name": "inbox.png", "type": "image/png", "data": png}]}, {}, ask=ask)
+        self.assertEqual([(f["name"], f["type"]) for f in seen["files"]], [("inbox.png", "image/png")])  # the file goes to Gemini
+        self.assertIn("inbox.png", seen["prompt"])
+        self.assertIn("[Attached: inbox.png]", out["messages"][-2]["text"])  # the chat shows what was attached, not the file
+        for bad in ([{"name": "x.exe", "type": "application/x-msdownload", "data": png}], [{"name": "a.png", "type": "image/png", "data": "not base64!"}],
+                    [{"name": f"{k}.png", "type": "image/png", "data": png} for k in range(5)]):
+            with self.assertRaises(ValueError):
+                playbook.chat(self.db, run, {"text": "look", "files": bad}, {})
+
     def test_gemini_failure_keeps_the_message(self):
         def broken(prompt):
             raise ValueError("bad json")

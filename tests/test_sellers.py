@@ -111,7 +111,7 @@ class SellersTest(unittest.TestCase):
         self.assertEqual(sellers.cap_today(s), 0)
         start = date(2026, 12, 1)
         s = {"state": "ready", "ready_at": "2026-12-01T09:00:00+00:00", "daily_max": 50}
-        self.assertEqual([sellers.cap_today(s, start + timedelta(days=d)) for d in (0, 6, 7, 13, 14, 40)], [20, 20, 30, 30, 50, 50])
+        self.assertEqual([sellers.cap_today(s, start + timedelta(days=d)) for d in (0, 6, 7, 13, 14, 20, 21, 40)], [10, 10, 20, 20, 30, 30, 50, 50])
         self.assertEqual(sellers.cap_today({**s, "state": "paused"}, start), 0)
 
     def test_emails_go_from_the_sellers_mailbox_with_their_signature(self):

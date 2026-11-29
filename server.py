@@ -493,7 +493,7 @@ def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
         rules_text, max_words = playbook.writer_rules(db, run, "Email writer"), playbook.rule_int(db, run, "email_words", 150)
         earlier = [{"subject": r["title"], "status": r["state"], "text": r["body"][:600]}
                    for r in run(db, "SELECT title, body, state FROM growth_items WHERE lead_id=? AND kind='outreach' AND state IN ('approved', 'done') ORDER BY id DESC LIMIT 3", (lead_id,))]
-    if purpose == "Follow-up" and not earlier:
+    if purpose in ("Follow-up", "Last follow-up") and not earlier:
         raise ValueError("There is no approved or sent message to follow up on yet. Draft a first contact instead.")
     reserve_ai_draft()
     draft = ai_draft.write_draft(dict(lead), service, purpose, room["room_notes"] if room else "", earlier, guidance.strip(), focus, rules_text, max_words)
@@ -809,9 +809,9 @@ class Handler(BaseHTTPRequestHandler):
     def read_optional_json(self) -> dict:
         return self.read_json() if int(self.headers.get("Content-Length", "0") or 0) else {}
 
-    def read_json(self) -> dict:
+    def read_json(self, limit: int = 40000) -> dict:
         size = int(self.headers.get("Content-Length", "0"))
-        if size < 1 or size > 40000:
+        if size < 1 or size > limit:
             raise ValueError("Invalid request size.")
         payload = json.loads(self.rfile.read(size))
         if not isinstance(payload, dict):
@@ -1293,6 +1293,28 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(404, {"error": str(exc)})
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
+        if parts == ["api", "playbook", "accounts"]:
+            # Add a named account: {"add": company, "city"}. It goes on the owner play (made as a draft the first time).
+            try:
+                payload = self.read_json()
+                with connect() as db:
+                    playbook.add_named_account(db, run, payload)
+                    return self.respond(200, playbook.snapshot(db, run))
+            except LookupError as exc:
+                return self.respond(404, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
+        if parts[:3] == ["api", "playbook", "leads"] and len(parts) == 5 and parts[3].isdigit() and parts[4] == "play":
+            # Move a person to another play: {"play": code}. Their offering follows the play.
+            try:
+                payload = self.read_json()
+                with connect() as db:
+                    playbook.move_lead(db, run, int(parts[3]), payload.get("play"), log_event)
+                    return self.respond(200, playbook.snapshot(db, run))
+            except LookupError as exc:
+                return self.respond(404, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
         if parts[:3] == ["api", "playbook", "suggestions"] and len(parts) == 4 and parts[3].isdigit():
             # A weekly suggestion: {"op": "apply"} makes the change to the play; {"op": "ignore"} sets it aside.
             try:
@@ -1384,8 +1406,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(400, {"error": str(exc)})
         if parts == ["api", "playbook", "chat"]:
             # The owner talks to the agent; it answers and may pause/resume a play, file a note or add an account.
+            # Screenshots and files may come with the message (up to 4, about 8 MB in all).
             try:
-                payload = self.read_json()
+                payload = self.read_json(limit=8_500_000)
                 with connect() as db:
                     waiting = {"emails": run(db, "SELECT COUNT(*) AS n FROM growth_items WHERE kind='outreach' AND state='pending'").fetchone()["n"],
                                "posts": run(db, "SELECT COUNT(*) AS n FROM own_posts WHERE state='draft'").fetchone()["n"]}
@@ -1773,7 +1796,7 @@ def record_heartbeat(error: str = "") -> None:
 
 
 def _playbook_tick() -> None:
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("weekly_review", learn.weekly), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:

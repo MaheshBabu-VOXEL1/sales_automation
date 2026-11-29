@@ -51,7 +51,7 @@ class OutlookTest(unittest.TestCase):
 
     def approved(self, index=1):
         with closing(server.connect()) as db, db:
-            lead = growth.add_company(db, server.run, {"service": "bim", "company": f"Firm {index}", "email": f"person{index}@example.test"}, server.log_event)
+            lead = growth.add_company(db, server.run, {"service": "bim", "company": f"Firm {index}", "email": f"person{index}@firm{index}.example.test"}, server.log_event)
             item = growth.save_item(db, server.run, None, {"service": "bim", "kind": "outreach", "title": "BIM support", "body": "A reviewed message.", "channel": "Email", "lead_id": lead["id"]})
             return growth.save_item(db, server.run, item["id"], {"action": "approve", "revision": item["revision"]}), lead
 
@@ -102,6 +102,22 @@ class OutlookTest(unittest.TestCase):
             self.assertEqual(send.call_count, 1)
         self.assertEqual(self.sql("SELECT state FROM outlook_queue")[0]["state"], "uncertain")
         self.assertEqual(self.sql("SELECT state FROM growth_items")[0]["state"], "approved")
+
+    def test_one_company_hears_from_us_once_a_week(self):
+        with closing(server.connect()) as db, db:
+            people = [growth.add_company(db, server.run, {"service": "bim", "company": "Same Co", "contact_name": name, "email": f"{name}@same.example.test"}, server.log_event) for name in ("a", "b")]
+            items = []
+            for lead in people:
+                item = growth.save_item(db, server.run, None, {"service": "bim", "kind": "outreach", "title": "BIM support", "body": "A reviewed message.", "channel": "Email", "lead_id": lead["id"]})
+                items.append(growth.save_item(db, server.run, item["id"], {"action": "approve", "revision": item["revision"]}))
+        for item, lead in zip(items, people):
+            self.queue(item, lead)
+        with patch.object(outlook, "send") as send:
+            outlook.tick(server, self.instant)
+            self.assertEqual(send.call_count, 1)  # the second person at the same company waits
+        waiting = self.sql("SELECT result FROM outlook_queue WHERE state='queued'")
+        self.assertEqual(len(waiting), 1)
+        self.assertIn("last 7 days", waiting[0]["result"])
 
     def test_daily_cap_counts_attempts(self):
         for index in range(6):

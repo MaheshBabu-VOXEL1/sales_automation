@@ -15,7 +15,13 @@ from urllib.parse import urlparse
 import knowledge
 from provider_search import DEFAULT_GEMINI_MODEL, GEMINI, ProviderError, gemini_config, gemini_json, DraftGenerationError, draft_failure
 
-PURPOSES = ("First contact", "Follow-up")
+PURPOSES = ("First contact", "Follow-up", "Last follow-up")
+# Three emails, then stop (sir, 29 Nov): day 0, day 3 and day 7, all in one thread.
+SEQUENCE = {
+    "First contact": "Plain text: no links, attachments or images. Open with one real thing about their company taken from the facts, then the one problem we solve for them. ",
+    "Follow-up": "This is a reply in the same thread as our first email: two or three short lines, one new useful point, then the same easy question. Do not introduce Voxel1 again. ",
+    "Last follow-up": "This is the last email, a reply in the same thread: two short lines that close the loop politely, say we will not write again about this, and leave the door open. ",
+}
 OFFER = {
     # From Voxel1's new website (voxel1-main-one.vercel.app), shared by the owner on 2026-10-31.
     "training": "Voxel1 Academy: real BIM delivery challenges, checked automatically, with certificates by track (and BIM training for the firm's staff)",
@@ -154,7 +160,7 @@ def write_draft(lead, service, purpose, room_notes="", history=(), guidance="", 
     facts = lead_facts(lead, service, room_notes, list(history), service_focus)
     instruction = (
         f"Write a short {purpose.lower()} business email from Voxel1, offering {OFFER[service]}, to the company below. "
-        + VOICE +
+        + SEQUENCE.get(purpose, "") + VOICE +
         "Use ONLY the facts provided. Do not invent projects, clients, results, numbers, interest, needs or a contact name. "
         "If no contact name is given, open with a neutral greeting. "
         + (knowledge.INSTRUCTION if facts.get("voxel1_company_facts") else "") +

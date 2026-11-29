@@ -111,6 +111,18 @@ class LearnTest(unittest.TestCase):
         self.refresh()
         self.assertFalse([x for x in self.learned()["suggestions"] if x["kind"] == "pause"])
 
+    def test_a_slow_answer_to_a_yes_is_flagged(self):
+        import sellers
+        for k in range(3):
+            l = self.person("Site Engineer", "positive", days_ago=3)
+            with closing(server.connect()) as db, db:
+                server.run(db, "INSERT INTO pb_answers (id, seller_id, lead_id, sent_at) VALUES (?, 1, ?, ?)",
+                           (f"a{k}", l["id"], (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()))  # answered a day later
+        r = self.learned()["plays"]["R2"]
+        self.assertEqual((r["n"]["answered"], r["n"]["answer_hours"]), (3, 24.0))
+        self.refresh()
+        self.assertIn("waits 24 hours", next(x for x in self.learned()["suggestions"] if x["kind"] == "speed")["text"])
+
     def test_the_review_runs_once_a_week(self):
         for _ in range(60):
             self.person("BIM Manager")

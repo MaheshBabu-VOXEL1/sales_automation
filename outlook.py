@@ -11,7 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import growth
@@ -281,6 +281,7 @@ def send(token, recipient, subject, body):
         raise RuntimeError("Microsoft did not acknowledge the send. Check Sent Items before retrying.")
 
 
+FREE_MAIL_DOMAINS = {"gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.in", "hotmail.com", "outlook.com", "live.com", "icloud.com", "rediffmail.com", "proton.me", "zoho.com", "aol.com"}
 GRAPH = "https://graph.microsoft.com/v1.0/me/messages"
 IMMUTABLE = {"Prefer": 'IdType="ImmutableId"'}  # ids that stay the same after the message moves to Sent Items
 
@@ -379,6 +380,15 @@ def tick(api, instant=None):
             if not item or item["state"] != "approved" or item["revision"] != job["revision"] or not lead or lead["email"] != job["recipient"] or lead["review_decision"] != "active" or lead["status"] == "not_interested":
                 api.run(db, "UPDATE outlook_queue SET state='cancelled', result='Draft or lead changed; review and queue again.' WHERE id=? AND state='queued'", (job["id"],))
                 continue
+            # One company hears from us at most once a week across all plays (sir, 29 Nov): an email to another person at
+            # the same company waits. Follow-ups to the same person are not held back.
+            domain = str(job["recipient"]).rsplit("@", 1)[-1].strip().lower()
+            if item["lead_id"] is not None and domain and domain not in FREE_MAIL_DOMAINS:
+                week = (instant - timedelta(days=7)).astimezone(timezone.utc).isoformat()
+                if api.run(db, """SELECT 1 FROM outlook_queue WHERE state IN ('accepted', 'sending', 'uncertain') AND attempted_at>=?
+                                  AND LOWER(recipient) LIKE ? AND LOWER(recipient)<>LOWER(?) AND service<>'test' LIMIT 1""", (week, f"%@{domain}", job["recipient"])).fetchone():
+                    api.run(db, "UPDATE outlook_queue SET result='Waits: someone else at this company was emailed in the last 7 days.' WHERE id=?", (job["id"],))
+                    continue
             # UTC-day cap includes uncertain attempts; never reset on a restart.
             day = instant.astimezone(timezone.utc).date().isoformat()
             if sender == 1:

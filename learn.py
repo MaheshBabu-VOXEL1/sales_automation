@@ -15,6 +15,7 @@ MIN_EMAILS = 30
 MIN_GROUP = 5
 GOOD_REPLY = 5.0
 POOR_REPLY = 2.0
+ANSWER_HOURS = 2
 WEEK = 7
 STEPS = (("found", "Found"), ("approved", "Approved by you"), ("emailed", "Emailed"), ("replied", "Replied"),
          ("positive", "Positive reply"), ("meeting", "Meeting or later"), ("won", "Won"))
@@ -61,6 +62,9 @@ def _people(db, run, lead_plays):
     for r in _rows(db, run, "SELECT lead_id, kind, received_at FROM pb_replies WHERE bounce=0 AND lead_id IS NOT NULL"):
         replies.setdefault(r["lead_id"], []).append(r)
     stages = {r["lead_id"]: r["stage"] for r in _rows(db, run, "SELECT lead_id, stage FROM growth_leads")}
+    answers = {}
+    for r in _rows(db, run, "SELECT lead_id, sent_at FROM pb_answers ORDER BY sent_at"):
+        answers.setdefault(r["lead_id"], []).append(str(r["sent_at"]))
     out = []
     for l in _rows(db, run, "SELECT id, company, contact_name, contact_title, country FROM leads"):
         code = lead_plays.get(str(l["id"])) or lead_plays.get(l["id"])
@@ -72,10 +76,16 @@ def _people(db, run, lead_plays):
         title = str(l["contact_title"] or "").lower()
         role = next((r for r in roles if r and all(w in title for w in r.lower().split())), "Other job titles")
         sender = sent and sent["sender"] and int(sent["sender"]) > 1000 and sellers.get(int(sent["sender"]) - 1000)
+        yes = min((str(r["received_at"]) for r in got if r["kind"] == "positive"), default="")
+        answer = next((a for a in answers.get(l["id"], []) if yes and a > yes), "")
+        try:
+            hours = round((datetime.fromisoformat(answer.replace("Z", "+00:00")) - datetime.fromisoformat(yes.replace("Z", "+00:00"))).total_seconds() / 3600, 1) if answer else None
+        except ValueError:
+            hours = None
         out.append({"id": l["id"], "play": code, "role": role, "country": l["country"] or "Unknown",
                     "sender": (sender or "Main mailbox") if sent else "", "approved": decisions.get(lead_fit.person_key(l["company"], l["contact_name"])) == "approved",
                     "emailed": bool(sent), "sent_at": sent["updated_at"] if sent else "", "replied": bool(got),
-                    "positive": any(r["kind"] == "positive" for r in got), "stage": stages.get(l["id"], "new")})
+                    "positive": any(r["kind"] == "positive" for r in got), "stage": stages.get(l["id"], "new"), "answer_hours": hours})
     return out
 
 
@@ -110,7 +120,7 @@ def _leak(n):
     if n["replied"] >= 5 and n["positive"] < 0.3 * n["replied"]:
         return "People reply but say no: the job titles or the offer don't fit them."
     if n["positive"] >= 5 and n["meeting"] < 0.4 * n["positive"]:
-        return "Positive replies don't become meetings: answer within a day and offer two times."
+        return "Positive replies don't become meetings: answer within 2 hours and offer two times."
     return ""
 
 
@@ -137,6 +147,9 @@ def plays(db, run, lead_plays):
         mine = [p for p in people if p["play"] == code]
         n, steps = _funnel(mine)
         kind, text, rate = _verdict(n)
+        times = sorted(p["answer_hours"] for p in mine if p["answer_hours"] is not None)
+        n["answer_hours"] = times[len(times) // 2] if times else None
+        n["answered"] = len(times)
         out[code] = {"n": n, "funnel": steps, "verdict": kind, "verdict_text": text, "reply_rate": rate, "leak": _leak(n) if kind != "early" else "",
                      "by_role": _groups(mine, "role"), "by_country": _groups(mine, "country"), "by_sender": _groups(mine, "sender")}
     return out, people
@@ -162,6 +175,9 @@ def _proposals(results, db, run):
                 if g["enough"] and g["replied"] == 0 and best >= GOOD_REPLY and g["name"] in current and len(current) > 1:
                     out.append((code, f"{kind}:{code}:{g['name'].lower()}", kind,
                                 f"Stop looking for {g['name']} in {code}: {g['emailed']} emailed, no replies, while others reply at {best}%.", {"type": kind, "value": g["name"]}))
+        if n["answered"] >= 3 and n["answer_hours"] > ANSWER_HOURS:
+            out.append((code, f"speed:{code}:{datetime.now(timezone.utc).strftime('%G-%V')}", "speed",
+                        f"A yes waits {n['answer_hours']:g} hours for an answer here (typical of the last {n['answered']}). Answer within {ANSWER_HOURS} hours and offer two times: speed is where most deals are lost.", {"type": "note"}))
         if r["verdict"] in ("not_working", "below") and working and working[0][0] != code:
             top = working[0]
             why = r["leak"] or f"{r['reply_rate']}% reply after {n['emailed']} emails, under the {GOOD_REPLY:g}% mark."

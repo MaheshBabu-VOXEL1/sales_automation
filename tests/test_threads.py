@@ -111,7 +111,9 @@ class ThreadsTest(unittest.TestCase):
                              fetch=lambda s, since: [{"id": "r2", "from": {"emailAddress": {"address": "s@knr.example"}}, "subject": "Re", "conversationId": "C1",
                                                       "bodyPreview": "Interested, call me tomorrow", "receivedDateTime": datetime.now(timezone.utc).isoformat()}])
         th = self.status()
-        self.assertEqual((th["stage"], th["status"]), ("engaged", "Engaged"))
+        self.assertEqual((th["stage"], th["status"]), ("engaged", "Answer within 2 hours"))  # a yes gets an answer fast
+        sellers.read_sent(server, fetch=lambda s, since: [{"id": "mine1", "conversationId": "C1", "sentDateTime": datetime.now(timezone.utc).isoformat()}])
+        self.assertEqual(self.status()["status"], "Engaged")  # Mirah answered from Outlook
         with closing(server.connect()) as db:
             import playbook
             self.assertEqual(playbook.play_links(db, server.run)["play_stats"]["R2"]["replies"], 1)
@@ -126,6 +128,36 @@ class ThreadsTest(unittest.TestCase):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), patch.object(server, "ai_draft_lead", lambda svc, lid, p: asked.append(p["purpose"]) or {"id": 1}):
             self.assertEqual(play_engine.draft_followups(server), 1)
         self.assertEqual(asked, ["Follow-up"])
+
+    def test_a_lead_emailed_today_with_a_profile_joins_linkedin_to_connect(self):
+        import playbook
+        self.sql("UPDATE leads SET contact_linkedin='https://www.linkedin.com/in/sreddy' WHERE id=?", (self.lead["id"],))
+        item = self.email("First contact", "Steel on your next package")
+        with closing(server.connect()) as db, db:
+            self.assertEqual(playbook.scan_linkedin(db, server.run), 0)  # not before the email goes out
+        self.sql("UPDATE growth_items SET state='done' WHERE id=?", (item["id"],))
+        with closing(server.connect()) as db, db:
+            self.assertEqual(playbook.scan_linkedin(db, server.run), 1)
+            self.assertEqual(playbook.scan_linkedin(db, server.run), 0)  # once
+        self.assertEqual(self.sql("SELECT stage FROM pb_linkedin WHERE lead_id=?", (self.lead["id"],))[0]["stage"], "to_connect")
+
+    def test_three_emails_then_stop(self):
+        first = self.email("First contact", "Steel on your next package")
+        follow = self.email("Follow-up", "Re: Steel on your next package")
+        old, older = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat(), (datetime.now(timezone.utc) - timedelta(days=9)).isoformat()
+        self.sql("UPDATE growth_items SET state='done', updated_at=? WHERE id=?", (older, first["id"]))
+        self.sql("UPDATE growth_items SET state='done', updated_at=? WHERE id=?", (old, follow["id"]))
+        self.assertTrue(self.status()["status"].startswith("Followed up 5 days ago"))
+        asked = []
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), patch.object(server, "ai_draft_lead", lambda svc, lid, p: asked.append(p["purpose"]) or {"id": 1}):
+            self.assertEqual(play_engine.draft_followups(server), 1)
+        self.assertEqual(asked, ["Last follow-up"])
+        last = self.email("Last follow-up", "Re: Steel on your next package")
+        self.sql("UPDATE growth_items SET state='done', updated_at=? WHERE id=?", (old, last["id"]))
+        self.sql("UPDATE outlook_queue SET state='accepted'")
+        self.assertEqual(self.status()["status"], "Emailed 3 times · no reply")
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), patch.object(server, "ai_draft_lead", lambda svc, lid, p: asked.append(p["purpose"]) or {"id": 1}):
+            self.assertEqual(play_engine.draft_followups(server), 0)  # then nothing more
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ const SERVICES = [
 // Top menu, in the order work flows: find leads, email them, publish content.
 const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["leads", "Leads"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AI & search visibility"], ["events", "Events"]];
 // Each master page has sub-pages (sir, 27 Nov 2026: a master page to approve everything and see status, then one page per channel or format).
-const SUBS = { emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],
+const SUBS = { leads: [["accounts", "Named accounts"]], emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],
   content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["rhythm", "How we keep clients"]],
   visibility: [["answers", "AI answers"], ["pages", "Answer pages"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
@@ -511,7 +511,35 @@ function leadDayBar(days, n) {
   return `<div class="lead-day">${arrow(older, "Day before", "‹")}<span class="ld-now"><b>${at ? esc(dayName(at)) : "All days"}</b> <small>· ${n} lead${n === 1 ? "" : "s"}</small></span>${arrow(newer, "Day after", "›")}
     <label class="ld-cal" title="Go to a day"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M16 3v3M8 3v3M3 10h18"/></svg><input type="date" id="lead-day" value="${esc(at || "")}" aria-label="Go to a day"></label></div>`;
 }
+// Named accounts (sir, 29 Nov): one list of the companies you chose. The owner hears from you; the team from the sellers.
+function namedAccountsPage() {
+  const list = S.pb?.named_accounts || [], all = mergedLeads(), owner = (S.pb?.plays || []).find((p) => p.code === S.pb?.owner_play);
+  const at = (name) => all.filter((l) => (l.company || "").trim().toLowerCase() === name.trim().toLowerCase());
+  if (S.companyOpen) return subPage("leads", "", companyView(S.companyOpen, at(S.companyOpen)));
+  const STATUS = { live: "running", draft: "a draft: start it to search", paused: "paused" };
+  const head = owner ? `<button type="button" class="px-row px-flat" data-act="pb-open-play" data-code="${esc(owner.code)}"><span class="px-code sm main">${esc(owner.code)}</span><span class="px-m"><b>Owner play · ${esc(STATUS[owner.status] || owner.status)}</b><small>Finds the owner, MD or CEO of each company; emails go from your mailbox</small></span><span class="px-chev">›</span></button>`
+    : `<p class="px-hint">Add the companies you want to win. The owner of each hears from you; their managers hear from Mirah or Risha through the team plays.</p>`;
+  const rows = list.map((a) => { const ppl = at(a.name), th = ppl.map((l) => S.pb?.threads?.[String(l.id)]).filter(Boolean);
+    const best = ["won", "negotiation", "proposal", "meeting", "engaged"].find((k) => th.some((t) => t.stage === k));
+    return `<div class="na-row"><button type="button" class="px-row px-flat" data-act="na-open" data-name="${esc(a.name)}"><span class="px-m"><b>${esc(a.name)}</b><small>${esc([a.city, ppl.length ? `${ppl.length} ${ppl.length === 1 ? "person" : "people"}` : a.state === "suggested" ? "suggested by the agent: not searched until you approve" : "nobody found yet", best && STAGE_NAMES[best]].filter(Boolean).join(" · "))}</small></span><span class="px-chev">›</span></button>
+      ${a.state === "suggested" ? `<span class="px-acts"><button type="button" class="px-em" data-act="px-acc" data-code="${esc(a.play)}" data-op="approve" data-name="${esc(a.name)}" data-busy="…">Approve</button><button type="button" class="px-em px-del" data-act="px-acc" data-code="${esc(a.play)}" data-op="remove" data-name="${esc(a.name)}" data-busy="…">Remove</button></span>` : ""}</div>`; }).join("");
+  return subPage("leads", "", `<div class="pbx"><div class="px-card">${head}</div>
+    <div class="px-phase">Named accounts · ${list.length}</div>${rows || ""}
+    <form class="px-addacc" id="na-form"><input id="na-name" maxlength="120" placeholder="Company name" autocomplete="off" enterkeyhint="done"><input id="na-city" maxlength="60" placeholder="City" autocomplete="off"><button type="submit" class="px-btn pri">Add</button></form>
+    <p class="px-hint">A company hears from us at most once a week, across all plays.</p></div>`);
+}
+function companyView(name, people) {
+  const plays = Object.fromEntries((S.pb?.plays || []).map((p) => [p.code, p])), lp = S.pb?.lead_plays || {};
+  const isTop = (l) => plays[lp[String(l.id)]]?.kind === "owner";
+  const row = (l) => { const th = S.pb?.threads?.[String(l.id)], code = lp[String(l.id)];
+    return `<button type="button" class="px-row" data-act="px-lead" data-id="${l.id}" data-svc="${esc(l.service)}"><span class="px-m"><b>${esc(l.contact_name || "Contact being found")}</b><small>${esc([l.contact_title, code && `${code}${plays[code] ? " · " + plays[code].offering : ""}`].filter(Boolean).join(" · "))}</small><small>${esc(th ? th.status : "Not contacted")}</small></span><span class="px-chev">›</span></button>`; };
+  const top = people.filter(isTop), team = people.filter((l) => !isTop(l));
+  return `<button type="button" class="pb-back" data-act="na-close">${pbSvg("back")}Named accounts</button><h2 class="na-h">${esc(name)}</h2>
+    <div class="pbx"><div class="px-phase">Top · from you</div>${top.map(row).join("") || `<p class="px-hint">The owner play finds the owner, MD or CEO on its turn.</p>`}
+    <div class="px-phase">Team · from the sellers</div>${team.map(row).join("") || `<p class="px-hint">The team plays look this company up for their job titles.</p>`}</div>`;
+}
 function leadList() {
+  if (subOf() === "accounts") return namedAccountsPage();
   const all = mergedLeads();
   // Filters by what we know about a lead (sir, 26 Nov: every lead can buy every offering, so no offering filter).
   const SIZES = [["s", "1–50", 1, 50], ["m", "51–200", 51, 200], ["l", "201–1k", 201, 1000], ["xl", "1k+", 1001, Infinity]];
@@ -646,7 +674,7 @@ function leadThread(l) {
   const msg = (x) => x.kind === "out"
     ? `<li class="th-msg out"><div class="th-meta"><b>${esc(x.who)}</b><span>${esc(x.label || "Email")} · ${esc(when(x.at))}</span><span class="th-pill ${x.state === "Sent" ? "ok" : x.state === "Rejected" ? "" : "run"}">${esc(x.state)}</span></div><p class="th-subj">${esc(x.title)}</p><p class="th-text">${esc(x.text)}</p></li>`
     : x.kind === "in" || x.kind === "bounce"
-      ? `<li class="th-msg in${x.kind === "bounce" ? " bounce" : ""}"><div class="th-meta"><b>${esc(x.kind === "bounce" ? "Mail server" : l.contact_name || l.company)}</b><span>${x.kind === "bounce" ? "Not delivered" : "Replied"} · ${esc(when(x.at))}</span><span class="th-pill ${x.sort === "positive" ? "ok" : ["not_interested", "unsubscribe", "bounce"].includes(x.sort) ? "bad" : "warn"}">${esc(x.label)}</span></div><p class="th-text">${esc(x.text)}</p>${x.to ? `<p class="th-to">To ${esc(x.to)} · answered in Outlook</p>` : ""}</li>`
+      ? `<li class="th-msg in${x.kind === "bounce" ? " bounce" : ""}"><div class="th-meta"><b>${esc(x.kind === "bounce" ? "Mail server" : l.contact_name || l.company)}</b><span>${x.kind === "bounce" ? "Not delivered" : "Replied"} · ${esc(when(x.at))}</span><span class="th-pill ${x.sort === "positive" ? "ok" : ["not_interested", "unsubscribe", "bounce"].includes(x.sort) ? "bad" : "warn"}">${esc(x.label)}</span></div><p class="th-text">${esc(x.text)}</p>${x.to ? `<p class="th-to">To ${esc(x.to)}${x.answered_at ? ` · answered ${esc(when(x.answered_at))}` : x.sort === "positive" ? " · not answered yet" : ""}</p>` : ""}</li>`
       : `<li class="th-msg note"><div class="th-meta"><b>${esc(x.channel)}</b><span>${esc(x.label)} · ${esc(when(x.at))}</span></div></li>`;
   const stage = th?.stage || "new";
   return `<section class="th"><div class="th-head"><span class="th-k">Conversation</span><b class="th-status">${esc(th?.status || "Not contacted")}</b><small>${esc(th?.next || "Approve the lead to start.")}</small></div>
@@ -664,26 +692,11 @@ function leadCard(l) {
   // Offering tags: the offerings this lead fits (one list for all offerings, sir 21 Nov).
   const offers = fitsOf(l).map((id) => svc(id)).filter(Boolean)
     .map((s) => `<span class="lc-svc lc-svc-${s.id}">${esc(s.name)}</span>`).join("") || '<span class="lc-svc lc-svc-none">No offering fits</span>';
-  // Yes / No per offering: Gemini's answer with its reason; a choice you make is kept and marked "you".
-  const fit = l.fit || {};
-  const fitOpen = S.fitOpen === l.id;
-  const choosing = (S.pb?.choosing || []).includes(l.id);
-  const fitSummary = l.person ? `<button type="button" class="lc-fitsum" data-act="fit-open" data-id="${l.id}" aria-expanded="${fitOpen}"><span>Offerings that fit</span><b>${choosing && unchecked(l) ? "Being checked" : esc(fitsOf(l).map((id) => svc(id)?.name).filter(Boolean).join(", ") || (unchecked(l) ? "Not checked yet" : "None"))}</b><span class="pb-chev">${fitOpen ? "⌃" : "Change"}</span></button>` : "";
-  // The offering the lead is listed under: its play and its emails follow it (sir, 27 Nov: must be editable).
-  const listedUnder = `<div class="lc-under"><p class="lc-fit-h">Listed under</p><div class="pb-chips">${SERVICES.map((s) => `<button type="button" class="pb-chipb" data-act="lead-offering" data-id="${l.id}" data-svc="${s.id}" aria-pressed="${!choosing && s.id === l.service}" data-busy="…">${esc(s.name)}</button>`).join("")}</div><small>${choosing ? "The Playbook is choosing: it places the lead once the AI check of it is in. Tap one to choose yourself." : "Its play and new emails follow this offering."}</small></div>`;
-  const fitRows = l.person && fitOpen ? `<div class="lc-fit">${listedUnder}<p class="lc-fit-h">Which offerings fit</p>${unchecked(l) ?'<p class="lc-fit-wait">Gemini has not checked this lead yet.</p>' : ""}${SERVICES.map((s) => {
-    const a = fit[s.id], name = `fit-${l.id}-${s.id}`;
-    const radio = (value, label) => `<label><input type="radio" name="${name}" data-fit="${s.id}" data-person="${esc(l.person)}" value="${value}" ${a && a.fit === (value === "yes") ? "checked" : ""}> ${label}</label>`;
-    return `<div class="lc-fit-row"><b>${esc(s.name)}</b><span class="lc-fit-yn">${radio("yes", "Yes")}${radio("no", "No")}</span>${a ? `<small>${a.source === "you" ? "Set by you" : esc(a.reason)}</small>` : ""}</div>`;
-  }).join("")}</div>` : "";
   const decision = emailDecision(l), leadPlay = S.pb?.lead_plays?.[String(l.id)], fd = S.pb?.first_drafts?.[String(l.id)];
   const decide = l.person ? `<div class="lc-decide2">
     <div class="pb-btns"><button type="button" class="pb-btn${decision === "rejected" ? " on-reject" : ""}" data-email="rejected" data-person="${esc(l.person)}" aria-pressed="${decision === "rejected"}">Reject</button>
     <button type="button" class="pb-btn pri" data-email="approved" data-person="${esc(l.person)}" aria-pressed="${decision === "approved"}">${decision === "approved" ? "Approved" : "Approve"}</button></div>
     <small>${decision === "approved" ? (l.email || l.contact_phone || l.phone || l.contact_linkedin ? (l.email && fd?.state === "drafted" ? `Approved. The first email with ${esc(leadPlay || "its play")}'s offer is drafted and waiting in To approve.` : l.email && leadPlay && S.pb?.agent_ready ? `Approved. The agent is drafting the first email with ${esc(leadPlay)}'s offer.` : `Approved: they go to Outreach → ${l.email ? "Email" : (l.contact_phone || l.phone) ? "Phone" : "LinkedIn"}.`) : "Approved. No email, phone or LinkedIn profile yet, so it waits until a contact is found.") : decision === "rejected" ? "Rejected. Tap Approve to change it." : (leadPlay && l.email ? `Approving drafts the first email with ${esc(leadPlay)}'s offer today.` : "Approve to start reaching out to them.")}</small></div>` : "";
-  const t = l.lead_type;
-  const pitch = t && t.main ? `<div class="lc-pitch"><span>${esc(t.label)}</span><b>Main: ${esc(t.main)}</b>${t.addon ? `<b class="lc-addon">Add-on: ${esc(t.addon)}</b>` : ""}${t.reason ? `<small>${esc(t.reason)}</small>` : ""}</div>`
-    : t ? `<div class="lc-pitch lc-pitch-none"><span>${esc(t.label)}</span>${t.reason ? `<small>${esc(t.reason)}</small>` : ""}</div>` : "";
   const play = S.pb?.lead_plays?.[String(l.id)];
   return `<article class="lead-card">
     <header class="lc-person">${leadAvatar(l)}<div>
@@ -701,8 +714,6 @@ function leadCard(l) {
       ${row("facebook", "Facebook", https(l.company_facebook) && link(l.company_facebook, short(l.company_facebook)))}
       ${row("x", "X", https(l.company_twitter) && link(l.company_twitter, short(l.company_twitter)))}
     </div>
-    ${pitch}
-    ${fitSummary}${fitRows}
   </article>`;
 }
 
@@ -1246,7 +1257,10 @@ function pxLeadsTab(p, st) {
       <span class="px-pill${a.stage === "In Leads" ? " ok" : a.state === "suggested" ? " run" : ""}">${esc(a.stage)}</span></div>`).join("");
   const addForm = `<form class="px-addacc" id="px-accform" data-code="${esc(p.code)}"><input id="px-acc-name" maxlength="120" placeholder="Company name" autocomplete="off" enterkeyhint="done"><input id="px-acc-city" maxlength="60" placeholder="City" autocomplete="off"><button type="submit" class="px-btn pri">Add</button></form>`;
   const rows = leads.map((l) => `<button type="button" class="px-row" data-act="px-lead" data-id="${l.id}" data-svc="${esc(l.service)}"><span class="px-m"><b>${esc(l.company)}</b><small>${esc([l.contact, l.title].filter(Boolean).join(" · ") || "Contact being found")}</small><span class="px-chips">${pxLeadPills(l, p.code)}</span></span><span class="px-chev">›</span></button>`).join("");
-  return `<div class="px-phase">Named accounts · ${p.accounts.length}</div><p class="px-hint">Companies you choose for this play. Each is looked up by name first, on the play's turn.</p><div>${acc}</div>${addForm}
+  const named = p.kind === "owner" || p.accounts.length
+    ? `<div class="px-phase">Named accounts · ${p.accounts.length}</div><p class="px-hint">${p.kind === "owner" ? "The companies you chose. The owner of each is looked up by name first, on this play's turn." : "Companies you chose for this play. Each is looked up by name first, on the play's turn."}</p><div>${acc}</div>${p.kind === "owner" ? addForm : ""}`
+    : `<p class="px-hint">This play also looks up your named accounts (Leads › Named accounts) for its job titles.</p>`;
+  return `${named}
     <div class="px-phase">Leads in this play · ${total}</div><div>${rows || `<p class="px-hint">No leads on ${esc(p.code)} yet. Its search brings them on its turn.</p>`}</div>
     ${total > leads.length ? `<p class="px-hint">Showing ${leads.length} of ${total}. All of them are in Leads.</p>` : ""}`;
 }
@@ -1283,14 +1297,18 @@ function pbPlayScreen(p) {
   return `<div class="pbx px-scr"><button type="button" class="px-back" data-act="pb-play-close">‹ Plays</button><h2 class="px-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>${pxSeg(p, tab)}${body}</div>`;
 }
 // The lead page: every play the lead is on; one leads the conversation (sir, 28 Nov).
+// The one play a person is on (sir, 29 Nov: one person, one play, one offering at a time); the play sets the offering.
 function pxLeadPlays(l) {
-  const list = S.pb?.lead_play_list?.[String(l.id)] || [];
-  if (!list.length) return "";
-  const names = Object.fromEntries((S.pb?.plays || []).map((p) => [p.code, p.name]));
-  const posts = Object.fromEntries((S.growth.own_posts || []).map((p) => [p.id, p.title]));
-  const why = (x) => x.source === "post" ? (posts[x.detail] ? `engaged with “${posts[x.detail]}”` : "came from a post") : x.source === "search" ? `found by its search on ${pxDm(x.at)}` : x.source === "account" ? "named account" : x.source === "news" ? "found in the news" : x.source === "you" ? "added by you" : "fits this play";
-  return `<div class="pbx"><div class="px-card"><div class="px-phase" style="margin:0">Plays</div>${list.map((x) => `<button type="button" class="px-row px-flat" data-act="pb-open-play" data-code="${esc(x.code)}"><span class="px-code sm${x.lead ? " main" : ""}">${esc(x.code)}</span><span class="px-m"><b>${esc(names[x.code] || x.code)}</b><small>${x.lead ? `Leads the conversation · ${esc(why(x))}` : `Later angle · ${esc(why(x))}`}</small></span></button>`).join("")}
-    ${list.length > 1 ? `<p class="px-hint">One person gets one conversation. Other plays wait their turn.</p>` : ""}</div></div>`;
+  const x = (S.pb?.lead_play_list?.[String(l.id)] || [])[0], plays = (S.pb?.plays || []).filter((p) => p.status !== "retired");
+  const p = x && plays.find((q) => q.code === x.code), open = S.moveOpen === l.id;
+  const posts = Object.fromEntries((S.growth.own_posts || []).map((q) => [q.id, q.title]));
+  const why = !x ? "" : x.source === "post" ? (posts[x.detail] ? `engaged with “${posts[x.detail]}”` : "came from a post") : x.source === "search" ? `found by its search on ${pxDm(x.at)}` : x.source === "account" ? "named account" : x.source === "news" ? "found in the news" : x.source === "you" ? "placed by you" : "matches this play";
+  const off = p && p.offering;
+  return `<div class="pbx"><div class="px-card"><div class="px-phase" style="margin:0">Play</div>
+    ${x ? `<button type="button" class="px-row px-flat" data-act="pb-open-play" data-code="${esc(x.code)}"><span class="px-code sm main">${esc(x.code)}</span><span class="px-m"><b>${esc(p?.name || x.code)}</b><small>${esc([off && `Sells ${off}`, why].filter(Boolean).join(" · "))}</small></span><span class="px-chev">›</span></button>` : `<p class="px-hint">Not in a play yet.</p>`}
+    <button type="button" class="pb-addline" data-act="lead-move-open" data-id="${l.id}" aria-expanded="${open}">${x ? "Move to another play" : "Put in a play"}</button>
+    ${open ? `<div class="pb-chips">${plays.filter((q) => q.code !== x?.code).map((q) => `<button type="button" class="pb-chipb" data-act="lead-move" data-id="${l.id}" data-code="${esc(q.code)}" data-busy="…">${esc(q.code)} · ${esc(q.name)}</button>`).join("")}</div>` : ""}
+  </div></div>`;
 }
 const PB_TABS = [["wait", "To approve"], ["plays", "Plays"], ["feed", "What happened"]];
 const pbDay = (at) => { const d = String(at || "").slice(0, 10), t = today(), y = new Date(Date.now() - 864e5).toISOString().slice(0, 10); return d === t ? "Today" : d === y ? "Yesterday" : d ? fmtDate(d) : "Earlier"; };
@@ -1549,15 +1567,43 @@ function pbDock() {
   if (open) $("pb-msgs").scrollTop = $("pb-msgs").scrollHeight;
   document.documentElement.style.setProperty("--pb-dock-h", `${dock.offsetHeight}px`);
 }
+// Screenshots and files in the chat (sir, 29 Nov): up to 4; pictures are made smaller here before they are sent.
+const PB_FILE_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf", "text/plain", "text/csv"];
+function pbFilesBar() {
+  const files = S.pbFiles || [], bar = $("pb-files"); if (!bar) return;
+  bar.hidden = !files.length;
+  bar.innerHTML = files.map((f, i) => `<span class="pb-file">${f.type.startsWith("image/") ? `<img src="data:${f.type};base64,${f.data}" alt="">` : `<i>${esc(f.type === "application/pdf" ? "PDF" : "TXT")}</i>`}<small>${esc(f.name)}</small><button type="button" data-act="pb-file-x" data-i="${i}" aria-label="Remove ${esc(f.name)}">×</button></span>`).join("");
+  pbDock();
+}
+const pbB64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = no; r.readAsDataURL(blob); });
+async function pbShrink(file) {
+  if (!file.type.startsWith("image/")) return { type: file.type, data: await pbB64(file) };
+  const img = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return { type: "image/jpeg", data: await pbB64(await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85))) };
+}
+async function pbAddFiles(list) {
+  const out = [...(S.pbFiles || [])];
+  for (const f of list) {
+    if (out.length >= 4) { notice("Attach up to 4 files at a time."); break; }
+    if (!PB_FILE_TYPES.includes(f.type)) { notice("Attach images, PDFs or text files."); continue; }
+    if (f.size > 5e6 && !f.type.startsWith("image/")) { notice(`${f.name} is over 5 MB.`); continue; }
+    try { out.push({ name: f.name, ...(await pbShrink(f)) }); } catch { notice(`${f.name} could not be read.`); }
+  }
+  S.pbFiles = out; S.pbChat = true; pbFilesBar();
+}
 async function pbSay(text) {
   text = String(text || "").trim();
-  if (!text || S.pbBusy) return;
-  S.pbChat = true; S.pbBusy = true;
-  S.pb = { ...(S.pb || { plays: [], feed: [] }), messages: [...(S.pb?.messages || []), { role: "you", text }] };
+  const files = S.pbFiles || [];
+  if ((!text && !files.length) || S.pbBusy) return;
+  S.pbChat = true; S.pbBusy = true; S.pbFiles = []; pbFilesBar();
+  S.pb = { ...(S.pb || { plays: [], feed: [] }), messages: [...(S.pb?.messages || []), { role: "you", text: text + files.map((f) => `
+[Attached: ${f.name}]`).join("") }] };
   pbDock();
-  try { S.pb = await api("/api/playbook/chat", { method: "POST", body: JSON.stringify({ text }) }); }
-  catch (error) { S.pb.messages = [...S.pb.messages, { role: "agent", text: error.message }]; }
-  finally { S.pbBusy = false; render(); }
+  try { S.pb = await api("/api/playbook/chat", { method: "POST", body: JSON.stringify({ text, files }) }); }
+  catch (error) { S.pb.messages = [...S.pb.messages, { role: "agent", text: error.message }]; S.pbFiles = files; }
+  finally { S.pbBusy = false; render(); pbFilesBar(); }
 }
 const OUT_CH = [["email", "Email"], ["linkedin", "LinkedIn"], ["phone", "Phone"]];
 const phoneLeads = () => mergedLeads().filter((l) => !String(l.email || "").includes("@") && (l.contact_phone || l.phone) && emailDecision(l) === "approved" && (l.review_decision || "active") === "active");
@@ -1641,6 +1687,7 @@ function overviewPage() {
   const replies = (S.pb?.replies || []).filter((x) => !x.bounce), positive = replies.filter((x) => x.kind === "positive").length;
   const stages = {}; Object.values(S.pb?.threads || {}).forEach((t) => { stages[t.stage] = (stages[t.stage] || 0) + 1; });
   const open = ["engaged", "meeting", "proposal", "negotiation"].reduce((a, k) => a + (stages[k] || 0), 0);
+  const toAnswer = Object.values(S.pb?.threads || {}).filter((t) => String(t.status).startsWith("Answer")), late = toAnswer.filter((t) => t.status === "Answer now").length;
   const evs = (S.pb?.events || []).filter((e) => !["done", "skipped"].includes(e.status)), nextEv = evs[0];
   const clients = S.pb?.clients || [], needs = clients.filter((c) => !c.channel || c.overdue_days).length;
   const sentWeek = o.sent.filter((i) => (i.updated_at || "") > weekAgo()).length;
@@ -1655,7 +1702,8 @@ function overviewPage() {
       + statCard("events", "", "Events", evs.length, "coming up", nextEv ? `Next: ${nextEv.name}${nextEv.when_text ? ` · ${nextEv.when_text}` : ""}` : "None planned")
       + visibilityCards())}
     ${step(3, "Reach out", outreachCards(o))}
-    ${step(4, "Track", statCard("emails", "email", "Replies", positive, "positive", `${replies.length} replies · ${sentWeek} emails sent this week`, 'data-tab="replies"')
+    ${step(4, "Track", statCard("emails", "email", "Yes, to answer", toAnswer.length, toAnswer.length ? `${late} over 2 hours` : "all answered", "Answer a yes within 2 hours, in Outlook", 'data-tab="replies"')
+      + statCard("emails", "email", "Replies", positive, "positive", `${replies.length} replies · ${sentWeek} emails sent this week`, 'data-tab="replies"')
       + statCard("leads", "", "In conversation", open, "open deals", [[stages.engaged, "engaged", "engaged"], [stages.meeting, "meeting", "meetings"], [stages.proposal, "proposal", "proposals"], [stages.won, "won", "won"]].map(([k, one, many]) => `${k || 0} ${k === 1 ? one : many}`).join(" · "), 'data-lf="approved"')
       + perfCard())}
     ${step(5, "Win, keep and grow", clientUpdatesCard() + statCard("clients", "", "Existing clients", needs, "need attention", `${clients.length} ${clients.length === 1 ? "client" : "clients"}`))}
@@ -3390,7 +3438,7 @@ async function act(el) {
   if (d.close) { $(d.close).close(); return; }
   if (d.sel) { S.page = "service"; S.sel = d.sel; S.lead = null; S.q = ""; S.lf = "active"; S.openPost = null; render(); return; }
   if (d.contentStep) { S.contentStep = d.contentStep; render(); return; }
-  if (d.view) { S.review = false; S.menu = false; S.page = "service"; S.view = d.view; S.sub = d.sub || null; S.subTab = d.tab || null; if (d.lf) S.lf = d.lf; if (d.view === "playbook") { S.pbPlay = null; S.pbTab = "plays"; } S.lead = null; S.leadOpen = null; S.leadTools = false; S.pbOpen = null; S.outOpen = null; window.scrollTo({ top: 0 }); render(); return; }
+  if (d.view) { S.review = false; S.menu = false; S.page = "service"; S.view = d.view; S.sub = d.sub || null; S.subTab = d.tab || null; S.companyOpen = null; if (d.lf) S.lf = d.lf; if (d.view === "playbook") { S.pbPlay = null; S.pbTab = "plays"; } S.lead = null; S.leadOpen = null; S.leadTools = false; S.pbOpen = null; S.outOpen = null; window.scrollTo({ top: 0 }); render(); return; }
   if (d.goto) { const [sid, lid] = d.goto.split(":"); openLead(sid, Number(lid)); return; }
   if (d.lead) { openLead(S.sel, Number(d.lead)); return; }
   if (d.lf) { S.lf = d.lf; S.leadPage = 1; render(); return; }
@@ -3696,6 +3744,8 @@ async function act(el) {
     case "px-retire": S.pxRetire = d.code || null; render(); return;
     case "px-retire-into": await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(d.code)}/status`, { method: "POST", body: JSON.stringify({ status: "retired", into: d.into }) }); S.pxRetire = null; }, null).catch(() => {}); return;
     case "px-acc": await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(d.code)}/accounts`, { method: "POST", body: JSON.stringify({ [d.op]: d.name }) }); }, null).catch(() => {}); return;
+    case "na-open": S.companyOpen = d.name; window.scrollTo({ top: 0 }); render(); return;
+    case "na-close": S.companyOpen = null; render(); return;
     case "pb-ptab": S.pbPtab = d.tab; S.pbBriefEdit = null; render(); return;
     case "ln-sugg": await run(() => api(`/api/playbook/suggestions/${d.id}`, { method: "POST", body: JSON.stringify({ op: d.op }) }), null).catch(() => {}); return;
     case "pb-open-play": S.page = "playbook"; S.view = "playbook"; S.pbTab = "plays"; S.pbPlay = d.code; S.pbPtab = d.ptab || "brief"; window.scrollTo({ top: 0 }); render(); return;
@@ -3715,6 +3765,7 @@ async function act(el) {
       addCompany(); return;
     }
     case "pb-say": pbSay(d.text); return;
+    case "pb-file-x": S.pbFiles = (S.pbFiles || []).filter((_, i) => i !== Number(d.i)); pbFilesBar(); return;
     case "pb-prefill": S.pbChat = true; pbDock(); $("pb-in").value = d.text; $("pb-in").focus(); return;
     case "pb-rule-edit": S.pbRuleEdit = S.pbRuleEdit === d.key ? null : d.key; S.pbRuleOpen = null; render(); $("pb-rulein")?.focus(); return;
     case "pb-rule-area": S.pbRuleArea = S.pbRuleArea === d.area ? null : d.area; S.pbRuleOpen = null; S.pbRuleEdit = null; render(); return;
@@ -3748,13 +3799,8 @@ async function act(el) {
       await run(() => api(`/api/growth/leads/${d.id}`, { method: "PUT", body: JSON.stringify({ service: d.svc, stage: d.stage, owner: det.owner || "", room_notes: det.room_notes || "" }) }), null).catch(() => {});
       return;
     }
-    case "lead-offering": {
-      const l = mergedLeads().find((x) => x.id === Number(d.id));
-      if (!l || l.service === d.svc) return;
-      await run(async () => { await api(`/api/growth/leads/${d.id}/offering`, { method: "POST", body: JSON.stringify({ service: d.svc }) }); }, null).catch(() => {});
-      return;
-    }
-    case "fit-open": S.fitOpen = S.fitOpen === Number(d.id) ? null : Number(d.id); render(); return;
+    case "lead-move-open": S.moveOpen = S.moveOpen === Number(d.id) ? null : Number(d.id); render(); return;
+    case "lead-move": S.moveOpen = null; await run(() => api(`/api/playbook/leads/${d.id}/play`, { method: "POST", body: JSON.stringify({ play: d.code }) }), null).catch(() => {}); return;
     case "lf-clear": S.lcountry = ""; S.lsize = ""; S.lphone = false; render(); return;
     case "lf-country": S.lcountry = d.v || ""; render(); return;
     case "lf-size": S.lsize = d.v || ""; render(); return;
@@ -4135,6 +4181,13 @@ document.addEventListener("submit", async (e) => {
     await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(S.pxCardEdit)}/edit`, { method: "POST", body: JSON.stringify(body) }); S.pxCardEdit = null; S.pxCardOff = null; }, null).catch(() => {});
     return;
   }
+  if (e.target.id === "na-form") {
+    e.preventDefault();
+    const name = $("na-name").value.trim(), city = $("na-city").value.trim();
+    if (!name) { $("na-name").focus(); return; }
+    await run(async () => { S.pb = await api("/api/playbook/accounts", { method: "POST", body: JSON.stringify({ add: name, city }) }); }, null).catch(() => {});
+    return;
+  }
   if (e.target.id === "px-accform") {
     e.preventDefault();
     const name = $("px-acc-name").value.trim(), city = $("px-acc-city").value.trim();
@@ -4210,4 +4263,12 @@ function ownLightbox(src, alt) {
 document.addEventListener("click", (e) => {
   const img = e.target.closest(".own-pics img");
   if (img && !e.target.closest("button")) ownLightbox(img.src, img.alt);
+});
+
+// Chat attachments: the paperclip, or paste a screenshot straight into the message box.
+document.addEventListener("change", (e) => { if (e.target.id === "pb-file" && e.target.files.length) { pbAddFiles([...e.target.files]); e.target.value = ""; } });
+document.addEventListener("paste", (e) => {
+  if (e.target.id !== "pb-in") return;
+  const files = [...(e.clipboardData?.files || [])];
+  if (files.length) { e.preventDefault(); pbAddFiles(files); }
 });

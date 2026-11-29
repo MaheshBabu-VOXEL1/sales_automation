@@ -18,7 +18,7 @@ CHANNELS = ("Internal", "Email", "LinkedIn", "Instagram", "Facebook", "YouTube",
 LABELS = {
     "task": ("Marketing", "BD", "Outreach", "Sales", "Account", "Content"),
     "content": ("Proof", "Authority", "Education", "Lead gen", "Nurture", "Partner"),
-    "outreach": ("First contact", "Follow-up", "Proposal", "Partner", "Account"),
+    "outreach": ("First contact", "Follow-up", "Last follow-up", "Proposal", "Partner", "Account"),
     "room": ("Outline",),
     "brief": ("Research", "Mapping", "Daily summary", "Call preparation"),
 }

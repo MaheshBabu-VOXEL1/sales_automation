@@ -127,7 +127,7 @@ class PlayEngineTest(unittest.TestCase):
         self.assertTrue(out["steps"][0]["label"].startswith("Named account"))
         self.assertNotIn("Not Approved Co", [c.get("lookup_name") for c in calls])  # a suggestion is not searched until approved
 
-    def test_one_lead_on_several_plays_with_one_leading(self):
+    def test_one_person_is_on_one_play_and_can_be_moved(self):
         with closing(server.connect()) as db, db:
             playbook.account_action(db, server.run, "R2", {"add": "Ashoka Buildcon"})
             lead = growth.add_company(db, server.run, {"service": "rebar", "company": "Ashoka Buildcon", "contact_name": "M Patil", "country": "India",
@@ -135,15 +135,15 @@ class PlayEngineTest(unittest.TestCase):
             play_engine.link(db, server.run, lead["id"], "R3", "post", "post-1")
             links = playbook.play_links(db, server.run)
         plays = links["lead_play_list"][str(lead["id"])]
-        codes = [p["code"] for p in plays]
-        self.assertIn("R2", codes)  # named on R2
-        self.assertIn("R3", codes)  # engaged with an R3 post
-        self.assertEqual(plays[0]["code"], "R3")  # the post brought them: R3 leads the conversation
+        self.assertEqual([p["code"] for p in plays], ["R3"])  # the post brought them: one play, R3; not also R2
         self.assertTrue(plays[0]["lead"])
-        self.assertEqual(sum(p["lead"] for p in plays), 1)
-        self.assertEqual(links["lead_plays"][str(lead["id"])], "R3")
-        self.assertIn("R2", [x["code"] for x in plays])
-        self.assertTrue(any(x["company"] == "Ashoka Buildcon" for x in links["play_leads"]["R2"]))
+        self.assertFalse(any(x["company"] == "Ashoka Buildcon" for x in links["play_leads"].get("R2", [])))
+        with closing(server.connect()) as db, db:
+            playbook.move_lead(db, server.run, lead["id"], "V1", server.log_event)
+            links = playbook.play_links(db, server.run)
+            service = server.run(db, "SELECT service FROM leads WHERE id=?", (lead["id"],)).fetchone()["service"]
+        self.assertEqual([p["code"] for p in links["lead_play_list"][str(lead["id"])]], ["V1"])
+        self.assertEqual(service, "vitals")  # the offering follows the play
 
     def test_approving_drafts_the_first_email_with_the_play_offer(self):
         with closing(server.connect()) as db, db:

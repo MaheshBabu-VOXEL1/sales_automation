@@ -224,16 +224,10 @@ def _stored_links(db, run):
 
 
 def lead_lists(db, run, leads, rows, waiting=()):
-    """{lead_id: [{code, source, detail, at, lead}]}: every play the lead is on; exactly one leads the conversation."""
-    import lead_fit
+    """{lead_id: [{code, source, detail, at, lead}]}: the one play a person is on (sir, 29 Nov: one person, one play,
+    one offering at a time). The play that found them leads; a named account goes to its play; else the best match."""
     import playbook
     stored = _stored_links(db, run)
-    try:
-        fits = lead_fit.fits(db, run)
-    except Exception:
-        fits = {}
-    brief = briefs(db, run)
-    live = [p for p in rows if p["status"] == "live"]
     retired = {r["code"]: r["replaced_by"] for r in run(db, "SELECT code, replaced_by FROM plays WHERE status='retired'").fetchall()}
     rows = [p for p in rows if p["code"] not in retired]
     out = {}
@@ -254,27 +248,14 @@ def lead_lists(db, run, leads, rows, waiting=()):
         primary = playbook.play_of(l, rows)
         if primary and primary not in got:
             got[primary] = {"code": primary, "source": "match", "detail": "", "at": at}
-        fitting = {k for k, v in fits.get(lead_fit.person_key(l.get("company"), l.get("contact_name")), {}).items() if v.get("fit")}
-        words = playbook._words(" ".join(str(l.get(k) or "") for k in ("company", "category", "match_reason", "contact_title")))
-        country = _country(l.get("country"))
-        for p in live:
-            if p["code"] in got or p["service"] not in fitting or not (p["words"] & words):
-                continue
-            countries = {_country(c) for c in brief.get(p["code"], {}).get("countries", [])}
-            if country and countries and country not in countries:
-                continue
-            got[p["code"]] = {"code": p["code"], "source": "match", "detail": "", "at": at}
         order = [p["code"] for p in rows]
         items = sorted(got.values(), key=lambda x: order.index(x["code"]) if x["code"] in order else 99)
         lead = next((x for x in sorted(items, key=lambda x: x["at"]) if x["source"] in LEAD_SOURCES), None) \
             or next((x for x in items if x["source"] == "account"), None) \
             or next((x for x in items if x["code"] == primary), None) or (items[0] if items else None)
-        for x in items:
-            x["lead"] = x is lead
         if lead:
-            items.remove(lead)
-            items.insert(0, lead)
-        out[l["id"]] = items
+            lead["lead"] = True
+        out[l["id"]] = [lead] if lead else []
     return out
 
 
@@ -379,7 +360,13 @@ def search_play(server, code, want=None):
                 link(db, server.run, i, code, kind, label)
         steps.append({"label": label, "found": len(new)})
 
-    accounts = [a[0] for a in play["accounts_raw"] if a[0].strip().lower() not in have][:2]
+    # Named accounts: this play's own, and (for a team play) the named companies, looked up for this play's job titles
+    # until someone from that company is on this play.
+    with closing(server.connect()) as db:
+        here = {str(r["company"]).strip().lower() for r in server.run(db, "SELECT l.company FROM leads l JOIN pb_lead_play p ON p.lead_id=l.id WHERE p.play=?", (code,)).fetchall()}
+        owner = playbook.owner_play(db, server.run)
+        named = [a[0] for a in (next((p for p in _plays_raw(db, server.run) if p["code"] == owner), {}).get("accounts_raw", []))] if owner and owner != code else []
+    accounts = [a for a in dict.fromkeys([a[0] for a in play["accounts_raw"]] + named) if a.strip().lower() not in here][:2]
     for name in accounts:
         step(f"Named account: {name}", "account", {**base, "lookup_name": name, "keywords": "", "exclusions": ""}, 1, f"name:{code}")
     if len(ids) < want:
@@ -477,20 +464,24 @@ def draft_first_emails(server, limit=3):
 
 
 def draft_followups(server, limit=3):
-    """No reply 3 days after the first email: the agent drafts a follow-up in the same thread, for your approval."""
+    """Three emails, then stop (sir, 29 Nov): no reply 3 days after the first email, a follow-up; no reply 4 days after
+    that (day 7), a last short email closing the loop. Both in the same thread, for your approval. Then nothing more."""
     if not os.environ.get("GEMINI_API_KEY"):
         return 0
     import threads as threads_mod
+    now = datetime.now(timezone.utc)
+    rows = []
     with closing(server.connect()) as db:
-        since = (datetime.now(timezone.utc) - timedelta(days=threads_mod.FOLLOW_UP_DAYS)).isoformat()
-        rows = [dict(r) for r in server.run(db, """SELECT l.id, l.service FROM leads l WHERE l.review_decision='active' AND l.status<>'not_interested'
-            AND EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.channel='Email' AND g.label='First contact' AND g.state='done' AND g.updated_at<=?)
-            AND NOT EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.label='Follow-up')
-            AND NOT EXISTS (SELECT 1 FROM pb_replies r WHERE r.lead_id=l.id)""", (since,)).fetchall()]
+        for after, wait, purpose in (("First contact", threads_mod.FOLLOW_UP_DAYS, "Follow-up"), ("Follow-up", threads_mod.LAST_DAYS, "Last follow-up")):
+            since = (now - timedelta(days=wait)).isoformat()
+            rows += [{**dict(r), "purpose": purpose} for r in server.run(db, """SELECT l.id, l.service FROM leads l WHERE l.review_decision='active' AND l.status<>'not_interested'
+                AND EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.channel='Email' AND g.label=? AND g.state='done' AND g.updated_at<=?)
+                AND NOT EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.label=?)
+                AND NOT EXISTS (SELECT 1 FROM pb_replies r WHERE r.lead_id=l.id)""", (after, since, purpose)).fetchall()]
     done = 0
     for l in rows[:limit]:
         try:
-            server.ai_draft_lead(l["service"], l["id"], {"purpose": "Follow-up", "guidance": "Two or three lines, in the same thread: one new useful point, then the same easy question."})
+            server.ai_draft_lead(l["service"], l["id"], {"purpose": l["purpose"]})
             done += 1
         except Exception:
             continue

@@ -3,8 +3,8 @@
 Each seller has a profile (name, mailbox, title, signature, phone, LinkedIn), owns some plays, and connects their own
 Outlook mailbox (the same Microsoft sign-in as the main mailbox, plus Mail.ReadWrite so replies come back and follow-ups stay in one thread). A lead belongs
 to the seller of its leading play; every email to that person goes from that seller's mailbox, so nobody gets mail
-from two people. A new mailbox warms up first (no cold email), then sends 20 a day in week 1, 30 in week 2 and its
-daily maximum (50) from week 3. Replies and bounces are read from the seller's inbox; too many bounces pause the
+from two people. A new mailbox sends nothing until you start it (once SPF, DKIM and DMARC are set), then 10 a day in week 1,
+20 in week 2, 30 in week 3 and its daily maximum (40) after that: the warm-up for a new domain (sir, 29 Nov). Replies and bounces are read from the seller's inbox; too many bounces pause the
 mailbox on its own.
 """
 import json
@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 ACCOUNT_BASE = 1000  # outlook_account id of a seller's mailbox = ACCOUNT_BASE + seller id (1 is the main mailbox)
 STATES = ("warming", "ready", "paused")
-RAMP = ((7, 20), (14, 30))  # days since ready -> daily cap; then the seller's daily maximum
+RAMP = ((7, 10), (14, 20), (21, 30))  # new-domain warm-up (sir, 29 Nov): 10 a day in week 1, 20, 30, then the daily maximum (40)
 BOUNCE_LIMIT, BOUNCE_MIN_SENT = 0.02, 50
 REPLY_KINDS = ("positive", "not_now", "not_interested", "wrong_person", "out_of_office", "unsubscribe", "other")
 STOP_KINDS = ("not_interested", "unsubscribe")  # the lead is not written to again
@@ -35,7 +35,7 @@ def init(db, run, identity):
     run(db, f"""CREATE TABLE IF NOT EXISTS pb_sellers (
         id {identity} PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, title TEXT NOT NULL DEFAULT '',
         signature TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', linkedin TEXT NOT NULL DEFAULT '',
-        state TEXT NOT NULL DEFAULT 'warming', ready_at TEXT NOT NULL DEFAULT '', daily_max INTEGER NOT NULL DEFAULT 50,
+        state TEXT NOT NULL DEFAULT 'warming', ready_at TEXT NOT NULL DEFAULT '', daily_max INTEGER NOT NULL DEFAULT 40,
         note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
     run(db, "CREATE TABLE IF NOT EXISTS pb_play_seller (code TEXT PRIMARY KEY, seller_id BIGINT NOT NULL)")
     run(db, """CREATE TABLE IF NOT EXISTS pb_replies (
@@ -43,6 +43,9 @@ def init(db, run, identity):
         preview TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'other', reason TEXT NOT NULL DEFAULT '',
         bounce INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)""")
     run(db, "CREATE TABLE IF NOT EXISTS pb_inbox_read (seller_id BIGINT PRIMARY KEY, last_at TEXT NOT NULL)")
+    # When a seller answers a lead in Outlook (read from Sent Items): how fast positive replies get an answer.
+    run(db, """CREATE TABLE IF NOT EXISTS pb_answers (id TEXT PRIMARY KEY, seller_id BIGINT NOT NULL, lead_id BIGINT NOT NULL, sent_at TEXT NOT NULL)""")
+    run(db, "CREATE TABLE IF NOT EXISTS pb_sent_read (seller_id BIGINT PRIMARY KEY, last_at TEXT NOT NULL)")
     drop_first_seed(db, run)
 
 
@@ -127,6 +130,8 @@ def assign(db, run, code, who):
     if who in (None, "", "none"):
         run(db, "DELETE FROM pb_play_seller WHERE code=?", (code,))
         return None
+    if (run(db, "SELECT kind FROM plays WHERE code=?", (code,)).fetchone() or {"kind": ""})["kind"] == "owner":
+        raise ValueError("The owner play's emails go from your own mailbox, not a seller's.")
     seller = find(db, run, who)
     if not seller:
         raise ValueError("No seller by that name. Add them first.")
@@ -279,6 +284,47 @@ def classify(text, ask=None):
                  f"Reply: {json.dumps(text[:1500], ensure_ascii=False)}")
     kind = answer.get("kind") if isinstance(answer, dict) else None
     return (kind if kind in REPLY_KINDS else "other"), str((answer or {}).get("reason") or "")[:120]
+
+
+def read_sent(server, fetch=None):
+    """What each seller sent by hand from Outlook to a lead's thread (not the app's own sends). Returns how many were saved."""
+    import outlook
+    with closing(server.connect()) as db:
+        sellers = [dict(r) for r in server.run(db, "SELECT s.* FROM pb_sellers s JOIN outlook_account a ON a.id=? + s.id WHERE a.tested=1", (ACCOUNT_BASE,)).fetchall()]
+        threads, ours = {}, set()
+        for r in server.run(db, """SELECT q.conversation_id, q.graph_id, g.lead_id FROM outlook_queue q JOIN growth_items g ON g.id=q.item_id
+                                   WHERE q.conversation_id<>'' AND g.lead_id IS NOT NULL""").fetchall():
+            threads[r["conversation_id"]] = r["lead_id"]
+            ours.add(r["graph_id"])
+    saved = 0
+    for s in sellers:
+        with closing(server.connect()) as db:
+            row = server.run(db, "SELECT last_at FROM pb_sent_read WHERE seller_id=?", (s["id"],)).fetchone()
+        since = row["last_at"] if row else (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(timespec="seconds")
+        try:
+            if fetch:
+                messages = fetch(s, since)
+            else:
+                token = outlook.access_token(server, account_of(s["id"]))
+                query = "$top=50&$orderby=sentDateTime desc&$select=id,sentDateTime,conversationId&$filter=" + urllib.parse.quote(f"sentDateTime gt {since.replace('+00:00', 'Z')}")
+                _, data = outlook.http("https://graph.microsoft.com/v1.0/me/mailFolders/sentitems/messages?" + query, token=token, method="GET", extra=outlook.IMMUTABLE)
+                messages = data.get("value", [])
+        except Exception as exc:
+            logging.warning("Could not read %s's sent mail: %s", s["name"], type(exc).__name__)
+            continue
+        newest = since
+        with closing(server.connect()) as db, db:
+            for m in messages:
+                at = str(m.get("sentDateTime") or "").replace("Z", "+00:00")
+                newest = max(newest, at)
+                lead_id = threads.get(str(m.get("conversationId") or ""))
+                if lead_id is None or m.get("id") in ours:
+                    continue
+                if server.run(db, "INSERT INTO pb_answers (id, seller_id, lead_id, sent_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING id",
+                              (str(m.get("id"))[:300], s["id"], lead_id, at)).fetchone():
+                    saved += 1
+            server.run(db, "INSERT INTO pb_sent_read (seller_id, last_at) VALUES (?, ?) ON CONFLICT(seller_id) DO UPDATE SET last_at=excluded.last_at", (s["id"], newest))
+    return saved
 
 
 def read_inboxes(server, ask=None, fetch=None):

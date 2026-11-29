@@ -88,11 +88,33 @@ class CleanPlaysTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 playbook.set_status(db, server.run, code, "live")  # no "who buys" yet
             playbook.edit_play(db, server.run, code, {"who": "Precast plant heads", "trigger": "New plant lines", "proof": "Hyderabad test", "offer": "Free POC on one element"})
+            with self.assertRaises(ValueError) as too_many:
+                playbook.set_status(db, server.run, code, "live")  # 15 sample plays run: at most 3 at a time
+            self.assertIn("Pause one first", str(too_many.exception))
+            server.run(db, "UPDATE plays SET status='paused' WHERE code<>?", (code,))
             playbook.set_status(db, server.run, code, "live")
             p = self.play(db, code)
             self.assertEqual((p["status"], p["who"], p["trigger"], p["proof"], p["offer"]), ("live", "Precast plant heads", "New plant lines", "Hyderabad test", "Free POC on one element"))
             with self.assertRaises(ValueError):
                 playbook.edit_play(db, server.run, code, {"offering": "Nothing"})
+
+    def test_named_accounts_live_on_the_owner_play_which_sends_from_your_mailbox(self):
+        import sellers
+        with closing(server.connect()) as db, db:
+            self.assertEqual(playbook.owner_play(db, server.run), "")
+            playbook.add_named_account(db, server.run, {"add": "Sobha Limited", "city": "Bengaluru"})
+            code = playbook.owner_play(db, server.run)
+            p = self.play(db, code)
+            self.assertEqual((p["kind"], p["status"]), ("owner", "draft"))
+            self.assertEqual(play_engine.briefs(db, server.run)[code]["roles"][:2], ["Managing Director", "CEO"])
+            self.assertEqual([(a["name"], a["play"], a["owner"]) for a in playbook.named_accounts(db, server.run)], [("Sobha Limited", code, True)])
+            playbook.add_named_account(db, server.run, {"add": "Prestige Group"})
+            self.assertEqual(playbook.owner_play(db, server.run), code)  # one owner play
+            m = sellers.add(db, server.run, {"name": "Mirah Sen", "email": "mirah.s@voxel1.ai"})
+            with self.assertRaises(ValueError):
+                sellers.assign(db, server.run, code, m["id"])  # owner emails go from your mailbox
+            server.run(db, "UPDATE plays SET status='paused'")
+            playbook.set_status(db, server.run, code, "live")  # the owner play does not count towards the 3
 
     def test_retiring_a_play_moves_its_leads(self):
         with closing(server.connect()) as db, db:
