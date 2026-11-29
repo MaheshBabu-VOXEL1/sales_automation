@@ -43,7 +43,7 @@ RULE = {r["key"]: r for r in RULES}
 STEPS = [
     ("Warm up", [("Weekly", "The play's posts reach their feed", "One post a week on the play's topics, in the content mix.", "Agent writes · you approve", "Content", "content"),
                  ("Day 0", "Like or comment on their company's posts", "Before the first email, so the name is familiar.", "Team", "Outreach → LinkedIn", "emails:linkedin")]),
-    ("Finding them", [("Schedule", "Lead search", "On the play's schedule (Search tab): its brief, its named accounts first, the number of people you set.", "Agent", "Leads", "leads"),
+    ("Finding them", [("Schedule", "Lead search", "On the play's schedule (Setup tab): its brief, its named accounts first, the number of people you set.", "Agent", "Leads", "leads"),
                       ("Same day", "Approve or reject each person", "Only approved people are written to.", "You", "Leads → To review", "leads")]),
     ("Reach out", [("Day 0", "First email with the play's offer", "Drafted as soon as you approve the lead; from the play's seller (the owner play: from you).", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
                    ("Day 0", "LinkedIn connect", "Same day as the first email, when they have a profile; the message waits until they accept.", "Team", "Outreach → LinkedIn", "emails:linkedin"),
@@ -636,6 +636,9 @@ def prompt(context, history, text):
             "When they ask what to do next or how things are going, use context.waiting_for_owner, context.results and context.where (the screen they are on), "
             "name the most important one or two things, and open the screen for the first one. "
             "Approving, sending, posting and deleting stay with the owner: open the screen where they tap it instead. "
+            "context.on_screen_now has how many items each screen holds right now (the same numbers the owner sees). Check it before you answer or open anything: "
+            "never open a screen that has 0; say it is empty and name what is waiting instead (the screens with the most items for the owner), and open that one. "
+            "Use these numbers when the owner asks how many of something there are. "
             "Only add what the owner asked for, with the details they gave; never invent emails, phones or dates. "
             "NEW PLAYS ARE YOUR JOB (sir, 27 Nov): when the owner describes a market, a kind of project or company, or says to go after "
             "something or to start a new play, design the whole play yourself and add it in the same answer with add_play. Never ask the "
@@ -693,6 +696,7 @@ def chat(db, run, payload, waiting, ask=ask_gemini):
     text = payload.get("text") if isinstance(payload, dict) else None
     files = chat_files(payload) if isinstance(payload, dict) else []
     where = {k: str(v)[:80] for k, v in (payload.get("where") or {}).items() if k in ("screen", "play", "tab", "lead")} if isinstance(payload, dict) and isinstance(payload.get("where"), dict) else {}
+    counts = {str(k)[:40]: int(v) for k, v in (payload.get("counts") or {}).items() if isinstance(v, int) and not isinstance(v, bool)} if isinstance(payload, dict) and isinstance(payload.get("counts"), dict) else {}
     opened = None
     text = text.strip() if isinstance(text, str) else ""
     if (not text and not files) or len(text) > TEXT_MAX:
@@ -714,7 +718,7 @@ def chat(db, run, payload, waiting, ask=ask_gemini):
                    "plays": [{k: p[k] for k in ("code", "name", "offer", "status")} | {"accounts": [f"{a['name']} ({a['stage']})" for a in p["accounts"]]} for p in current],
                    "waiting_for_owner": waiting, "rules": [f"[{r['key']}] {r['area']} · {r['label']}: {r['value'] or '(none)'}{'' if r['on'] else ' (switched off)'}" for r in rules(db, run) if r["kind"] != "fixed"],
                    "play_numbers": play_links(db, run)["play_stats"], "recent": [f"{f['what']} {f['detail']}".strip() for f in feed(db, run, 15)],
-                   "where": where, "results": _results_brief(db, run), "named_accounts": [a["name"] for a in named_accounts(db, run)][:30]}
+                   "where": where, "on_screen_now": counts, "results": _results_brief(db, run), "named_accounts": [a["name"] for a in named_accounts(db, run)][:30]}
         history = [f"{m['role']}: {m['text']}" for m in messages(db, run, 12)[:-1]]
         try:
             attached = f"\n(I attached {len(files)} file(s): {', '.join(f['name'] for f in files)}. Read them and use what they show.)" if files else ""

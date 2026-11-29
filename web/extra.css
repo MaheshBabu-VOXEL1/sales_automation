@@ -2550,3 +2550,28 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
   .pb-dock { left: calc(50% + 105px); width: min(900px, calc(100% - 210px)); }
   .own-dock { margin-left: 210px; }
 }
+/* Open Fold, from sir's screenshot (29 Nov): logo above the menu, the title over the content, no tick, no back links, tighter rows */
+@media (min-width: 700px) {
+  html body .topbar .tb, html body:has(.rf) .topbar .tb { margin-left: 0 !important; max-width: none !important; padding-left: 0 !important; }
+  html body .topbar .hamb { width: 210px !important; justify-content: flex-start !important; padding-left: 16px !important; border-radius: 0 !important; flex: none; }
+  aside.drawer .secnav .sec svg, aside.drawer .secnav .sec[aria-current="page"] svg { display: none !important; }
+  .main .pb-back[data-view] { display: none !important; }
+  aside.drawer .secnav .sec { height: 38px !important; }
+  aside.drawer .secnav .sec.sub { height: 32px !important; }
+}
+@media (min-width: 700px) {
+  aside.drawer .drawer-link { margin: 0 !important; height: 34px !important; padding: 0 16px !important; border: 0 !important; font-size: 13.5px !important; font-weight: 500 !important; display: flex !important; align-items: center; }
+  aside.drawer .secnav { margin-bottom: 8px !important; border-bottom: .5px solid rgba(60,60,67,.18); padding-bottom: 8px !important; }
+}
+
+/* A play's sections (sir, 29 Nov: "how to identify what comes under which section?"): each section is a card with a
+   real title; field names stay small and grey; a row of links on top jumps to each section. */
+.pbx .px-card { margin-bottom: 14px; }
+.pbx .px-card > .px-phase:first-child { display: flex; align-items: center; justify-content: space-between; font-size: 16px !important; font-weight: 600 !important; letter-spacing: 0 !important; text-transform: none !important; color: #18181b !important; padding-bottom: 10px; margin-bottom: 10px !important; border-bottom: 1px solid #f0f0f2; }
+.pbx .px-card > .px-phase:first-child .px-em { font-size: 13.5px; font-weight: 600; }
+.pbx .px-card .px-kv small { font-size: 12.5px; font-weight: 500 !important; color: #71717a; text-transform: none; letter-spacing: 0; }
+.pbx .px-card > .px-hint:first-of-type { margin-top: -4px; }
+.pbx .px-jump { display: flex; gap: 6px; overflow-x: auto; margin: 0 0 12px; padding-bottom: 2px; scrollbar-width: none; }
+.pbx .px-jump::-webkit-scrollbar { display: none; }
+.pbx .px-jump button { flex: none; font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid #e4e4e7; background: #fff; color: #3f3f46; cursor: pointer; }
+.pbx .px-card[id^="px-sec-"] { scroll-margin-top: 72px; }

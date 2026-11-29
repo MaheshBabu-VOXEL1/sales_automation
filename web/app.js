@@ -1170,9 +1170,9 @@ function pxBriefTab(p, st, part = "all") {
   const numbers = `<div class="px-card"><div class="px-fun"><span><b>${st.leads}</b>Leads</span><span><b>${st.drafts}</b>${st.drafts === 1 ? "Email" : "Emails"} waiting</span><span><b>${st.sent}</b>${st.sent === 1 ? "Email" : "Emails"} sent</span><span><b>${st.meetings}</b>${st.meetings === 1 ? "Meeting" : "Meetings"}</span></div></div>
     <div class="px-card"><div class="px-phase" style="margin:0">Where leads came from</div>${pxChart(st)}<p class="px-hint">${esc(hint)}</p></div>`;
   if (part === "numbers") return numbers;
-  return `${S.pxCardEdit === p.code ? pxCardForm(p) : `<div class="px-card"><div class="px-phase" style="margin:0">The play <button type="button" class="px-em" data-act="px-card-edit">Edit</button></div>
+  return `${S.pxCardEdit === p.code ? pxCardForm(p) : `<div class="px-card" id="px-sec-play"><div class="px-phase" style="margin:0">The play <button type="button" class="px-em" data-act="px-card-edit">Edit</button></div>
       ${[["Who buys", p.who], ["Why they buy now", p.trigger], ["What we offer", p.offer], ["Proof we show", p.proof], ["Channels", channels]].map(([k, v]) => `<div class="px-kv"><small>${k}</small><p${v ? "" : ' class="px-miss"'}>${v ? esc(v) : "Not written yet"}</p></div>`).join("")}</div>`}
-    ${p.kind !== "owner" && (S.pb?.sellers || []).length ? `<div class="px-kv"><small>Seller · emails go from their mailbox</small><div class="px-chips">${S.pb.sellers.map((s) => `<button type="button" class="px-chip px-pick${S.pb.play_sellers?.[p.code] === s.id ? " on" : ""}" data-act="px-seller" data-code="${esc(p.code)}" data-id="${s.id}" aria-pressed="${S.pb.play_sellers?.[p.code] === s.id}" data-busy="…">${esc(s.name)}</button>`).join("")}</div></div>` : ""}${part === "all" ? numbers : ""}`;
+    ${p.kind !== "owner" && (S.pb?.sellers || []).length ? `<div class="px-card" id="px-sec-sends"><div class="px-phase" style="margin:0">Who sends</div><p class="px-hint">The play's emails go from this person's mailbox.</p><div class="px-chips">${S.pb.sellers.map((s) => `<button type="button" class="px-chip px-pick${S.pb.play_sellers?.[p.code] === s.id ? " on" : ""}" data-act="px-seller" data-code="${esc(p.code)}" data-id="${s.id}" aria-pressed="${S.pb.play_sellers?.[p.code] === s.id}" data-busy="…">${esc(s.name)}</button>`).join("")}</div></div>` : ""}${part === "all" ? numbers : ""}`;
 }
 function pxCardForm(p, isNew = false) {
   const f = (k, label, v, rows = 2, ph = "") => `<label class="px-field"><small>${label}</small><textarea id="px-c-${k}" rows="${rows}" maxlength="${k === "name" ? 200 : 400}" placeholder="${esc(ph)}">${esc(v || "")}</textarea></label>`;
@@ -1214,7 +1214,7 @@ function pxSearchTab(p, part = "all") {
   const chips = (list, x) => list.length ? `<div class="px-chips">${list.map((v) => `<span class="px-chip${x ? " x" : ""}">${esc(v)}</span>`).join("")}</div>` : `<p>None</p>`;
   const size = b.size_min && b.size_max ? `${b.size_min.toLocaleString("en-US")} to ${b.size_max.toLocaleString("en-US")} staff` : b.size_min ? `${b.size_min.toLocaleString("en-US")} staff or more` : b.size_max ? `Up to ${b.size_max.toLocaleString("en-US")} staff` : "Any size";
   const by = b.by === "you" ? `Edited by you on ${pxDm(b.updated_at)}.` : b.by === "agent" ? `Written by the agent from the play's offer on ${pxDm(b.updated_at)}.` : "A first version from the play's name; the agent rewrites it shortly.";
-  const card = S.pbBriefEdit === p.code ? pxBriefEdit(p) : `<div class="px-card"><div class="px-phase" style="margin:0">Who we look for <button type="button" class="px-em" data-act="px-brief-edit">Edit</button></div>
+  const card = S.pbBriefEdit === p.code ? pxBriefEdit(p) : `<div class="px-card" id="px-sec-who"><div class="px-phase" style="margin:0">Who we look for <button type="button" class="px-em" data-act="px-brief-edit">Edit</button></div>
     <div class="px-kv"><small>Countries</small>${chips(b.countries)}</div>
     <div class="px-kv"><small>Company words</small>${chips(b.words)}</div>
     ${b.more_words.length ? `<div class="px-kv"><small>Related words, used when the search runs dry</small>${chips(b.more_words)}</div>` : ""}
@@ -1235,7 +1235,7 @@ function pxSearchTab(p, part = "all") {
   const chip = (k, v, label, on) => `<button type="button" class="px-chip px-pick${on ? " on" : ""}" data-act="px-sched" data-code="${esc(p.code)}" data-k="${k}" data-v="${v}" aria-pressed="${on}" data-busy="…">${label}</button>`;
   const perWeek = p.per_week || 0, perSearch = p.per_search || 0;
   const weekly = perWeek ? perWeek * (perSearch || sc.per_search) : sc.per_search;
-  const sched = `<div class="px-card"><div class="px-phase" style="margin:0">Schedule</div>
+  const sched = `<div class="px-card" id="px-sec-schedule"><div class="px-phase" style="margin:0">Schedule</div>
     <div class="px-kv"><small>How often it searches</small><div class="px-chips">${chip("per_week", 0, "Takes turns", !perWeek)}${[1, 2, 3, 5, 7].map((n) => chip("per_week", n, n === 7 ? "Every day" : `${n}× a week`, perWeek === n)).join("")}</div></div>
     <div class="px-kv"><small>People per search</small><div class="px-chips">${chip("per_search", 0, `Usual (${r.each || 5})`, !perSearch)}${[3, 5, 10, 15, 20].map((n) => chip("per_search", n, String(n), perSearch === n)).join("")}</div></div>
     <p class="px-hint">${p.status !== "live" ? "Starts when the play runs. " : ""}About ${weekly} new ${weekly === 1 ? "person" : "people"} a week${perWeek ? "" : ", when its turn comes (every running play searches at least once a week)"}.</p></div>`;
@@ -1313,7 +1313,9 @@ function pbPlayScreen(p) {
   const OLD = { brief: "setup", search: "setup", steps: "setup", leads: "people" }, want = OLD[S.pbPtab] || S.pbPtab;
   const tab = ["results", "setup", "people", "posts"].includes(want) ? want : p.status === "draft" ? "setup" : "results", st = pbStats(p.code);
   const body = tab === "results" ? lnResults(p) + `<div class="px-phase">Numbers</div>` + pxBriefTab(p, st, "numbers")
-    : tab === "setup" ? pxBriefTab(p, st, "setup") + pxSearchTab(p, "setup") + `<div class="px-phase">What happens to each lead</div>` + pxStepsTab(p)
+    : tab === "setup" ? `<nav class="px-jump" aria-label="Sections">${[["play", "The play"], ...(p.kind !== "owner" && (S.pb?.sellers || []).length ? [["sends", "Who sends"]] : []), ["schedule", "Schedule"], ["who", "Who we look for"], ["steps", "Each lead"]]
+        .map(([id, label]) => `<button type="button" data-act="px-jump" data-to="px-sec-${id}">${label}</button>`).join("")}</nav>`
+      + pxBriefTab(p, st, "setup") + pxSearchTab(p, "setup") + `<div class="px-card" id="px-sec-steps"><div class="px-phase" style="margin:0">What happens to each lead</div>${pxStepsTab(p)}</div>`
     : tab === "people" ? pxLeadsTab(p, st) + pxSearchTab(p, "runs") : pxPostsTab(p);
   const seller = p.kind === "owner" ? "Emails go from you" : (S.pb?.sellers || []).find((x) => x.id === S.pb?.play_sellers?.[p.code])?.name;
   return `<div class="pbx px-scr"><button type="button" class="px-back" data-act="pb-play-close">‹ Plays</button><h2 class="px-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>
@@ -1593,6 +1595,20 @@ function pbDock() {
   document.documentElement.style.setProperty("--pb-dock-h", `${dock.offsetHeight}px`);
 }
 // Talk to the agent and let it take you around the app (sir, 29 Nov: "I might as well use AI to help me use the app").
+// What each screen holds right now, counted the way the screens count (sir, 29 Nov: the agent opened an empty
+// To review screen). The agent gets these with every message, and the app will not open an empty screen.
+function appCounts() {
+  const leads = mergedLeads(), prev = S.lf, nLeads = (f) => { S.lf = f; const n = leads.filter(leadFilter).length; S.lf = prev; return n; };
+  const o = outreachData(), posts = S.growth?.own_posts || [], li = S.pb?.linkedin?.items || [];
+  const replies = (S.pb?.replies || []).filter((x) => !x.bounce), threads = Object.values(S.pb?.threads || {});
+  return { leads_review: nLeads("active"), leads_approved: nLeads("approved"), named_accounts: (S.pb?.named_accounts || []).length,
+    emails_approve: o.waiting.length, emails_going: o.going.length, emails_sent: o.sent.length, replies: replies.length,
+    positive_replies_to_answer: threads.filter((t) => String(t.status).startsWith("Answer")).length,
+    linkedin: li.filter((x) => x.stage !== "skipped").length, whatsapp: o.waTodo.length, calls: o.callTodo.length,
+    posts: posts.filter((p) => p.state === "draft").length, posts_scheduled: posts.filter((p) => p.state === "approved").length,
+    ads: posts.filter((p) => p.ad?.on).length, events: (S.pb?.events || []).filter((e) => !["done", "skipped"].includes(e.status)).length,
+    clients: (S.pb?.clients || []).length, playbook: (S.pb?.plays || []).length };
+}
 function agentWhere() {
   const l = S.leadOpen && mergedLeads().find((x) => x.id === S.leadOpen);
   return { screen: S.page !== "service" ? S.page : [section(), subOf(), S.subTab].filter(Boolean).join(" / "), play: S.pbPlay || "", tab: S.pbPtab || "", lead: l ? `${l.contact_name || ""} ${l.company}`.trim() : "" };
@@ -1611,6 +1627,10 @@ function agentOpen(o) {
     ai_answers: () => go("visibility", "answers"), answer_pages: () => go("visibility", "pages"), events: () => go("events"),
     outlook: () => go("overview", null, { page: "outlook" }), sales_team: () => go("overview", null, { page: "team" }) };
   if (!T[o.screen]) return;
+  const n = appCounts()[o.screen];
+  if (n === 0 && ["leads_review", "emails_approve", "emails_going", "posts", "replies", "linkedin", "whatsapp", "calls"].includes(o.screen)) {
+    pbMicSay("That screen is empty right now, so I stayed here."); return;
+  }
   T[o.screen](); S.pbChat = false; window.scrollTo({ top: 0 }); render();
 }
 const pbVoiceOn = () => { try { return localStorage.getItem("pbVoice") === "1"; } catch { return false; } };
@@ -1651,6 +1671,12 @@ async function pbListen() {
       for (const r of e.results) { if (r.isFinal) fin += r[0].transcript; else mid += r[0].transcript; }
       if (fin.trim()) S.pbHeard = [S.pbHeard, fin.trim()].filter(Boolean).join(" ");
       input.value = [S.pbHeard, fin.trim() ? "" : mid.trim()].filter(Boolean).join(" ");
+      // Ending with "send" (or "send it", "send now") sends it, without the word.
+      const said = fin.trim() && S.pbHeard.match(/^(.*?)[\s,.]*\b(send it|send now|send)[.!]?$/i);
+      if (said) {
+        pbStopListening(); S.pbSpoken = true; input.value = "";
+        if (said[1].trim()) pbSay(said[1].trim());
+      }
     };
     rec.onerror = (e) => {
       if (["no-speech", "aborted"].includes(e.error)) return;  // a pause, or our own stop: keep going
@@ -1715,7 +1741,7 @@ async function pbSay(text) {
   pbDock();
   const spoken = S.pbSpoken; S.pbSpoken = false;
   try {
-    S.pb = await api("/api/playbook/chat", { method: "POST", body: JSON.stringify({ text, files, where: agentWhere() }) });
+    S.pb = await api("/api/playbook/chat", { method: "POST", body: JSON.stringify({ text, files, where: agentWhere(), counts: appCounts() }) });
     const reply = [...(S.pb.messages || [])].reverse().find((m) => m.role === "agent");
     if (reply && (spoken || pbVoiceOn())) pbSpeak(reply.text);
     if (S.pb.open) { const o = S.pb.open; delete S.pb.open; agentOpen(o); }
@@ -3856,6 +3882,7 @@ async function act(el) {
     case "perf-post": { const p = (S.growth.own_posts || []).find((x) => x.id === d.id); if (!p) return; S.view = "content"; S.sub = "posts"; S.feedTab = ownTab(p); S.feedTarget = "all"; S.ownCur = p.id; window.scrollTo({ top: 0 }); render(); return; }
     case "px-retired": S.pxRetired = !S.pxRetired; render(); return;
     case "px-fold": S[d.k] = !S[d.k]; render(); return;
+    case "px-jump": document.getElementById(d.to)?.scrollIntoView({ behavior: "smooth", block: "start" }); return;
     case "px-card-edit": S.pxCardEdit = S.pbPlay; S.pxCardOff = null; render(); $("px-c-who")?.focus(); return;
     case "px-card-cancel": S.pxCardEdit = null; render(); return;
     case "px-new": S.pxNew = true; S.pxCardOff = null; render(); $("px-c-name")?.focus(); return;

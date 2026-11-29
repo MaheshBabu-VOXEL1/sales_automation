@@ -97,11 +97,12 @@ class PlaybookTests(unittest.TestCase):
             return {"reply": "R2's results are on its Results tab.", "actions": [{"type": "open", "screen": "play", "play": "R2", "tab": "results"},
                                                                                {"type": "open", "screen": "not_a_screen"}]}
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
-            out = playbook.chat(self.db, run, {"text": "show me how R2 is doing", "where": {"screen": "overview", "evil": "x"}}, {}, ask=ask)
+            out = playbook.chat(self.db, run, {"text": "show me how R2 is doing", "where": {"screen": "overview", "evil": "x"}, "counts": {"leads_review": 0, "posts": 6, "bad": "x"}}, {}, ask=ask)
         self.assertEqual(out["open"], {"screen": "play", "play": "R2", "tab": "results", "lead": ""})  # the app goes there
         self.assertIn("named_accounts", seen["prompt"])  # every screen it can open
         self.assertIn("Three emails, then stop", seen["prompt"])  # how the app works
         self.assertIn('"where": {"screen": "overview"}', seen["prompt"])  # and where the owner is
+        self.assertIn('"on_screen_now": {"leads_review": 0, "posts": 6}', seen["prompt"])  # and what each screen holds now
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
             out = playbook.chat(self.db, run, {"text": "hello"}, {}, ask=lambda p: {"reply": "Hi", "actions": [{"type": "open", "screen": "nowhere"}]})
         self.assertNotIn("open", out)  # an unknown screen is ignored
