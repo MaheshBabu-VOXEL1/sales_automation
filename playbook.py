@@ -121,7 +121,6 @@ def plays(db, run):
 
 
 # ---------- A play is planned (sir, 28 Nov): its card, its status, its chosen accounts ----------
-MAX_RUNNING = 3
 PLAY_CARD = ("who", "trigger", "proof")  # who buys; what makes them buy now; the proof we show
 STATUSES = ("draft", "live", "paused", "retired")
 ACCOUNT_SOURCES = ("you", "agent", "lead", "start")
@@ -221,11 +220,6 @@ def set_status(db, run, code, status, into=""):
         run(db, "DELETE FROM pb_play_seller WHERE code=?", (row["code"],))
     elif status == "live" and row["status"] == "draft" and not (row["who"] if "who" in row.keys() else ""):
         raise ValueError("Say who buys in this play before you start it (Edit the card).")
-    if status == "live" and row["status"] != "live" and (row["kind"] if "kind" in row.keys() else "") != "owner":
-        # At most 3 team plays at once (sir, 29 Nov): more splits the leads, and none reaches 30 emails soon enough to judge.
-        running = run(db, "SELECT COUNT(*) AS n FROM plays WHERE status='live' AND COALESCE(kind, '')<>'owner'").fetchone()["n"]
-        if running >= MAX_RUNNING:
-            raise ValueError(f"{running} plays are running. Pause one first: {MAX_RUNNING} at a time lets each reach 30 emails soon enough to judge it.")
     run(db, "UPDATE plays SET status=?, replaced_by=?, updated_at=? WHERE code=?", (status, into if status == "retired" else "", stamp(), row["code"]))
     return status
 
