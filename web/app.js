@@ -1134,7 +1134,7 @@ function pxPlayList(plays) {
   const group = (st) => plays.filter((p) => p.status === st);
   const sec = (st, title, hint) => group(st).length ? `<div class="px-phase">${title} · ${group(st).length}</div>${hint ? `<p class="px-hint">${hint}</p>` : ""}<div class="pl-group">${group(st).map(pbPlay).join("")}</div>` : "";
   const retired = group("retired");
-  if (S.pxNew) return `<div class="pbx px-list">${pxCardForm({ name: "", offering: "", who: "", trigger: "", offer: "", proof: "", channels: "Email · LinkedIn" }, true)}</div>`;
+  if (S.pxNew) return `<div class="pbx px-list">${pxCardForm({ name: "", offering: "", who: "", trigger: "", offer: "", proof: "", channels: "Email" }, true)}</div>`;
   const paused = group("paused");
   const fold = (list, key, title, sub) => list.length ? `<button type="button" class="px-row px-fold" data-act="px-fold" data-k="${key}" aria-expanded="${!!S[key]}"><span class="px-m"><b>${title} · ${list.length}</b><small>${sub}</small></span><span class="px-chev">${S[key] ? "⌃" : "›"}</span></button>${S[key] ? `<div class="pl-group">${list.map(pbPlay).join("")}</div>` : ""}` : "";
   return `<div class="pbx px-list"><div class="pl-head"><b>${plays.filter((p) => p.status !== "retired").length} plays</b><button type="button" class="px-btn px-newbtn" data-act="px-new">+ New play</button></div>
