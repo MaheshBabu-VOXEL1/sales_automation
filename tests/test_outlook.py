@@ -237,3 +237,16 @@ class SenderSettingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SignatureTest(unittest.TestCase):
+    """The seller's signature sits under 'Kind regards,' and above the opt-out line, with the name once (sir, 29 Nov)."""
+
+    def test_signature_goes_above_the_opt_out_line(self):
+        import outlook
+        seller = {"name": "Mirah S", "signature": "Mirah S\nVoxel1\n+91 81438 84043\nmirah.s@voxel1.ai\nwww.voxel1.com"}
+        body = "Dear Mr. Ravi,\n\nWould a free review be of interest?\n\nKind regards,\nMirah\n\nIf you would rather not hear from us, reply and we will not contact you again."
+        out = outlook.with_signature(None, None, body, seller)
+        self.assertIn("Kind regards,\nMirah S\nVoxel1\n+91 81438 84043\nmirah.s@voxel1.ai\nwww.voxel1.com\n\nIf you would rather not hear from us", out)
+        self.assertEqual(out.count("Mirah"), 1)  # the name once
+        self.assertEqual(outlook.with_signature(None, None, out, seller), out)

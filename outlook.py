@@ -239,7 +239,17 @@ def with_signature(db, run, body, seller=None):
     if seller:
         import sellers
         sig = sellers.signature(seller)
-        return body if sig in body else body.rstrip() + "\n\n" + sig
+        if sig in body:
+            return body
+        # The signature goes under "Kind regards," and above the opt-out line, with the seller's name once
+        # (sir, 29 Nov: name, phone, email and website; no image).
+        head, mark, tail = body.partition("If you would rather not hear from us")
+        lines = head.rstrip().split("\n")
+        if lines and lines[-1].strip().rstrip(",") in (seller["name"], seller["name"].split()[0], "The Voxel1 team"):
+            lines.pop()
+        head = "\n".join(lines).rstrip()
+        joined = head + ("\n" if head.endswith(",") else "\n\n") + sig
+        return joined + ("\n\n" + mark + tail if mark else "")
     try:
         import playbook
         on, footer = playbook.rule(db, run, "footer")

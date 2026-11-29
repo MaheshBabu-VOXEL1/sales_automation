@@ -462,7 +462,7 @@ def draft_first_emails(server, limit=3):
         except Exception:
             writer = None
         if writer:
-            guidance = f"Write as {writer['name']}{', ' + writer['title'] if writer['title'] else ''} at Voxel1, in the first person; sign off with '{writer['name'].split()[0]}' only (the signature is added). "
+            guidance = f"Write as {writer['name']}{', ' + writer['title'] if writer['title'] else ''} at Voxel1, in the first person; end with 'Kind regards,' only (the name and signature are added). "
         if p:
             guidance += f"Play {p['code']}: {p['name']}. Offer to make: {p['offer']}."
             title = post_titles.get(lead_play["detail"]) if lead_play["source"] == "post" else None
