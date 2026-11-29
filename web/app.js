@@ -1607,19 +1607,35 @@ function pbSpeak(text) {
   window.speechSynthesis.speak(u);
 }
 const PB_REC = window.SpeechRecognition || window.webkitSpeechRecognition;
-function pbListen() {
-  if (!PB_REC) return;
+// The mic says what is wrong instead of blinking forever (sir, 29 Nov: "the mic just blinks and nothing happens").
+const PB_MIC_ERR = { "no-speech": "I didn't hear anything. Tap the mic and speak.", "audio-capture": "No microphone was found on this device.",
+  "not-allowed": "The microphone is blocked for this site. Tap the lock next to the address, then Permissions, and allow the microphone.",
+  "service-not-allowed": "This browser doesn't allow speech recognition. Open the app in Chrome, or use the mic on your keyboard.",
+  network: "Speech recognition needs the internet. Check the connection and try again." };
+async function pbListen() {
+  const input = $("pb-in"), mic = $("pb-mic");
   if (S.pbRec) { S.pbRec.stop(); return; }
-  const rec = new PB_REC(), input = $("pb-in"), mic = $("pb-mic"), before = input.value;
+  if (!PB_REC) { notice("This browser can't listen. Use the mic on your keyboard instead."); input.focus(); return; }
+  // Ask for the microphone first: this brings up the browser's permission prompt reliably.
+  try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((t) => t.stop()); }
+  catch (err) { notice(err?.name === "NotAllowedError" ? PB_MIC_ERR["not-allowed"] : PB_MIC_ERR["audio-capture"]); return; }
+  const rec = new PB_REC(), before = input.value, hint = input.placeholder;
   rec.lang = "en-IN"; rec.interimResults = true; rec.continuous = false;
-  let said = "";
-  rec.onresult = (e) => { said = [...e.results].map((r) => r[0].transcript).join(" "); input.value = (before ? before + " " : "") + said; };
-  rec.onerror = (e) => { if (e.error === "not-allowed") notice("Allow the microphone for this site to talk to the agent."); };
-  rec.onend = () => { S.pbRec = null; mic.setAttribute("aria-pressed", "false"); mic.classList.remove("on");
+  let said = "", started = false, ended = false;
+  const finish = () => { if (ended) return; ended = true; clearTimeout(watch); clearTimeout(limit); S.pbRec = null; input.placeholder = hint;
+    mic.setAttribute("aria-pressed", "false"); mic.classList.remove("on");
     if (said.trim()) { S.pbSpoken = true; const v = input.value; input.value = ""; pbSay(v); } };
+  rec.onstart = () => { started = true; input.placeholder = "Listening… speak now"; };
+  rec.onresult = (e) => { said = [...e.results].map((r) => r[0].transcript).join(" "); input.value = (before ? before + " " : "") + said; };
+  rec.onerror = (e) => { if (e.error !== "aborted") notice(PB_MIC_ERR[e.error] || `The mic stopped (${e.error}). Try again, or use the mic on your keyboard.`); };
+  rec.onend = finish;
+  // Some browsers have the feature but never start it: give up after 5 seconds and say so.
+  const watch = setTimeout(() => { if (started) return; try { rec.abort(); } catch {} finish();
+    notice("Listening didn't start in this browser. Open the app in Chrome, or use the mic on your keyboard."); }, 5000);
+  const limit = setTimeout(() => { try { rec.stop(); } catch {} }, 20000);
   S.pbRec = rec; S.pbChat = true; pbDock(); mic.setAttribute("aria-pressed", "true"); mic.classList.add("on");
   window.speechSynthesis?.cancel();
-  rec.start();
+  try { rec.start(); } catch (err) { finish(); notice(`The mic couldn't start (${err?.name || "error"}). Try again, or use the mic on your keyboard.`); }
 }
 // Screenshots and files in the chat (sir, 29 Nov): up to 4; pictures are made smaller here before they are sent.
 const PB_FILE_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf", "text/plain", "text/csv"];
