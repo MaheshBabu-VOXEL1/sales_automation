@@ -1335,7 +1335,7 @@ function pxLeadPlays(l) {
     ${open ? `<div class="pb-chips">${plays.filter((q) => q.code !== x?.code).map((q) => `<button type="button" class="pb-chipb" data-act="lead-move" data-id="${l.id}" data-code="${esc(q.code)}" data-busy="…">${esc(q.code)} · ${esc(q.name)}</button>`).join("")}</div>` : ""}
   </div></div>`;
 }
-const PB_TABS = [["wait", "To approve"], ["plays", "Plays"]];
+const PB_TABS = [["plays", "Plays"]];  // To approve is its own screen, opened from the count on the top bar (sir, 30 Nov)
 // Review all: one item at a time, full view, Reject or Approve, the next opens; done in a few minutes (sir, 27 Nov 2026).
 function pbReview() {
   const skip = S.revSkip || [], list = pbWaiting().filter((w) => !w.c && !skip.includes(w.key));
@@ -1363,11 +1363,11 @@ function pbReview() {
 function playbookPage() {
   if (S.review) return pbReview();
   const pb = S.pb || { plays: [], feed: [] }, waiting = pbWaiting();
-  const tab = PB_TABS.some(([id]) => id === S.pbTab) ? S.pbTab : waiting.length ? "wait" : "plays";
+  const tab = S.pbTab === "wait" ? "wait" : "plays";
   const goalRule = (pb.rules || []).find((r) => r.key === "goal_projects");
   const goal = Number(goalRule?.value) || SERVICES.reduce((a, x) => a + settings(x.id).goal, 0), won = SERVICES.reduce((a, x) => a + wonCount(x.id), 0);
   const n = { wait: waiting.length, plays: pb.plays.length };
-  const chips = PB_TABS.map(([id, label]) => `<button type="button" data-act="pb-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n[id] ? `<span>${n[id]}</span>` : ""}</button>`).join("");
+  const chips = (tab === "wait" ? [["wait", "To approve"]] : PB_TABS).map(([id, label]) => `<button type="button" data-act="pb-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n[id] ? `<span>${n[id]}</span>` : ""}</button>`).join("");
   let body = "";
   const reviewable = waiting.filter((w) => !w.c).length;
   const revBtn = tab === "wait" && reviewable ? `<button type="button" class="pb-revstart" data-act="pb-review"><span><b>Review all ${reviewable}</b><small>About ${Math.max(1, Math.ceil(reviewable / 3))} ${reviewable > 3 ? "minutes" : "minute"} · one at a time</small></span><span class="pb-revgo">Start</span></button>` : "";
