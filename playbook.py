@@ -444,9 +444,16 @@ def add_note(db, run, payload):
 
 
 def snapshot(db, run):
-    return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS,
+    import learn
+    links = play_links(db, run)
+    try:
+        learned = learn.summary(db, run, links.get("lead_plays", {}))
+    except Exception:
+        logging.exception("Play results unavailable")
+        learned = {}
+    return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS, "learn": learned,
             "steps": [{"phase": ph, "steps": [dict(zip(("day", "title", "what", "who", "where", "view"), st)) for st in steps]} for ph, steps in STEPS],
-            **play_links(db, run), "touches": touches(db, run), "choosing": choosing(db, run), **_engine(db, run),
+            **links, "touches": touches(db, run), "choosing": choosing(db, run), **_engine(db, run),
             "agent_ready": bool(os.environ.get("GEMINI_API_KEY"))}
 
 

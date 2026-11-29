@@ -10,7 +10,7 @@ const SERVICES = [
   { id: "training", name: "Academy", code: "ACA" },
 ];
 // Top menu, in the order work flows: find leads, email them, publish content.
-const SECTIONS = [["playbook", "Playbook"], ["leads", "Leads"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AI & search visibility"], ["events", "Events"]];
+const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["leads", "Leads"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AI & search visibility"], ["events", "Events"]];
 // Each master page has sub-pages (sir, 27 Nov 2026: a master page to approve everything and see status, then one page per channel or format).
 const SUBS = { emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],
   content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["rhythm", "How we keep clients"]],
@@ -24,7 +24,7 @@ const CHANNEL_ICON = { Internal: ["·", "#5B6879"], Email: ["@", "#4A6785"], Lin
 
 const S = {
   growth: null, icp: {}, leads: {}, budget: null,
-  page: "service", sel: "bim", view: "playbook", lead: null,
+  page: "service", sel: "bim", view: "overview", lead: null,
   feedNav: true,  // the top menu (Waiting for you; Leads, Emails, Content) shows by default; the V1 button hides it
   lf: "active", q: "", showDoneTasks: false,
   lsvc: "all",  // Leads: one list for every offering, filtered by offering (sir, 21 Nov)
@@ -1103,7 +1103,7 @@ function pxNextOf(code) {
 }
 function pxSeg(p, tab) {
   const st = pbStats(p.code), n = { leads: st.leads + (st.waiting || 0), posts: pxPosts(p.code).length };
-  return `<nav class="px-seg" aria-label="${esc(p.code)}">${[["brief", "Brief"], ["search", "Search"], ["leads", "Leads"], ["posts", "Posts"], ["steps", "Steps"]]
+  return `<nav class="px-seg" aria-label="${esc(p.code)}">${[["results", "Results"], ["brief", "Brief"], ["search", "Search"], ["leads", "Leads"], ["posts", "Posts"], ["steps", "Steps"]]
     .map(([id, label]) => `<button type="button" data-act="pb-ptab" data-tab="${id}" class="${tab === id ? "on" : ""}" aria-pressed="${tab === id}">${label}${n[id] ? `<i>${n[id]}</i>` : ""}</button>`).join("")}</nav>`;
 }
 function pbTodayCard() {
@@ -1278,8 +1278,8 @@ function pxStepsTab(p) {
     + (S.pb?.steps || []).map(({ phase, steps }) => `<div class="px-phase">${esc(phase)}</div><div>${steps.map((x) => `<div class="px-step"><span class="px-day">${esc(x.day)}</span><span class="px-m"><b>${esc(x.title)}</b><small>${esc(x.what)}</small><span class="px-who">${x.who.split(" · ").map(pill).join("")}</span></span></div>`).join("")}</div>`).join("");
 }
 function pbPlayScreen(p) {
-  const tabs = ["brief", "search", "leads", "posts", "steps"], tab = tabs.includes(S.pbPtab) ? S.pbPtab : "brief", st = pbStats(p.code);
-  const body = tab === "brief" ? pxBriefTab(p, st) : tab === "search" ? pxSearchTab(p) : tab === "leads" ? pxLeadsTab(p, st) : tab === "posts" ? pxPostsTab(p) : pxStepsTab(p);
+  const tabs = ["results", "brief", "search", "leads", "posts", "steps"], tab = tabs.includes(S.pbPtab) ? S.pbPtab : "brief", st = pbStats(p.code);
+  const body = tab === "results" ? lnResults(p) : tab === "brief" ? pxBriefTab(p, st) : tab === "search" ? pxSearchTab(p) : tab === "leads" ? pxLeadsTab(p, st) : tab === "posts" ? pxPostsTab(p) : pxStepsTab(p);
   return `<div class="pbx px-scr"><button type="button" class="px-back" data-act="pb-play-close">‹ Plays</button><h2 class="px-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>${pxSeg(p, tab)}${body}</div>`;
 }
 // The lead page: every play the lead is on; one leads the conversation (sir, 28 Nov).
@@ -1508,14 +1508,16 @@ function visibilityPage(forceTab) {
   if (forceTab) return body;
   return pbShell("Visibility", pbSeg("vis-tab", [["questions", "Questions", qs.length], ["pages", "Pages", pages.length], ["sources", "Sources"], ["search", "Search"]], tab), body);
 }
+function clientUpdatesCard() {
+  const updates = S.pb?.client_updates || {}, out = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => updates[String(i.id)]);
+  const pending = out.filter((i) => i.state === "pending").length, ready = out.filter((i) => i.state === "approved" && i.channel !== "Email").length;
+  return statCard("clients", "updates", "Weekly updates", pending + ready, pending ? "to approve" : "to send", `${out.filter((i) => i.state === "done" && (i.updated_at || "") > weekAgo()).length} sent this week`);
+}
 function clientsMaster() {
   const sub = subOf(), pb = S.pb || {}, clients = pb.clients || [], updates = pb.client_updates || {};
   if (sub === "updates") return subPage("clients", "", clientsPage("week"));
   if (sub === "rhythm") return subPage("clients", "", clientsPage("rhythm"));
-  const out = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => updates[String(i.id)]);
-  const pending = out.filter((i) => i.state === "pending").length, ready = out.filter((i) => i.state === "approved" && i.channel !== "Email").length;
-  const cards = statCard("clients", "updates", "Weekly updates", pending + ready, pending ? "to approve" : "to send", `${out.filter((i) => i.state === "done" && (i.updated_at || "") > weekAgo()).length} sent this week`);
-  const needs = clients.filter((c) => !c.channel || c.overdue_days).length;
+  const cards = clientUpdatesCard(), needs = clients.filter((c) => !c.channel || c.overdue_days).length;
   return masterPage(cards + `<div class="pb-card static"><span class="pb-card-h">Clients</span><b class="${needs ? "" : "zero"}">${clients.length}</b><small>${needs ? `${needs} need attention` : "all up to date"}</small><span class="pb-card-l">Companies already working with us</span></div>`,
     "Clients", clientsPage("clients"));
 }
@@ -1523,11 +1525,15 @@ function visibilityMaster() {
   const sub = subOf(), pb = S.pb || {}, qs = pb.questions || [], pages = pb.pages || [];
   if (sub === "answers") return subPage("visibility", "", visibilityPage("questions"));
   if (sub === "pages") return subPage("visibility", "", visibilityPage("pages"));
-  const checked = qs.filter((q) => q.checks.Gemini), named = checked.filter((q) => q.checks.Gemini.named).length;
-  const cards = statCard("visibility", "answers", "AI answers", named, checked.length ? `of ${checked.length} name Voxel1` : "not checked yet", `${qs.length} questions tracked · checked every Monday`)
-    + statCard("visibility", "pages", "Answer pages", pages.filter((x) => x.status === "Live").length, "live", `${pages.filter((x) => x.status !== "Live").length} drafting or updating`);
+  const cards = visibilityCards();
   return masterPage(cards, "", "", `<div class="pb-why"><b>What this is</b><p>Whether ChatGPT, Gemini and Google name Voxel1 when buyers ask about our work. Today the agent checks Gemini; ChatGPT, Perplexity and Google Search Console show up here once their keys are added.</p></div>`
     + `<p class="pb-phase">Where AI tools get their answers</p>` + visibilityPage("sources").replace(/^<p class="pb-hint"[^>]*>.*?<\/p>/, ""));
+}
+function visibilityCards() {
+  const pb = S.pb || {}, qs = pb.questions || [], pages = pb.pages || [];
+  const checked = qs.filter((q) => q.checks.Gemini), named = checked.filter((q) => q.checks.Gemini.named).length;
+  return statCard("visibility", "answers", "AI answers", named, checked.length ? `of ${checked.length} name Voxel1` : "not checked yet", `${qs.length} questions tracked · checked every Monday`)
+    + statCard("visibility", "pages", "Answer pages", pages.filter((x) => x.status === "Live").length, "live", `${pages.filter((x) => x.status !== "Live").length} drafting or updating`);
 }
 // The agent, docked on every screen.
 function pbDock() {
@@ -1576,7 +1582,7 @@ const subBack = (view) => `<button type="button" class="pb-back" data-view="${vi
 const subTabs = (list, def) => { const t = list.some(([id]) => id === S.subTab) ? S.subTab : def; return [t, `<nav class="own-seg" aria-label="Show">${list.map(([id, label, n]) => `<button type="button" data-act="sub-tab" data-tab="${id}" aria-pressed="${t === id}">${label}${n ? `<span>${n}</span>` : ""}</button>`).join("")}</nav>`]; };
 const subPage = (view, tabsHtml, body) => `<div class="rf em pb-page">${tabsHtml ? `<header class="rf-top">${tabsHtml}</header>` : ""}<div class="pb">${subBack(view)}${body}</div></div>`;
 // A status card on a master page: what needs you, then one line of status; tapping opens the sub-page.
-const statCard = (view, sub, label, need, needLabel, line) => `<button type="button" class="pb-card" data-view="${view}" data-sub="${sub}"><span class="pb-card-h">${esc(label)}<span class="pb-chev">›</span></span><b class="${need ? "" : "zero"}">${need}</b><small>${esc(needLabel)}</small><span class="pb-card-l">${esc(line)}</span></button>`;
+const statCard = (view, sub, label, need, needLabel, line, attrs = "") => `<button type="button" class="pb-card" data-view="${view}" data-sub="${sub}" ${attrs}><span class="pb-card-h">${esc(label)}<span class="pb-chev">›</span></span><b class="${need ? "" : "zero"}">${need}</b><small>${esc(needLabel)}</small><span class="pb-card-l">${esc(line)}</span></button>`;
 const masterPage = (cards, approveTitle, approveHtml, extra = "") => `<div class="pb pb-master"><div class="pb-cards">${cards}</div>${approveTitle ? `<div class="pb-sh"><h2>${approveTitle}</h2></div>${approveHtml}` : ""}${extra}</div>`;
 const weekAgo = () => new Date(Date.now() - 7 * 864e5).toISOString();
 const touchOf = (id, ch) => S.pb?.touches?.[String(id)]?.[ch];
@@ -1584,18 +1590,82 @@ function waMessage(l) {
   const first = (l.contact_name || "").split(" ")[0];
   return `Hello${first ? " " + first : ""}, this is Voxel1. We help teams like ${l.company} with BIM and construction delivery, and we can start with a free proof of concept on one part of a live project. Would a short call this week suit you?`;
 }
-function emailsPage() {
-  const sub = subOf();
+function outreachData() {
   const all = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => i.channel === "Email" && !pbClientOf(i.id));
   const waiting = all.filter((i) => i.state === "pending" && (i.body || "").trim()).sort(byDue).map((i) => ({ key: `e${i.id}`, i }));
   const going = all.filter((i) => i.state === "approved").sort(byDue), sent = all.filter((i) => i.state === "done").sort(byDue).reverse();
   const li = S.pb?.linkedin?.items || [], phones = phoneLeads();
   const waTodo = phones.filter((l) => !touchOf(l.id, "whatsapp")), callTodo = phones.filter((l) => !touchOf(l.id, "call"));
-  if (!sub) {
-    const cards = statCard("emails", "email", "Email", waiting.length, "to approve", `${going.length} going out · ${sent.filter((i) => (i.updated_at || "") > weekAgo()).length} sent this week`)
+  return { all, waiting, going, sent, li, phones, waTodo, callTodo };
+}
+const outreachCards = ({ waiting, going, sent, li, phones, waTodo, callTodo }) => statCard("emails", "email", "Email", waiting.length, "to approve", `${going.length} going out · ${sent.filter((i) => (i.updated_at || "") > weekAgo()).length} sent this week`)
       + statCard("emails", "linkedin", "LinkedIn", li.filter((x) => x.stage === "to_connect").length, "notes to send", `${li.filter((x) => x.stage === "request_sent").length} requests out · ${li.filter((x) => ["connected", "talking"].includes(x.stage)).length} talking`)
       + statCard("emails", "whatsapp", "WhatsApp", waTodo.length, "to message", `${phones.length - waTodo.length} messaged`)
       + statCard("emails", "calls", "Calls", callTodo.length, "to call", `${phones.filter((l) => touchOf(l.id, "call")?.state === "spoke").length} spoken to`);
+// What the results say (sir, 29 Nov: a dashboard should help us learn and change strategy, not just give numbers).
+const LN_VERDICT = { working: ["Working", "ok"], below: ["Below target", "warn"], not_working: ["Not working", "bad"], early: ["Too early", ""] };
+const lnPill = (r) => { const [t, c] = LN_VERDICT[r.verdict] || LN_VERDICT.early; return `<span class="ln-pill ${c}">${t}</span>`; };
+function lnSugg(x, names) {
+  const btns = x.status === "open" ? `<div class="ln-btns"><button type="button" class="ln-btn pri" data-act="ln-sugg" data-id="${x.id}" data-op="apply" data-busy="…">${x.action === "note" ? "Done" : x.action === "pause" ? "Pause the play" : "Change the play"}</button><button type="button" class="ln-btn" data-act="ln-sugg" data-id="${x.id}" data-op="ignore" data-busy="…">Ignore</button></div>`
+    : `<p class="ln-since">${x.action === "note" ? "Done" : "Applied"} ${esc(pxDm(x.decided_at))} · before: ${x.before ?? "–"}% reply${x.after_sent ? ` · since: ${x.after}% from ${x.after_sent} ${x.after_sent === 1 ? "email" : "emails"}` : " · no emails sent since yet"}</p>`;
+  return `<div class="ln-sugg${x.status === "open" ? "" : " done"}"><span class="ln-code">${esc(x.play)}</span><div><p>${esc(x.text)}</p>${btns}</div></div>`;
+}
+function lnOverview() {
+  const L = S.pb?.learn || {}, plays = Object.entries(L.plays || {}), names = Object.fromEntries((S.pb?.plays || []).map((p) => [p.code, p.name]));
+  const open = (L.suggestions || []).filter((x) => x.status === "open");
+  const rows = plays.sort((a, b) => (b[1].n.emailed - a[1].n.emailed)).map(([code, r]) => `<button type="button" class="ln-row" data-act="pb-open-play" data-code="${esc(code)}" data-ptab="results"><span class="ln-code">${esc(code)}</span><span class="ln-m"><b>${esc(names[code] || code)}</b><small>${r.n.emailed ? `${r.reply_rate}% reply · ${r.n.emailed} emailed · ${r.n.meeting} ${r.n.meeting === 1 ? "meeting" : "meetings"}` : `${r.n.found} found · none emailed yet`}</small></span>${lnPill(r)}<span class="pb-chev">›</span></button>`).join("");
+  return `<p class="pb-phase ov-step">What the results say</p><div class="ln">
+    ${open.length ? `<p class="ln-h">Changes to make · ${open.length}</p>${open.map((x) => lnSugg(x, names)).join("")}` : `<p class="ln-none">No changes suggested this week. The agent reviews every play each Monday and suggests changes here once a play has ${L.min_emails || 30} emails.</p>`}
+    ${rows ? `<p class="ln-h">How each play is doing</p>${rows}` : ""}</div>`;
+}
+function lnResults(p) {
+  const L = S.pb?.learn || {}, r = L.plays?.[p.code];
+  if (!r) return `<p class="px-hint">No results yet. Once this play finds people and emails go out, this shows where it works and where it leaks.</p>`;
+  const top = Math.max(1, r.n.found);
+  const funnel = r.funnel.map((x) => `<div class="ln-f"><span class="ln-fl">${esc(x.label)}</span><span class="ln-fb"><i style="width:${Math.max(2, Math.round(100 * x.n / top))}%"></i></span><b>${x.n}</b><small>${x.rate == null ? "" : x.rate + "%"}</small></div>`).join("");
+  const table = (title, rows) => rows.length ? `<p class="ln-h">${title}</p><div class="ln-t">${rows.map((g) => `<div class="ln-tr${g.enough ? "" : " few"}"><span>${esc(g.name)}</span><span>${g.replied} of ${g.emailed}</span><b>${g.enough ? g.rate + "%" : "too few"}</b></div>`).join("")}</div>` : "";
+  const mine = (L.suggestions || []).filter((x) => x.play === p.code);
+  return `<div class="ln"><div class="ln-v">${lnPill(r)}<p>${esc(r.verdict_text)}</p></div>
+    ${r.leak ? `<div class="ln-leak"><b>Where it leaks</b><p>${esc(r.leak)}</p></div>` : ""}
+    <p class="ln-h">Funnel <small>· % of the step before</small></p><div class="ln-fun">${funnel}</div>
+    ${table("Replies by job title", r.by_role)}${table("Replies by country", r.by_country)}${table("Replies by sender", r.by_sender)}
+    ${mine.length ? `<p class="ln-h">Changes</p>${mine.map((x) => lnSugg(x)).join("")}` : ""}
+    <p class="ln-note">A play is judged after ${L.min_emails || 30} emails, a job title or country after 5. A cold-email reply rate of ${L.good_reply || 5}% or more is good.</p></div>`;
+}
+// The whole app on one screen (sir, 29 Nov): the five steps, each card with what needs you and its status; a tap opens it.
+function overviewPage() {
+  const plays = S.pb?.plays || [], by = (st) => plays.filter((p) => p.status === st).length, r = S.pb?.rotation || {};
+  const leads = mergedLeads(), prev = S.lf, nLeads = (f) => { S.lf = f; const n = leads.filter(leadFilter).length; S.lf = prev; return n; };
+  const toReview = nLeads("active"), approved = nLeads("approved");
+  const o = outreachData(), posts = S.growth.own_posts || [], drafts = posts.filter((p) => p.state === "draft").length;
+  const replies = (S.pb?.replies || []).filter((x) => !x.bounce), positive = replies.filter((x) => x.kind === "positive").length;
+  const stages = {}; Object.values(S.pb?.threads || {}).forEach((t) => { stages[t.stage] = (stages[t.stage] || 0) + 1; });
+  const open = ["engaged", "meeting", "proposal", "negotiation"].reduce((a, k) => a + (stages[k] || 0), 0);
+  const evs = (S.pb?.events || []).filter((e) => !["done", "skipped"].includes(e.status)), nextEv = evs[0];
+  const clients = S.pb?.clients || [], needs = clients.filter((c) => !c.channel || c.overdue_days).length;
+  const sentWeek = o.sent.filter((i) => (i.updated_at || "") > weekAgo()).length;
+  const waiting = o.waiting.length + drafts + toReview;
+  const step = (n, title, cards) => `<p class="pb-phase ov-step">${n} · ${title}</p><div class="pb-cards">${cards}</div>`;
+  return `<div class="pb pb-master ov">
+    <button type="button" class="ov-wait${waiting ? "" : " zero"}" ${toReview ? 'data-view="leads" data-lf="active"' : o.waiting.length ? 'data-view="emails" data-sub="email" data-tab="review"' : drafts ? 'data-view="content" data-sub="posts"' : 'data-view="leads" data-lf="active"'}><b>${waiting}</b><span>${waiting ? "waiting for you" : "Nothing waiting for you"}<small>${[toReview && `${toReview} leads to review`, o.waiting.length && `${o.waiting.length} emails to approve`, drafts && `${drafts} posts to approve`].filter(Boolean).join(" · ") || "All caught up"}</small></span></button>
+    ${lnOverview()}
+    ${step(1, "Plan", statCard("playbook", "", "Plays", by("live"), "running", `${by("draft")} drafts · ${by("paused")} paused${(r.today || []).length ? ` · ${pxList(r.today)} search today` : ""}`).replace('class="pb-card"', 'class="pb-card pb-card-wide"'))}
+    ${step(2, "Find and attract", statCard("leads", "", "Leads", toReview, "to review", `${approved} approved${r.each ? ` · ${r.each} a day per play` : ""}`, 'data-lf="active"')
+      + postsCards()
+      + statCard("events", "", "Events", evs.length, "coming up", nextEv ? `Next: ${nextEv.name}${nextEv.when_text ? ` · ${nextEv.when_text}` : ""}` : "None planned")
+      + visibilityCards())}
+    ${step(3, "Reach out", outreachCards(o))}
+    ${step(4, "Track", statCard("emails", "email", "Replies", positive, "positive", `${replies.length} replies · ${sentWeek} emails sent this week`, 'data-tab="replies"')
+      + statCard("leads", "", "In conversation", open, "open deals", [[stages.engaged, "engaged", "engaged"], [stages.meeting, "meeting", "meetings"], [stages.proposal, "proposal", "proposals"], [stages.won, "won", "won"]].map(([k, one, many]) => `${k || 0} ${k === 1 ? one : many}`).join(" · "), 'data-lf="approved"')
+      + perfCard())}
+    ${step(5, "Win, keep and grow", clientUpdatesCard() + statCard("clients", "", "Existing clients", needs, "need attention", `${clients.length} ${clients.length === 1 ? "client" : "clients"}`))}
+  </div>`;
+}
+function emailsPage() {
+  const sub = subOf();
+  const { all, waiting, going, sent, li, phones, waTodo, callTodo } = outreachData();
+  if (!sub) {
+    const cards = outreachCards({ waiting, going, sent, li, phones, waTodo, callTodo });
     return masterPage(cards, `Waiting for your approval${waiting.length ? ` · ${waiting.length}` : ""}`,
       waiting.length ? waiting.map((w, k) => pbWaitRow(w, (waiting[k + 1] || waiting[k - 1] || {}).key)).join("") : `<p class="pb-empty">Nothing to approve. LinkedIn notes, WhatsApp messages and calls are one tap each on their pages.</p>`);
   }
@@ -1735,11 +1805,15 @@ function contentPage() {
   if (sub === "performance") return performancePage();
   if (sub === "ads") return subPage("content", "", adPosts.length ? adPosts.map((p) => `<div class="pb-rrow"><div class="pb-rhead"><span class="pb-rmain"><b>${esc(p.title)}</b><small class="pb-rval">${esc(svc(p.service)?.name || "")}</small></span></div><div class="pb-rbody rf">${ownAd(p)}</div></div>`).join("")
     : `<p class="pb-empty">No ads. When you approve a post as an ad, it shows here with its spend and results.</p>`);
-  const cards = statCard("content", "posts", "Social posts", drafts.length, "to approve", `${posts.filter((p) => p.state === "approved").length} scheduled · ${posts.filter((p) => p.state === "done" && (p.updated_at || "") > weekAgo()).length} published this week`)
-    + statCard("content", "ads", "Ads", adPosts.filter((p) => ["active", "paused", "creating"].includes(p.ad_result?.state)).length, "running", `${adPosts.length} posts set as ads`)
-    + perfCard();
+  const cards = postsCards() + perfCard();
   return masterPage(cards, `Waiting for your approval${drafts.length ? ` · ${drafts.length}` : ""}`,
     drafts.length ? drafts.map((w, k) => pbWaitRow(w, (drafts[k + 1] || drafts[k - 1] || {}).key)).join("") : `<p class="pb-empty">No posts to approve.</p>`);
+}
+function postsCards() {
+  const posts = S.growth.own_posts || [], drafts = posts.filter((p) => p.state === "draft"), adPosts = posts.filter((p) => p.ad?.on);
+  return statCard("content", "posts", "Social posts", drafts.length, "to approve", `${posts.filter((p) => p.state === "approved").length} scheduled · ${posts.filter((p) => p.state === "done" && (p.updated_at || "") > weekAgo()).length} published this week`)
+    + statCard("content", "ads", "Ads", adPosts.filter((p) => ["active", "paused", "creating"].includes(p.ad_result?.state)).length, "running", `${adPosts.length} posts set as ads`)
+    ;
 }
 
 function emWho(i) {
@@ -2899,6 +2973,7 @@ function main() {
   let h = header(s);
   const l = S.lead ? lead(S.lead) : null;
   if (l) { $("main").innerHTML = h + room(s, l); return; }
+  if (section() === "overview") { $("main").innerHTML = overviewPage(); return; }
   if (section() === "content") { $("main").innerHTML = contentPage(); return; }
   if (section() === "leads") { $("main").innerHTML = leadList(); return; }
   if (section() === "emails") { $("main").innerHTML = emailsPage(); return; }
@@ -3315,7 +3390,7 @@ async function act(el) {
   if (d.close) { $(d.close).close(); return; }
   if (d.sel) { S.page = "service"; S.sel = d.sel; S.lead = null; S.q = ""; S.lf = "active"; S.openPost = null; render(); return; }
   if (d.contentStep) { S.contentStep = d.contentStep; render(); return; }
-  if (d.view) { S.review = false; S.menu = false; S.page = "service"; S.view = d.view; S.sub = d.sub || null; S.subTab = null; S.lead = null; S.leadOpen = null; S.leadTools = false; S.pbOpen = null; S.outOpen = null; window.scrollTo({ top: 0 }); render(); return; }
+  if (d.view) { S.review = false; S.menu = false; S.page = "service"; S.view = d.view; S.sub = d.sub || null; S.subTab = d.tab || null; if (d.lf) S.lf = d.lf; if (d.view === "playbook") { S.pbPlay = null; S.pbTab = "plays"; } S.lead = null; S.leadOpen = null; S.leadTools = false; S.pbOpen = null; S.outOpen = null; window.scrollTo({ top: 0 }); render(); return; }
   if (d.goto) { const [sid, lid] = d.goto.split(":"); openLead(sid, Number(lid)); return; }
   if (d.lead) { openLead(S.sel, Number(d.lead)); return; }
   if (d.lf) { S.lf = d.lf; S.leadPage = 1; render(); return; }
@@ -3622,7 +3697,8 @@ async function act(el) {
     case "px-retire-into": await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(d.code)}/status`, { method: "POST", body: JSON.stringify({ status: "retired", into: d.into }) }); S.pxRetire = null; }, null).catch(() => {}); return;
     case "px-acc": await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(d.code)}/accounts`, { method: "POST", body: JSON.stringify({ [d.op]: d.name }) }); }, null).catch(() => {}); return;
     case "pb-ptab": S.pbPtab = d.tab; S.pbBriefEdit = null; render(); return;
-    case "pb-open-play": S.page = "playbook"; S.view = "playbook"; S.pbTab = "plays"; S.pbPlay = d.code; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); render(); return;
+    case "ln-sugg": await run(() => api(`/api/playbook/suggestions/${d.id}`, { method: "POST", body: JSON.stringify({ op: d.op }) }), null).catch(() => {}); return;
+    case "pb-open-play": S.page = "playbook"; S.view = "playbook"; S.pbTab = "plays"; S.pbPlay = d.code; S.pbPtab = d.ptab || "brief"; window.scrollTo({ top: 0 }); render(); return;
     case "px-brief-edit": { const b = pxBrief(S.pbPlay); S.briefDraft = JSON.parse(JSON.stringify(b)); S.pbBriefEdit = S.pbPlay; render(); return; }
     case "px-lead": S.page = "service"; S.view = "leads"; S.sub = null; S.sel = d.svc || S.sel; S.lead = null; S.lf = "active"; S.listY = 0; S.leadOpen = Number(d.id); S.leadMore = null; window.scrollTo({ top: 0 }); render(); return;
     case "px-brief-cancel": S.pbBriefEdit = null; render(); return;

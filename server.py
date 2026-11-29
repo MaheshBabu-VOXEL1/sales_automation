@@ -37,6 +37,7 @@ import outlook
 import linkedin
 import daily_leads
 import playbook
+import learn
 import play_engine
 import web_watch
 import lead_fit
@@ -230,6 +231,7 @@ def init_db() -> None:
         daily_leads.init(db, run)
         lead_fit.init(db, run)
         playbook.init(db, run, identity)
+        learn.init(db, run, identity)
         web_watch.init(db, run, identity)
         lead_fit.init_email_list(db, run)
         lead_fit.init_types(db, run)
@@ -1291,6 +1293,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(404, {"error": str(exc)})
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
+        if parts[:3] == ["api", "playbook", "suggestions"] and len(parts) == 4 and parts[3].isdigit():
+            # A weekly suggestion: {"op": "apply"} makes the change to the play; {"op": "ignore"} sets it aside.
+            try:
+                payload = self.read_json()
+                with connect() as db:
+                    learn.decide(db, run, int(parts[3]), payload.get("op"), playbook.play_links(db, run)["lead_plays"])
+                    return self.respond(200, playbook.snapshot(db, run))
+            except LookupError as exc:
+                return self.respond(404, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
         if parts[:3] == ["api", "playbook", "plays"] and len(parts) == 5 and parts[4] == "seller":
             # Who runs the play: {"seller": id or name, or "none"}.
             import sellers
@@ -1760,7 +1773,7 @@ def record_heartbeat(error: str = "") -> None:
 
 
 def _playbook_tick() -> None:
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("weekly_review", learn.weekly), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:
