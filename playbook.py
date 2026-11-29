@@ -544,6 +544,42 @@ def _apply(db, run, actions, codes):
     return done
 
 
+# The app, for the agent (sir, 29 Nov: "I might as well use AI to help me use the app"): every screen it can open, and
+# what each is for. The keys are what the "open" action takes; the app goes there.
+SCREENS = {
+    "overview": "Overview: the whole app on one screen; what is waiting for you, what the results say, changes to make",
+    "playbook": "Playbook: the list of plays (running, drafts, paused, retired)",
+    "play": "One play (give play, and tab: results | brief | search | leads | posts | steps). Results: funnel, verdict, what got replies. Brief: who buys, why now, offer, channels, seller. Search: how often it searches and what it found. Leads: its people",
+    "leads_review": "Leads to review: approve or reject each person the plays found",
+    "leads_approved": "Approved leads: everyone we can contact",
+    "lead": "One person's lead card (give lead: their name or company): play, conversation, stage",
+    "named_accounts": "Named accounts: the companies you chose; tap one for the company view (Top from you, Team from the sellers)",
+    "emails_approve": "Emails to approve", "emails_going": "Emails going out", "emails_sent": "Emails sent",
+    "replies": "Replies to our emails, sorted (positive, not now, not interested...)",
+    "linkedin": "LinkedIn: people to connect with, requests out, talking", "whatsapp": "WhatsApp: people to message", "calls": "Calls: people to call",
+    "posts": "Social posts to approve and scheduled", "ads": "Ads", "performance": "Post performance by platform",
+    "weekly_updates": "Weekly updates to existing clients", "clients": "Existing clients", "keep_clients": "How we keep clients: the routine",
+    "ai_answers": "Do AI tools name Voxel1", "answer_pages": "Pages written so AI tools name us", "events": "Events",
+    "outlook": "Outlook: the main mailbox", "sales_team": "Sales team: Mirah and Risha, their mailboxes and plays",
+}
+# Everything the agent needs to know to run the app with the owner by talking (sir, 29 Nov: "feed all the knowledge
+# required for it to perform the tasks while talking to me efficiently"). Keep it true to the app as built.
+APP_GUIDE = """HOW THE GROWTH ENGINE WORKS (facts about this app; use them to explain, decide and act):
+PLAYS. A play is one market with one offer: code (R1, V2...), name, offering (Rebar Studio, VITALS, XIM, Building Services, AI Agents, Academy), who buys, why they buy now, the offer (a free POC on one small part of their work; never a discount), proof, channels, and the seller whose mailbox sends its emails. Status: draft (nothing searched or sent until the owner starts it), running, paused (its queued emails wait), retired (its leads move to the play that replaces it). Each play has a search brief: countries, company words, words to leave out, job titles to write to, company size; the agent writes a first version and the owner's edits are kept. The owner play is special: it holds the named accounts, finds the owner, MD or CEO of each, and its emails go from the owner's own mailbox, never a seller's.
+NAMED ACCOUNTS. Companies the owner chose, in Leads > Named accounts. Tapping one shows the company view: Top (people the owner writes to) and Team (managers the sellers write to through the team plays, which also look these companies up for their job titles). A company gets at most one email a week across all plays (follow-ups to the same person are not held back).
+LEADS. Running plays search on their turn; every running play searches at least once a week. New people wait in Leads > To review; the owner approves or rejects each; only approved people are written to. Each person is on exactly one play, which sets the offering; the lead card can move them to another play. People with no email and no phone are under No contact and may go the LinkedIn route.
+EMAILS. On approval the agent drafts the first email; the owner approves it in Emails > To approve; it goes from the play's seller in the recipient's working hours. Rules: at most 90 words, plain text, no links or attachments, a first line about something real at their company, one problem, one easy question, never prices, discounts, case studies or a city name, always the opt-out line. Three emails, then stop: day 0, a follow-up on day 3 and a last short email on day 7, all in the same thread, each drafted for approval only if there is no reply; then the person rests for 90 days. A seller mailbox sends nothing until the owner starts it (after SPF, DKIM and DMARC are set on voxel1.ai), then 10 a day in week 1, 20, 30, then up to 40.
+REPLIES. The app reads each seller's inbox and sorts replies: positive, not now, not interested, wrong person, out of office, asked not to be contacted, bounced. A positive reply makes the lead Engaged; a no makes it Lost and nothing more is sent; a bounce means find another contact. A yes must be answered by the seller in Outlook within 2 hours, offering two times; the lead shows Answer now when late (read from the seller's Sent Items). The owner sets later stages on the lead card: Meeting, Proposal, Negotiation, Won, Lost. All replies are in Emails > Replies.
+OTHER CHANNELS. A lead emailed today who has a LinkedIn profile goes to LinkedIn > To connect the same day; the message waits until they accept. Phone-only leads go to WhatsApp and Calls.
+CONTENT. The agent drafts social posts; the owner approves each in Content > Social posts; an approved post can run as an ad; Performance shows which posts and platforms worked.
+CLIENTS. Existing clients get a weekly update drafted every Monday (Existing clients > Weekly updates); How we keep clients is the routine.
+AI VISIBILITY. Every Monday the agent asks Gemini the buyers' questions to see if Voxel1 is named; Answer pages are pages written so AI tools name us. EVENTS: where buyers go, with meetings and prep.
+RESULTS AND LEARNING. Each play's Results tab: the funnel (found, approved, emailed, replied, positive, meeting, won), a verdict and where it leaks, and replies by job title, country and sender. Benchmarks (B2B cold email): judge a play only after 30 emails and a job title or country after 5; 5% replies or more is good, under 2% is not working. Every Monday the agent suggests changes (drop a job title or country that gets no replies, pause a play that does not work, use the best play's email angle, answer faster); the owner applies or ignores each on the Overview, and the play then shows its reply rate before and since.
+OVERVIEW. The app opens on it: what is waiting for the owner, what the results say, and every section's status grouped as plan, find and attract, reach out, track, win and keep.
+SETUP STILL WITH THE TEAM: SPF, DKIM and DMARC on voxel1.ai before sellers send; Mail.ReadWrite (delegated) with admin consent so the app can thread follow-ups and read Sent Items.
+HOW TO TALK TO THE OWNER. He wants decisions, not menus: when he asks what to do, recommend one thing using these rules and B2B sales practice, say why in one line, and open the screen. Plain words, no jargon. If something he asks is not possible in the app, say so plainly."""
+
+
 def prompt(context, history, text):
     return ("You are the Growth Engine agent for Voxel1, an AEC company (Rebar Studio, VITALS, XIM, Building Services, AI Agents, Academy). "
             "The owner talks to you in plain words. Answer briefly and plainly (at most 4 sentences), like a capable colleague. "
@@ -560,7 +596,13 @@ def prompt(context, history, text):
             "set_seller {seller, state: warming|ready|paused, title, signature, phone, linkedin, daily_max}, "
             "add_play {name, offering (one of Rebar Studio, VITALS, XIM, Building Services, AI Agents, Academy), offer, channels, accounts: [company names]}, "
             "add_client {name, project, offering, contact, email, phone, linkedin}, add_event {name, when, where, kind, plays, cost, note}, "
-            "add_question {text, play}, set_rule {key, value} or {key, on} using the rule keys given in context. "
+            "add_question {text, play}, set_rule {key, value} or {key, on} using the rule keys given in context, "
+            "open {screen, play, tab, lead} to take the owner to a screen (screens: " + json.dumps(SCREENS, ensure_ascii=False) + "). "
+            "HELPING THE OWNER USE THE APP: " + APP_GUIDE + " The owner may speak to you by voice, so expect short spoken sentences. "
+            "When they ask where something is, how to do something, or say 'show me' or 'take me to', explain in one or two sentences and add one open action. "
+            "When they ask what to do next or how things are going, use context.waiting_for_owner, context.results and context.where (the screen they are on), "
+            "name the most important one or two things, and open the screen for the first one. "
+            "Approving, sending, posting and deleting stay with the owner: open the screen where they tap it instead. "
             "Only add what the owner asked for, with the details they gave; never invent emails, phones or dates. "
             "NEW PLAYS ARE YOUR JOB (sir, 27 Nov): when the owner describes a market, a kind of project or company, or says to go after "
             "something or to start a new play, design the whole play yourself and add it in the same answer with add_play. Never ask the "
@@ -616,6 +658,8 @@ def ask_gemini(text, files=()):
 def chat(db, run, payload, waiting, ask=ask_gemini):
     text = payload.get("text") if isinstance(payload, dict) else None
     files = chat_files(payload) if isinstance(payload, dict) else []
+    where = {k: str(v)[:80] for k, v in (payload.get("where") or {}).items() if k in ("screen", "play", "tab", "lead")} if isinstance(payload, dict) and isinstance(payload.get("where"), dict) else {}
+    opened = None
     text = text.strip() if isinstance(text, str) else ""
     if (not text and not files) or len(text) > TEXT_MAX:
         raise ValueError(f"Write a message (up to {TEXT_MAX} characters) or attach a file.")
@@ -635,12 +679,14 @@ def chat(db, run, payload, waiting, ask=ask_gemini):
         context = {"offerings": offerings, "sellers": [{k: s[k] for k in ("name", "email", "state", "cap_today", "sent_today", "plays")} for s in team],
                    "plays": [{k: p[k] for k in ("code", "name", "offer", "status")} | {"accounts": [f"{a['name']} ({a['stage']})" for a in p["accounts"]]} for p in current],
                    "waiting_for_owner": waiting, "rules": [f"[{r['key']}] {r['area']} · {r['label']}: {r['value'] or '(none)'}{'' if r['on'] else ' (switched off)'}" for r in rules(db, run) if r["kind"] != "fixed"],
-                   "play_numbers": play_links(db, run)["play_stats"], "recent": [f"{f['what']} {f['detail']}".strip() for f in feed(db, run, 15)]}
+                   "play_numbers": play_links(db, run)["play_stats"], "recent": [f"{f['what']} {f['detail']}".strip() for f in feed(db, run, 15)],
+                   "where": where, "results": _results_brief(db, run), "named_accounts": [a["name"] for a in named_accounts(db, run)][:30]}
         history = [f"{m['role']}: {m['text']}" for m in messages(db, run, 12)[:-1]]
         try:
             attached = f"\n(I attached {len(files)} file(s): {', '.join(f['name'] for f in files)}. Read them and use what they show.)" if files else ""
             ask_text = prompt(context, history, text + attached)
             answer = ask(ask_text, files) if files else ask(ask_text)
+            opened = next((x for x in reversed(answer.get("actions") or []) if isinstance(x, dict) and x.get("type") == "open" and x.get("screen") in SCREENS), None) if isinstance(answer, dict) else None
             reply = str(answer.get("reply") or "").strip()[:2000] if isinstance(answer, dict) else ""
             done = _apply(db, run, answer.get("actions") if isinstance(answer, dict) else [], {p["code"] for p in current})
             failed = [d for d in done if d.startswith("could not")]
@@ -651,7 +697,21 @@ def chat(db, run, payload, waiting, ask=ask_gemini):
         except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError):
             reply = "I couldn't reach Gemini just now. Your message is saved; try again in a moment."
     run(db, "INSERT INTO agent_messages (role, text, created_at) VALUES ('agent', ?, ?)", (reply, stamp()))
-    return snapshot(db, run)
+    out = snapshot(db, run)
+    if opened:
+        out["open"] = {k: str(opened.get(k) or "")[:80] for k in ("screen", "play", "tab", "lead")}
+    return out
+
+
+def _results_brief(db, run):
+    """For the agent: each play's verdict and the open suggestions, in short."""
+    try:
+        import learn
+        s = learn.summary(db, run, play_links(db, run).get("lead_plays", {}))
+    except Exception:
+        return {}
+    return {"plays": {c: r["verdict_text"] + (f"; leaks: {r['leak']}" if r["leak"] else "") for c, r in s.get("plays", {}).items()},
+            "changes_to_make": [f"{x['play']}: {x['text']}" for x in s.get("suggestions", []) if x["status"] == "open"][:8]}
 
 
 # ---------- Events, Clients, Visibility (27 Nov 2026) ----------

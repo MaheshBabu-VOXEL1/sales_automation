@@ -2506,3 +2506,10 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 .pb-file img, .pb-file i { width: 72px; height: 56px; border-radius: 10px; object-fit: cover; border: 1px solid #ececef; background: #f4f4f5; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 600; color: #71717a; }
 .pb-file small { font-size: 11px; color: #71717a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pb-file button { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: #18181b; color: #fff; font-size: 14px; line-height: 1; cursor: pointer; }
+
+/* Talk to the agent (sir, 29 Nov) */
+.pb-mic { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: none; color: #71717a; cursor: pointer; }
+.pb-mic:hover { background: #f4f4f5; color: #18181b; }
+.pb-mic.on { background: #fdecec; color: #b91c1c; animation: pbMic 1.2s ease-in-out infinite; }
+@keyframes pbMic { 50% { box-shadow: 0 0 0 6px rgba(185, 28, 28, .12); } }
+@media (prefers-reduced-motion: reduce) { .pb-mic.on { animation: none; } }

@@ -1565,7 +1565,52 @@ function pbDock() {
   $("pb-msgs").innerHTML = (msgs.length ? msgs : [{ role: "agent", text: "Tell me what to change in the plays, something you heard, or ask how anything is going." }])
     .map((m) => `<div class="pb-msg ${m.role === "you" ? "you" : "agent"}"><p>${esc(m.text)}</p></div>`).join("") + (S.pbBusy ? `<div class="pb-msg agent"><p>…</p></div>` : "");
   if (open) $("pb-msgs").scrollTop = $("pb-msgs").scrollHeight;
+  const vb = $("pb-voice"); if (vb) { vb.hidden = !("speechSynthesis" in window); vb.textContent = pbVoiceOn() ? "Voice on" : "Voice off"; vb.setAttribute("aria-pressed", String(pbVoiceOn())); }
+  if ($("pb-mic")) $("pb-mic").hidden = !PB_REC;
   document.documentElement.style.setProperty("--pb-dock-h", `${dock.offsetHeight}px`);
+}
+// Talk to the agent and let it take you around the app (sir, 29 Nov: "I might as well use AI to help me use the app").
+function agentWhere() {
+  const l = S.leadOpen && mergedLeads().find((x) => x.id === S.leadOpen);
+  return { screen: S.page !== "service" ? S.page : [section(), subOf(), S.subTab].filter(Boolean).join(" / "), play: S.pbPlay || "", tab: S.pbPtab || "", lead: l ? `${l.contact_name || ""} ${l.company}`.trim() : "" };
+}
+function agentOpen(o) {
+  const go = (view, sub = null, extra = {}) => Object.assign(S, { page: "service", view, sub, subTab: null, lead: null, leadOpen: null, companyOpen: null, menu: false, review: false, pbPlay: null }, extra);
+  const T = { overview: () => go("overview"), playbook: () => go("playbook", null, { pbTab: "plays" }),
+    play: () => go("playbook", null, { page: "playbook", pbTab: "plays", pbPlay: String(o.play || "").toUpperCase() || null, pbPtab: o.tab || "results" }),
+    leads_review: () => go("leads", null, { lf: "active" }), leads_approved: () => go("leads", null, { lf: "approved" }), named_accounts: () => go("leads", "accounts"),
+    lead: () => { const q = String(o.lead || "").toLowerCase().trim(); const l = q && mergedLeads().find((x) => `${x.contact_name || ""} ${x.company || ""}`.toLowerCase().includes(q) || (x.company && q.includes(String(x.company).toLowerCase())));
+      go("leads", null, { lf: "approved", leadOpen: l ? l.id : null }); },
+    emails_approve: () => go("emails", "email", { subTab: "review" }), emails_going: () => go("emails", "email", { subTab: "going" }), emails_sent: () => go("emails", "email", { subTab: "sent" }),
+    replies: () => go("emails", "email", { subTab: "replies" }), linkedin: () => go("emails", "linkedin"), whatsapp: () => go("emails", "whatsapp"), calls: () => go("emails", "calls"),
+    posts: () => go("content", "posts"), ads: () => go("content", "ads"), performance: () => go("content", "performance"),
+    weekly_updates: () => go("clients", "updates"), clients: () => go("clients"), keep_clients: () => go("clients", "rhythm"),
+    ai_answers: () => go("visibility", "answers"), answer_pages: () => go("visibility", "pages"), events: () => go("events"),
+    outlook: () => go("overview", null, { page: "outlook" }), sales_team: () => go("overview", null, { page: "team" }) };
+  if (!T[o.screen]) return;
+  T[o.screen](); S.pbChat = false; window.scrollTo({ top: 0 }); render();
+}
+const pbVoiceOn = () => { try { return localStorage.getItem("pbVoice") === "1"; } catch { return false; } };
+function pbSpeak(text) {
+  if (!("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(String(text || "").replace(/\[Attached:[^\]]*\]/g, "")); u.lang = "en-IN"; u.rate = 1.05;
+  window.speechSynthesis.speak(u);
+}
+const PB_REC = window.SpeechRecognition || window.webkitSpeechRecognition;
+function pbListen() {
+  if (!PB_REC) return;
+  if (S.pbRec) { S.pbRec.stop(); return; }
+  const rec = new PB_REC(), input = $("pb-in"), mic = $("pb-mic"), before = input.value;
+  rec.lang = "en-IN"; rec.interimResults = true; rec.continuous = false;
+  let said = "";
+  rec.onresult = (e) => { said = [...e.results].map((r) => r[0].transcript).join(" "); input.value = (before ? before + " " : "") + said; };
+  rec.onerror = (e) => { if (e.error === "not-allowed") notice("Allow the microphone for this site to talk to the agent."); };
+  rec.onend = () => { S.pbRec = null; mic.setAttribute("aria-pressed", "false"); mic.classList.remove("on");
+    if (said.trim()) { S.pbSpoken = true; const v = input.value; input.value = ""; pbSay(v); } };
+  S.pbRec = rec; S.pbChat = true; pbDock(); mic.setAttribute("aria-pressed", "true"); mic.classList.add("on");
+  window.speechSynthesis?.cancel();
+  rec.start();
 }
 // Screenshots and files in the chat (sir, 29 Nov): up to 4; pictures are made smaller here before they are sent.
 const PB_FILE_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf", "text/plain", "text/csv"];
@@ -1601,7 +1646,13 @@ async function pbSay(text) {
   S.pb = { ...(S.pb || { plays: [], feed: [] }), messages: [...(S.pb?.messages || []), { role: "you", text: text + files.map((f) => `
 [Attached: ${f.name}]`).join("") }] };
   pbDock();
-  try { S.pb = await api("/api/playbook/chat", { method: "POST", body: JSON.stringify({ text, files }) }); }
+  const spoken = S.pbSpoken; S.pbSpoken = false;
+  try {
+    S.pb = await api("/api/playbook/chat", { method: "POST", body: JSON.stringify({ text, files, where: agentWhere() }) });
+    const reply = [...(S.pb.messages || [])].reverse().find((m) => m.role === "agent");
+    if (reply && (spoken || pbVoiceOn())) pbSpeak(reply.text);
+    if (S.pb.open) { const o = S.pb.open; delete S.pb.open; agentOpen(o); }
+  }
   catch (error) { S.pb.messages = [...S.pb.messages, { role: "agent", text: error.message }]; S.pbFiles = files; }
   finally { S.pbBusy = false; render(); pbFilesBar(); }
 }
@@ -3765,6 +3816,7 @@ async function act(el) {
       addCompany(); return;
     }
     case "pb-say": pbSay(d.text); return;
+    case "pb-voice": { const on = !pbVoiceOn(); try { localStorage.setItem("pbVoice", on ? "1" : "0"); } catch {} if (!on) window.speechSynthesis?.cancel(); pbDock(); return; }
     case "pb-file-x": S.pbFiles = (S.pbFiles || []).filter((_, i) => i !== Number(d.i)); pbFilesBar(); return;
     case "pb-prefill": S.pbChat = true; pbDock(); $("pb-in").value = d.text; $("pb-in").focus(); return;
     case "pb-rule-edit": S.pbRuleEdit = S.pbRuleEdit === d.key ? null : d.key; S.pbRuleOpen = null; render(); $("pb-rulein")?.focus(); return;
@@ -4272,3 +4324,4 @@ document.addEventListener("paste", (e) => {
   const files = [...(e.clipboardData?.files || [])];
   if (files.length) { e.preventDefault(); pbAddFiles(files); }
 });
+document.addEventListener("click", (e) => { if (e.target.closest("#pb-mic")) { e.preventDefault(); pbListen(); } });

@@ -90,6 +90,22 @@ class PlaybookTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 playbook.chat(self.db, run, {"text": "look", "files": bad}, {})
 
+    def test_the_agent_knows_the_app_and_opens_screens(self):
+        seen = {}
+        def ask(prompt):
+            seen["prompt"] = prompt
+            return {"reply": "R2's results are on its Results tab.", "actions": [{"type": "open", "screen": "play", "play": "R2", "tab": "results"},
+                                                                               {"type": "open", "screen": "not_a_screen"}]}
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+            out = playbook.chat(self.db, run, {"text": "show me how R2 is doing", "where": {"screen": "overview", "evil": "x"}}, {}, ask=ask)
+        self.assertEqual(out["open"], {"screen": "play", "play": "R2", "tab": "results", "lead": ""})  # the app goes there
+        self.assertIn("named_accounts", seen["prompt"])  # every screen it can open
+        self.assertIn("Three emails, then stop", seen["prompt"])  # how the app works
+        self.assertIn('"where": {"screen": "overview"}', seen["prompt"])  # and where the owner is
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+            out = playbook.chat(self.db, run, {"text": "hello"}, {}, ask=lambda p: {"reply": "Hi", "actions": [{"type": "open", "screen": "nowhere"}]})
+        self.assertNotIn("open", out)  # an unknown screen is ignored
+
     def test_gemini_failure_keeps_the_message(self):
         def broken(prompt):
             raise ValueError("bad json")
