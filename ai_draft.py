@@ -31,14 +31,12 @@ OFFER = {
     "rebar": "Rebar Studio by Voxel1: rebar models, shop drawings and BBS for precast and cast-in-situ, delivered in about a week, with an element browser for site and factory teams",
     "xim": "XIM Platform, Intelligent Modelling: one model that produces the building's drawings, quantities, checks and site status, with AI agents and the team approving",
 }
-# Hard rules from the build spec, enforced in code rather than trusted to the prompt.
+# Hard rules from the build spec (claudePlane.md: free POCs allowed, no discounts, approved pricing only), enforced in
+# code rather than trusted to the prompt. Real results and past projects are allowed when they come from
+# voxel1_company_facts; only invented ones are not (sir, 29 Nov: he never set "no case studies" or "no city name").
 RULES = (
-    # Free POCs, pilots and tools are allowed (owner, 27 Nov 2026); discounts are not.
     (re.compile(r"\bdiscount", re.I), "it offers a discount"),
     (re.compile(r"(?:[$€£₹]|\b(?:usd|inr|aed|sar|sgd|rs\.?)\s?)\s?\d", re.I), "it quotes a price"),
-    (re.compile(r"\bhyderabad\b", re.I), "it names a city instead of India"),
-    (re.compile(r"\b(case stud(?:y|ies)|testimonial|we (?:recently )?(?:delivered|completed|worked) (?:for|with|on))\b", re.I),
-     "it cites references or past projects"),
 )
 # Sir, 27 Nov: write like an established company (Autodesk, Microsoft), never like a small startup, and personal to each person.
 VOICE = ("Write as an established global technology company would, in the manner of Autodesk or Microsoft: confident, precise and calm, "
@@ -167,7 +165,7 @@ def write_draft(lead, service, purpose, room_notes="", history=(), guidance="", 
         "If campaign_service_focus is given, the email body must be about that service and use those exact words; the subject alone is not enough. "
         "Do not claim to have noticed or researched anything about the company beyond the facts given. "
         "Do not mention prices or discounts. A free proof of concept on one element, zone or tower may be offered. "
-        "Do not cite case studies, references or past projects. Never name a city. "
+        "Never invent clients, projects, results or numbers; real ones may be used only as given in Voxel1's own facts. "
         f"Simple, professional tone, under {max_words} words, one clear question asking whether a short call would be useful. "
         "End with this line exactly: 'If you would rather not hear from us, reply and we will not contact you again.' "
         "Sign off as 'The Voxel1 team'. "

@@ -103,9 +103,11 @@ class AiDraftTest(unittest.TestCase):
         write.assert_not_called()
 
     def test_hard_rules_discard_unsafe_drafts(self):
-        for text in ("We offer a 20% discount.", "Rates start at $40 per hour.", "Our Hyderabad team can help.",
-                     "See our case study for Acme."):
+        for text in ("We offer a 20% discount.", "Rates start at $40 per hour."):
             self.assertTrue(ai_draft.check_rules("Subject", text), text)
+        # Real proof and a city are allowed (sir, 29 Nov: he never set "no case studies" or "no city name").
+        for text in ("On a Hyderabad tower we found 19 t to correct in 385 t of steel.", "We worked with developers across India."):
+            self.assertFalse(ai_draft.check_rules("Subject", text), text)
         self.assertFalse(ai_draft.check_rules("BIM support", "Would a short call be useful? The Voxel1 team, India."))
 
     def test_unsafe_model_output_raises_and_hidden_names_are_dropped(self):
