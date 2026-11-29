@@ -431,8 +431,10 @@ const emailDecision = (l) => l.email_list || "";
 const contacted = (l) => S.growth.items.some((i) => i.lead_id === l.id && i.kind === "outreach" && i.state === "done");
 // Saved leads with no email or phone that are not on the LinkedIn route (sir, 27 Nov: old leads must not be lost).
 const ON_LI_ROUTE = ["to_connect", "request_sent", "connected", "talking", "moved", "dropped"];
+// Added by hand, or a person who commented on our post (sir, 29 Nov): shown to review even before we have their email.
+const byPerson = (l) => /^(manual|post)\//.test(String(l.source_id || ""));
 function noContactLead(l) {
-  return !String(l.source_id || "").startsWith("manual/") && !String(l.email || "").includes("@") && !(l.contact_phone || l.phone)
+  return !byPerson(l) && !String(l.email || "").includes("@") && !(l.contact_phone || l.phone)
     && !["approved", "rejected"].includes(emailDecision(l)) && ((l.review_decision || "active") === "active" || l.review_reason === "no_contact")
     && !ON_LI_ROUTE.includes(S.pb?.linkedin?.stage_of?.[String(l.id)] || "");
 }
@@ -440,7 +442,7 @@ function leadFilter(l) {
   if (S.lf === "nocontact") return noContactLead(l);
   const active = (l.review_decision || "active") === "active";
   // Found by search with no email or phone: it goes the LinkedIn route instead. A lead your team added by hand always shows.
-  if (!String(l.source_id || "").startsWith("manual/") && !String(l.email || "").includes("@") && !(l.contact_phone || l.phone)) return false;
+  if (!byPerson(l) && !String(l.email || "").includes("@") && !(l.contact_phone || l.phone)) return false;
   // The latest decision wins: approving a lead rejected the old way (review step) brings it back.
   if (l.review_reason === "no_contact") return false;
   const rejected = emailDecision(l) === "rejected" || (!active && emailDecision(l) !== "approved");
@@ -448,7 +450,7 @@ function leadFilter(l) {
   if (rejected) return false;
   if (S.lf === "approved") return emailDecision(l) === "approved";
   if (emailDecision(l) === "approved") return false;
-  return String(l.source_id || "").startsWith("manual/") || (!unchecked(l) && fitsOf(l).length > 0);
+  return byPerson(l) || (!unchecked(l) && fitsOf(l).length > 0);
 }
 
 // The leads in a section (To review by default), in the list's order, with the filters that are on.
@@ -700,6 +702,7 @@ function leadCard(l) {
       <span class="lc-company">${esc(l.company)}</span>
       <small>${esc([l.city, l.country].filter(Boolean).join(", ") || "Location unknown")}${play ? ` · Play ${esc(play)}` : (S.pb?.choosing || []).includes(l.id) ? " · Playbook choosing" : ""}</small></div></header>
     ${decide}
+    ${String(l.source_id || "").startsWith("post/") ? `<p class="lc-why">${esc(l.match_reason || "")}${/^https:\/\//.test(l.source_url || "") ? ` <a href="${esc(l.source_url)}" target="_blank" rel="noopener noreferrer">See it ↗</a>` : ""}</p>` : ""}
     ${pxLeadPlays(l)}
     ${leadThread(l)}
     <div class="lc-body">
@@ -1297,8 +1300,8 @@ function pxPostsTab(p) {
     ${!posts.length ? `<p class="px-hint">No posts on ${esc(p.code)} yet. Posts about its topics are placed here.</p>` : ""}
     <div class="px-phase">People who engaged</div>
     ${leads.map((l) => `<button type="button" class="px-row" data-act="px-lead" data-id="${l.id}" data-svc="${esc(l.service)}"><span class="px-m"><b>${esc([l.contact, l.company].filter(Boolean).join(" · "))}</b><small>${esc(posts.find((x) => x.id === l.detail)?.title ? `Engaged with “${posts.find((x) => x.id === l.detail).title}”` : `Added ${pxDay(l.at)}`)}</small></span><span class="px-pill post">Now ${l.lead ? "an " + esc(p.code) + " lead" : "on " + esc(p.code)}</span></button>`).join("")}
-    ${!leads.length ? `<p class="px-hint">Someone from a matching company liked or commented? Add them and they become an ${esc(p.code)} lead.</p>` : ""}
-    <button type="button" class="px-btn" data-act="px-engaged" data-code="${esc(p.code)}">Add someone who engaged</button>`;
+    ${!leads.length ? `<p class="px-hint">People who comment on this play's posts on Facebook and Instagram are added to Leads › To review on their own, with what they wrote. Likes are never listed by any platform, only counted.</p>` : ""}
+    <button type="button" class="pb-addline" data-act="px-engaged" data-code="${esc(p.code)}">Add someone by hand (e.g. from your own LinkedIn)</button>`;
 }
 function pxStepsTab(p) {
   const pill = (w) => `<span class="px-pill${/you/i.test(w) ? " run" : /team/i.test(w) ? " warn" : ""}">${esc(w.charAt(0).toUpperCase() + w.slice(1))}</span>`;

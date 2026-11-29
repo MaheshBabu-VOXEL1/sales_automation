@@ -2604,3 +2604,7 @@ html body .pb-sday { white-space: normal; line-height: 1.25; padding: 5px 6px; }
 .pb .pb-won .pb-wonbar i { display: block; height: 100%; background: #2563eb; }
 .pb .pb-won .pb-link { font-size: 13.5px; font-weight: 600; }
 .pb .pb-won { margin-top: 12px; }
+
+/* A lead who commented on our post: what they wrote (sir, 29 Nov) */
+.lead-card .lc-why { margin: 0; padding: 10px 12px; border-radius: 12px; background: #eef3fe; color: #1e3a8a; font-size: 13.5px; line-height: 1.45; }
+.lead-card .lc-why a { font-weight: 600; color: #2563eb; }

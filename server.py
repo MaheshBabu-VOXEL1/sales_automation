@@ -38,6 +38,7 @@ import linkedin
 import daily_leads
 import playbook
 import learn
+import engagers
 import play_engine
 import web_watch
 import lead_fit
@@ -271,6 +272,7 @@ def init_db() -> None:
         lead_fit.init(db, run)
         playbook.init(db, run, identity)
         learn.init(db, run, identity)
+        engagers.init(db, run)
         web_watch.init(db, run, identity)
         lead_fit.init_email_list(db, run)
         lead_fit.init_types(db, run)
@@ -1844,7 +1846,7 @@ def record_heartbeat(error: str = "") -> None:
 
 
 def _playbook_tick() -> None:
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:
