@@ -638,6 +638,22 @@ function leadAvatar(l) {
 }
 // A lead's details, kept to the basics (sir, 21 Nov): name, website, LinkedIn / Facebook / X, email and phone, the
 // Yes / No per offering, and one action: "Add to email list" with Approve or Reject.
+// One conversation per person (sir, 29 Nov): what we sent, what they replied, calls, in time order; where it stands.
+const THREAD_STAGES = [["new", "New"], ["engaged", "Engaged"], ["meeting", "Meeting"], ["proposal", "Proposal"], ["negotiation", "Negotiation"], ["won", "Won"], ["lost", "Lost"]];
+function leadThread(l) {
+  const th = S.pb?.threads?.[String(l.id)];
+  const when = (at) => { const d = new Date(String(at || "").replace(" ", "T")); return isNaN(d) ? "" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) + ", " + d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }); };
+  const msg = (x) => x.kind === "out"
+    ? `<li class="th-msg out"><div class="th-meta"><b>${esc(x.who)}</b><span>${esc(x.label || "Email")} · ${esc(when(x.at))}</span><span class="th-pill ${x.state === "Sent" ? "ok" : x.state === "Rejected" ? "" : "run"}">${esc(x.state)}</span></div><p class="th-subj">${esc(x.title)}</p><p class="th-text">${esc(x.text)}</p></li>`
+    : x.kind === "in" || x.kind === "bounce"
+      ? `<li class="th-msg in${x.kind === "bounce" ? " bounce" : ""}"><div class="th-meta"><b>${esc(x.kind === "bounce" ? "Mail server" : l.contact_name || l.company)}</b><span>${x.kind === "bounce" ? "Not delivered" : "Replied"} · ${esc(when(x.at))}</span><span class="th-pill ${x.sort === "positive" ? "ok" : ["not_interested", "unsubscribe", "bounce"].includes(x.sort) ? "bad" : "warn"}">${esc(x.label)}</span></div><p class="th-text">${esc(x.text)}</p>${x.to ? `<p class="th-to">To ${esc(x.to)} · answered in Outlook</p>` : ""}</li>`
+      : `<li class="th-msg note"><div class="th-meta"><b>${esc(x.channel)}</b><span>${esc(x.label)} · ${esc(when(x.at))}</span></div></li>`;
+  const stage = th?.stage || "new";
+  return `<section class="th"><div class="th-head"><span class="th-k">Conversation</span><b class="th-status">${esc(th?.status || "Not contacted")}</b><small>${esc(th?.next || "Approve the lead to start.")}</small></div>
+    ${th?.items?.length ? `<ol class="th-list">${th.items.map(msg).join("")}</ol>` : ""}
+    <div class="th-stage"><span class="th-k">Stage</span><div class="th-chips">${THREAD_STAGES.map(([id, label]) => `<button type="button" class="th-chip${stage === id ? " on" : ""}" data-act="lead-stage" data-id="${l.id}" data-svc="${esc(l.service)}" data-stage="${id}" aria-pressed="${stage === id}">${label}</button>`).join("")}</div>
+    <small>A positive reply sets Engaged and a "no" sets Lost on their own; set the rest when it happens.</small></div></section>`;
+}
 function leadCard(l) {
   const web = /^https?:\/\//.test(l.website || "") ? l.website : "";
   const https = (u) => /^https:\/\//.test(u || "") ? u : "";
@@ -676,6 +692,7 @@ function leadCard(l) {
       <small>${esc([l.city, l.country].filter(Boolean).join(", ") || "Location unknown")}${play ? ` · Play ${esc(play)}` : (S.pb?.choosing || []).includes(l.id) ? " · Playbook choosing" : ""}</small></div></header>
     ${decide}
     ${pxLeadPlays(l)}
+    ${leadThread(l)}
     <div class="lc-body">
       ${row("email", "Email", l.email && link(`mailto:${encodeURIComponent(l.email)}`, l.email))}
       ${row("phone", "Phone", phone && `${link(`tel:${encodeURIComponent(phone)}`, phone)}${l.contact_phone ? "" : "<small>Company line</small>"}`)}
@@ -1115,7 +1132,7 @@ function pbPlay(p) {
   const from = [s.search + (s.news || 0) ? `${s.search + (s.news || 0)} search` : "", s.post ? `${s.post} ${s.post === 1 ? "post" : "posts"}` : "", s.account ? `${s.account} named` : ""].filter(Boolean);
   const when = p.status === "retired" ? "" : last ? `Searched ${pxDay(last.at).toLowerCase() === "today" ? "today" : pxDay(last.at)}` : p.status !== "live" ? "" : "Not searched yet";
   return `<button type="button" class="px-row" data-act="pb-play" data-code="${esc(p.code)}"><span class="px-code">${esc(p.code)}</span><span class="px-m"><b>${esc(p.name)}</b><small>${esc(p.offering)} · ${esc(p.offer)}</small>
-    <span class="px-mini">${p.status !== "live" ? `<span class="px-pill ${PX_STATUS[p.status]?.[1] || ""}">${PX_STATUS[p.status]?.[0] || esc(p.status)}${p.status === "retired" && p.replaced_by ? ` into ${esc(p.replaced_by)}` : ""}</span>` : ""}<span>${st.leads} ${st.leads === 1 ? "lead" : "leads"}</span><span>${st.sent} ${st.sent === 1 ? "email" : "emails"} sent</span><span>${st.meetings} ${st.meetings === 1 ? "meeting" : "meetings"}</span></span>
+    <span class="px-mini">${p.status !== "live" ? `<span class="px-pill ${PX_STATUS[p.status]?.[1] || ""}">${PX_STATUS[p.status]?.[0] || esc(p.status)}${p.status === "retired" && p.replaced_by ? ` into ${esc(p.replaced_by)}` : ""}</span>` : ""}<span>${st.leads} ${st.leads === 1 ? "lead" : "leads"}</span><span>${st.sent} ${st.sent === 1 ? "email" : "emails"} sent</span><span>${st.replies || 0} ${st.replies === 1 ? "reply" : "replies"}</span><span>${st.meetings} ${st.meetings === 1 ? "meeting" : "meetings"}</span></span>
     ${from.length || when ? `<span class="px-mini">${from.length ? `<span>${from.join(" · ")}</span>` : ""}${when ? `<span>${when}</span>` : ""}</span>` : ""}</span><span class="px-chev">›</span></button>`;
 }
 function pxChart(st) {
@@ -1583,7 +1600,14 @@ function emailsPage() {
       waiting.length ? waiting.map((w, k) => pbWaitRow(w, (waiting[k + 1] || waiting[k - 1] || {}).key)).join("") : `<p class="pb-empty">Nothing to approve. LinkedIn notes, WhatsApp messages and calls are one tap each on their pages.</p>`);
   }
   if (sub === "email") {
-    const [t, tabs] = subTabs([["review", "To approve", waiting.length], ["going", "Going out", going.length], ["sent", "Sent"]], "review");
+    const replies = (S.pb?.replies || []).filter((r) => !r.bounce);
+    const [t, tabs] = subTabs([["review", "To approve", waiting.length], ["going", "Going out", going.length], ["sent", "Sent"], ["replies", "Replies", replies.length]], "review");
+    if (t === "replies") {
+      const KIND = { positive: ["Positive", " on"], not_now: ["Not now", ""], not_interested: ["Not interested", ""], wrong_person: ["Wrong person", ""], out_of_office: ["Out of office", ""], unsubscribe: ["Not to be contacted", ""], other: ["Reply", ""] };
+      return subPage("emails", tabs, replies.length ? replies.map((r) => { const l = r.lead_id ? lead(r.lead_id) : null, k = KIND[r.kind] || KIND.other;
+        return `<div class="pb-blk"><button type="button" class="pb-it" ${l ? `data-act="px-lead" data-id="${l.id}" data-svc="${esc(l.service)}"` : ""}><span class="pb-ic">${PB_ICON.mail}</span><span class="pb-rm"><b>${esc(l ? `${l.contact_name || l.company}${l.contact_name ? ", " + l.company : ""}` : r.sender)}</b><small>"${esc((r.preview || r.subject || "").slice(0, 140))}"</small><small>${esc(new Date(r.received_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }))} · to ${esc((S.pb?.sellers || []).find((x) => x.id === r.seller_id)?.name || "the team")}</small></span><span class="pb-pill${k[1]}">${k[0]}</span></button></div>`; }).join("")
+        : `<p class="pb-empty">No replies yet. Replies arrive in each seller's Outlook; the app reads them, sorts them and shows them here and on the lead.</p>`);
+    }
     const body = t === "review" ? (waiting.length ? waiting.map((w, k) => pbWaitRow(w, (waiting[k + 1] || waiting[k - 1] || {}).key)).join("") : `<p class="pb-empty">No emails to approve.</p>`)
       : t === "going" ? (going.length ? going.map(outRow).join("") : `<p class="pb-empty">Nothing waiting to go out.</p>`)
       : (sent.length ? sent.slice(0, 80).map(outRow).join("") : `<p class="pb-empty">Nothing sent yet.</p>`);
@@ -3643,6 +3667,11 @@ async function act(el) {
       return;
     }
     case "lf-open": S.lfOpen = !S.lfOpen; render(); return;
+    case "lead-stage": {
+      const det = S.growth.lead_details.find((x) => x.lead_id === Number(d.id)) || { owner: "", room_notes: "" };
+      await run(() => api(`/api/growth/leads/${d.id}`, { method: "PUT", body: JSON.stringify({ service: d.svc, stage: d.stage, owner: det.owner || "", room_notes: det.room_notes || "" }) }), null).catch(() => {});
+      return;
+    }
     case "lead-offering": {
       const l = mergedLeads().find((x) => x.id === Number(d.id));
       if (!l || l.service === d.svc) return;

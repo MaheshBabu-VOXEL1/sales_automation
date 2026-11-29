@@ -1,7 +1,7 @@
 """Sales team mailboxes (sir, 28 Nov 2026): real team members send from their own mailbox on voxel1.ai.
 
 Each seller has a profile (name, mailbox, title, signature, phone, LinkedIn), owns some plays, and connects their own
-Outlook mailbox (the same Microsoft sign-in as the main mailbox, plus Mail.Read so replies come back). A lead belongs
+Outlook mailbox (the same Microsoft sign-in as the main mailbox, plus Mail.ReadWrite so replies come back and follow-ups stay in one thread). A lead belongs
 to the seller of its leading play; every email to that person goes from that seller's mailbox, so nobody gets mail
 from two people. A new mailbox warms up first (no cold email), then sends 20 a day in week 1, 30 in week 2 and its
 daily maximum (50) from week 3. Replies and bounces are read from the seller's inbox; too many bounces pause the
@@ -287,9 +287,18 @@ def read_inboxes(server, ask=None, fetch=None):
     import outlook
     with closing(server.connect()) as db:
         sellers = [dict(r) for r in server.run(db, "SELECT s.* FROM pb_sellers s JOIN outlook_account a ON a.id=? + s.id WHERE a.tested=1", (ACCOUNT_BASE,)).fetchall()]
-        leads = {}
+        leads, by_id = {}, {}
         for r in server.run(db, "SELECT id, email, service FROM leads WHERE email IS NOT NULL AND email<>''").fetchall():
             leads.setdefault(str(r["email"]).strip().lower(), dict(r))
+            by_id[r["id"]] = dict(r)
+        # A reply in the same conversation as an email we sent belongs to that lead, whoever answers it.
+        threads = {}
+        try:
+            for r in server.run(db, """SELECT q.conversation_id, g.lead_id FROM outlook_queue q JOIN growth_items g ON g.id=q.item_id
+                                       WHERE q.conversation_id<>'' AND g.lead_id IS NOT NULL""").fetchall():
+                threads[r["conversation_id"]] = r["lead_id"]
+        except Exception:
+            pass
     saved = 0
     for s in sellers:
         with closing(server.connect()) as db:
@@ -300,7 +309,7 @@ def read_inboxes(server, ask=None, fetch=None):
                 messages = fetch(s, since)
             else:
                 token = outlook.access_token(server, account_of(s["id"]))
-                query = "$top=50&$orderby=receivedDateTime desc&$select=id,from,subject,receivedDateTime,bodyPreview&$filter=" + \
+                query = "$top=50&$orderby=receivedDateTime desc&$select=id,from,subject,receivedDateTime,bodyPreview,conversationId&$filter=" + \
                         urllib.parse.quote(f"receivedDateTime gt {since.replace('+00:00', 'Z')}")
                 _, data = outlook.http("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?" + query, token=token)
                 messages = data.get("value", [])
@@ -318,7 +327,7 @@ def read_inboxes(server, ask=None, fetch=None):
             if bounce:
                 lead = next((leads[e.lower()] for e in EMAIL.findall(preview) if e.lower() in leads), None)
             else:
-                lead = leads.get(sender)
+                lead = by_id.get(threads.get(str(m.get("conversationId") or ""))) or leads.get(sender)
                 if not lead:
                     continue  # not from a lead: the seller's own mail is left alone
             kind, reason = ("other", "Bounced") if bounce else classify(f"Subject: {subject}\n{preview}", ask)
@@ -332,6 +341,15 @@ def read_inboxes(server, ask=None, fetch=None):
                     server.log_event(db, lead["id"], lead["service"], "email_bounced" if bounce else "replied", {"kind": kind, "reason": reason, "seller": s["name"]})
                     if not bounce and kind in STOP_KINDS:
                         server.run(db, "UPDATE leads SET status='not_interested', updated_at=? WHERE id=?", (stamp(), lead["id"]))
+                    # The lead's stage follows the reply: a positive answer makes it Engaged; a no makes it Lost.
+                    stage = "engaged" if kind == "positive" else "lost" if (not bounce and kind in STOP_KINDS) else ""
+                    if stage:
+                        now = row_now = stamp()
+                        cur = server.run(db, "SELECT stage FROM growth_leads WHERE lead_id=?", (lead["id"],)).fetchone()
+                        if not cur:
+                            server.run(db, "INSERT INTO growth_leads (lead_id, service, stage, owner, room_notes, updated_at) VALUES (?, ?, ?, '', '', ?)", (lead["id"], lead["service"], stage, now))
+                        elif cur["stage"] in ("new", "engaged") or stage == "lost":
+                            server.run(db, "UPDATE growth_leads SET stage=?, updated_at=? WHERE lead_id=?", (stage, row_now, lead["id"]))
                 saved += int(not bounce)
         with closing(server.connect()) as db, db:
             server.run(db, "INSERT INTO pb_inbox_read (seller_id, last_at) VALUES (?, ?) ON CONFLICT(seller_id) DO UPDATE SET last_at=excluded.last_at", (s["id"], newest))

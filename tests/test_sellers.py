@@ -132,7 +132,7 @@ class SellersTest(unittest.TestCase):
         self.assertEqual(job["sender"], sellers.account_of(m["id"]))
         self.assertTrue(job["body"].endswith("Mirah Sen\nBusiness Development, Voxel1\n+91 98480 12345"))
         sent = []
-        with patch.object(outlook, "send", lambda token, to, subject, body: sent.append(to)), \
+        with patch.object(outlook, "send_threaded", lambda token, to, subject, body, reply_to="": sent.append(to) or ("M", "C")), \
                 patch("playbook.send_rules", return_value={"cap": 0}), patch("playbook.can_send_now", return_value=True):
             outlook.tick(server, datetime.now(timezone.utc))
         self.assertEqual(sent, ["s@knr.example"])  # the main mailbox's cap (0 here) does not hold back a seller's email
@@ -148,7 +148,7 @@ class SellersTest(unittest.TestCase):
                 server.run(db, "UPDATE plays SET accounts_json=? WHERE code='R2'", (json.dumps([["Firm 0", ""], ["Firm 1", ""]]),))
             outlook.queue(server, {"item_id": item["id"], "revision": item["revision"], "recipient": lead["email"], "timezone": "UTC", "permission_confirmed": True})
         sent = []
-        with patch.object(outlook, "send", lambda token, to, subject, body: sent.append(to)), \
+        with patch.object(outlook, "send_threaded", lambda token, to, subject, body, reply_to="": sent.append(to) or ("M", "C")), \
                 patch("playbook.send_rules", return_value={"cap": 99}), patch("playbook.can_send_now", return_value=True):
             outlook.tick(server, datetime.now(timezone.utc))
         self.assertEqual(len(sent), 1)

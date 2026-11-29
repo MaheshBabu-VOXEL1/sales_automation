@@ -2431,3 +2431,28 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 .pbx .px-addacc input { min-width: 0; font: inherit; font-size: 13.5px; padding: 9px 10px; border: 1px solid var(--x-line); border-radius: 10px; background: var(--x-phone); color: var(--x-ink); }
 .pbx .px-addacc .px-btn { flex: none; padding: 9px 16px; }
 .pbx .px-fold { margin-top: 6px; }
+
+/* One conversation per person (sir, 29 Nov) */
+.lead-card .th { display: grid; gap: 10px; padding: 12px 0 0; border-top: 1px solid var(--line, #ececef); }
+.th .th-k { font-size: 11.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #71717a; }
+.th .th-head { display: grid; gap: 2px; }
+.th .th-status, .main .th .th-status { font-size: 16px; font-weight: 600 !important; color: #18181b !important; }
+.th .th-head small, .th .th-stage small { color: #71717a; font-size: 12.5px; }
+.th .th-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.th .th-msg { border-radius: 14px; padding: 10px 12px; display: grid; gap: 4px; max-width: 92%; }
+.th .th-msg.out { background: #f4f4f5; justify-self: start; }
+.th .th-msg.in { background: #eef3fe; justify-self: end; border: 1px solid #dbe6fd; }
+.th .th-msg.in.bounce { background: #fdecec; border-color: #f8d0d0; }
+.th .th-msg.note { background: none; border: 1px dashed #e4e4e7; justify-self: center; padding: 6px 12px; }
+.th .th-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; color: #71717a; }
+.th .th-meta b, .main .th .th-meta b { font-size: 13px; font-weight: 600 !important; color: #18181b !important; }
+.th .th-subj { margin: 0; font-size: 13.5px; font-weight: 600; color: #18181b; }
+.th .th-text { margin: 0; font-size: 13.5px; line-height: 1.45; color: #3f3f46; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.th .th-to { margin: 0; font-size: 12px; color: #2563eb; }
+.th .th-pill { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 7px; background: #f4f4f5; color: #71717a; }
+.th .th-pill.ok { background: #ecfdf3; color: #16a34a; } .th .th-pill.run { background: #eef3fe; color: #2563eb; }
+.th .th-pill.warn { background: #fff4e0; color: #b45309; } .th .th-pill.bad { background: #fdecec; color: #b91c1c; }
+.th .th-stage { display: grid; gap: 6px; }
+.th .th-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.th .th-chip { font: inherit; font-size: 12.5px; padding: 5px 11px; border-radius: 999px; border: 1px solid #e4e4e7; background: #fff; color: #3f3f46; cursor: pointer; }
+.th .th-chip.on { background: #18181b; border-color: #18181b; color: #fff; }

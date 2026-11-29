@@ -1760,7 +1760,7 @@ def record_heartbeat(error: str = "") -> None:
 
 
 def _playbook_tick() -> None:
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("first_emails", play_engine.draft_first_emails), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:

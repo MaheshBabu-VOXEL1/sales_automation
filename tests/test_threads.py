@@ -1,0 +1,132 @@
+import json
+import os
+import tempfile
+import time
+import unittest
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+from cryptography.fernet import Fernet
+
+import growth
+import outlook
+import play_engine
+import sellers
+import server
+import threads
+
+os.environ.setdefault("VOXEL1_SAMPLE_PLAYS", "1")
+
+
+class ThreadsTest(unittest.TestCase):
+    """One conversation per person: what we sent, what they replied, where the lead stands."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.patches = [patch.object(server, "DB_PATH", Path(self.temp.name) / "test.db"), patch.object(server, "PUBLIC_NO_AUTH", False),
+                        patch.object(server, "AUTH_USER", "owner"), patch.object(server, "AUTH_PASSWORD", "pw"),
+                        patch.dict(os.environ, {"OUTLOOK_CLIENT_ID": "id", "OUTLOOK_CLIENT_SECRET": "s", "OUTLOOK_TENANT_ID": "t",
+                                                "OUTLOOK_REDIRECT_URI": "https://example.test/api/outlook/callback", "OUTLOOK_TOKEN_KEY": Fernet.generate_key().decode()})]
+        for p in self.patches:
+            p.start()
+        os.environ.pop("GEMINI_API_KEY", None)
+        server.init_db()
+        with closing(server.connect()) as db, db:
+            self.mirah = sellers.add(db, server.run, {"name": "Mirah Sen", "email": "mirah.s@voxel1.ai"})
+            sellers.save(db, server.run, self.mirah["id"], {"state": "ready"})
+            sellers.assign(db, server.run, "R2", self.mirah["id"])
+            self.lead = growth.add_company(db, server.run, {"service": "rebar", "company": "KNR Constructions", "contact_name": "S Reddy", "email": "s@knr.example", "country": "India"}, server.log_event)
+            play_engine.link(db, server.run, self.lead["id"], "R2", "search")
+        tokens = outlook.cipher().encrypt(json.dumps({"access_token": "a", "refresh_token": "r", "expires_at": time.time() + 3600}).encode()).decode()
+        self.sql("INSERT INTO outlook_account (id, email, tokens, tested) VALUES (?, 'mirah.s@voxel1.ai', ?, 1)", (sellers.account_of(self.mirah["id"]), tokens))
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        try:
+            self.temp.cleanup()
+        except PermissionError:
+            pass
+
+    def sql(self, statement, values=()):
+        with closing(server.connect()) as db, db:
+            cur = server.run(db, statement, values)
+            return [dict(r) for r in cur] if cur.description else []
+
+    def email(self, label, title):
+        with closing(server.connect()) as db, db:
+            item = growth.save_item(db, server.run, None, {"service": "rebar", "kind": "outreach", "title": title, "body": "Hello.", "channel": "Email", "lead_id": self.lead["id"], "label": label})
+            item = growth.save_item(db, server.run, item["id"], {"action": "approve", "revision": item["revision"]})
+        outlook.queue(server, {"item_id": item["id"], "revision": item["revision"], "recipient": "s@knr.example", "timezone": "UTC", "permission_confirmed": True})
+        return item
+
+    def status(self):
+        with closing(server.connect()) as db:
+            return threads.all_threads(db, server.run).get(self.lead["id"])
+
+    def test_the_first_email_starts_a_thread_and_the_follow_up_replies_to_it(self):
+        self.email("First contact", "Steel on your next package")
+        self.assertEqual(self.status()["status"], "Email going out")
+        calls = []
+
+        def fake_http(url, *, form=None, token=None, data=None, method=None, extra=None):
+            calls.append((method or "POST", url.rsplit("/v1.0", 1)[1], data))
+            if url.endswith("/me/messages"):
+                return 201, {"id": "MSG1", "conversationId": "CONV1"}
+            if url.endswith("/createReply"):
+                return 201, {"id": "DRAFT2", "conversationId": "CONV1"}
+            return 202, {}
+        with patch.object(outlook, "http", fake_http), patch("playbook.send_rules", return_value={"cap": 9}), patch("playbook.can_send_now", return_value=True):
+            outlook.tick(server, datetime.now(timezone.utc))
+            self.assertEqual(self.status()["status"], "Emailed · no reply yet")
+            self.email("Follow-up", "Re: Steel on your next package")
+            outlook.tick(server, datetime.now(timezone.utc))
+        paths = [c[1] for c in calls]
+        self.assertEqual(paths[:2], ["/me/messages", "/me/messages/MSG1/send"])
+        self.assertIn("/me/messages/MSG1/createReply", paths)  # the follow-up is a reply in the same thread
+        self.assertEqual(self.sql("SELECT conversation_id FROM outlook_queue ORDER BY created_at")[0]["conversation_id"], "CONV1")
+        th = self.status()
+        self.assertEqual([x["label"] for x in th["items"]], ["First contact", "Follow-up"])
+        self.assertEqual(th["items"][0]["who"], "Mirah Sen")
+
+    def test_a_reply_is_matched_by_thread_sorted_and_moves_the_stage(self):
+        self.email("First contact", "Steel on your next package")
+        self.sql("UPDATE outlook_queue SET state='accepted', attempted_at=?, conversation_id='CONV9'", (datetime.now(timezone.utc).isoformat(),))
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        reply = [{"id": "r1", "from": {"emailAddress": {"address": "assistant@knr.example"}}, "subject": "Re: Steel", "conversationId": "CONV9",
+                  "bodyPreview": "Not interested, thanks.", "receivedDateTime": now}]
+        sellers.read_inboxes(server, fetch=lambda s, since: reply)  # someone else at KNR answered in the same thread
+        th = self.status()
+        self.assertEqual(th["stage"], "lost")
+        self.assertEqual(th["status"], "Lost")
+        self.assertEqual(th["items"][-1]["label"], "Not interested")
+        self.assertEqual(self.sql("SELECT status FROM leads WHERE id=?", (self.lead["id"],))[0]["status"], "not_interested")
+
+    def test_a_positive_reply_makes_the_lead_engaged(self):
+        self.email("First contact", "Steel on your next package")
+        self.sql("UPDATE outlook_queue SET state='accepted', conversation_id='C1'")
+        sellers.read_inboxes(server, ask=lambda text: {"kind": "positive", "reason": "wants a call"},
+                             fetch=lambda s, since: [{"id": "r2", "from": {"emailAddress": {"address": "s@knr.example"}}, "subject": "Re", "conversationId": "C1",
+                                                      "bodyPreview": "Interested, call me tomorrow", "receivedDateTime": datetime.now(timezone.utc).isoformat()}])
+        th = self.status()
+        self.assertEqual((th["stage"], th["status"]), ("engaged", "Engaged"))
+        with closing(server.connect()) as db:
+            import playbook
+            self.assertEqual(playbook.play_links(db, server.run)["play_stats"]["R2"]["replies"], 1)
+
+    def test_no_reply_for_three_days_drafts_a_follow_up(self):
+        item = self.email("First contact", "Steel on your next package")
+        old = (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()
+        self.sql("UPDATE growth_items SET state='done', updated_at=? WHERE id=?", (old, item["id"]))
+        self.sql("UPDATE outlook_queue SET state='accepted', attempted_at=?", (old,))
+        self.assertTrue(self.status()["status"].startswith("Emailed 4 days ago"))
+        asked = []
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), patch.object(server, "ai_draft_lead", lambda svc, lid, p: asked.append(p["purpose"]) or {"id": 1}):
+            self.assertEqual(play_engine.draft_followups(server), 1)
+        self.assertEqual(asked, ["Follow-up"])
+
+
+if __name__ == "__main__":
+    unittest.main()

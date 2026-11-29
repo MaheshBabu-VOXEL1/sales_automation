@@ -20,7 +20,7 @@ import growth
 SENDER = (os.environ.get("OUTLOOK_SENDER", "").strip() or "info@voxel1.com").lower()
 SCOPES = "offline_access User.Read Mail.Send"
 # A seller's mailbox also reads its inbox, so replies and bounces come back to the app (sellers.py).
-SELLER_SCOPES = "offline_access User.Read Mail.Send Mail.Read"
+SELLER_SCOPES = "offline_access User.Read Mail.Send Mail.ReadWrite"
 LOCK = threading.RLock()
 REQUIRED = ("OUTLOOK_CLIENT_ID", "OUTLOOK_CLIENT_SECRET", "OUTLOOK_TENANT_ID", "OUTLOOK_REDIRECT_URI", "OUTLOOK_TOKEN_KEY")
 
@@ -36,11 +36,12 @@ def init(db, run):
         timezone TEXT NOT NULL, state TEXT NOT NULL, result TEXT NOT NULL DEFAULT '',
         attempted_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
     # Which mailbox: 1 is the main mailbox; a seller's is sellers.ACCOUNT_BASE + their id (sir, 28 Nov).
-    for table, column in (("outlook_queue", "sender"), ("outlook_states", "account")):
+    for table, column, kind in (("outlook_queue", "sender", "BIGINT NOT NULL DEFAULT 1"), ("outlook_states", "account", "BIGINT NOT NULL DEFAULT 1"),
+                                ("outlook_queue", "graph_id", "TEXT NOT NULL DEFAULT ''"), ("outlook_queue", "conversation_id", "TEXT NOT NULL DEFAULT ''")):
         if os.environ.get("DATABASE_URL"):
-            run(db, f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} BIGINT NOT NULL DEFAULT 1")
+            run(db, f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {kind}")
         elif column not in [c[1] for c in run(db, f"PRAGMA table_info({table})").fetchall()]:
-            run(db, f"ALTER TABLE {table} ADD COLUMN {column} BIGINT NOT NULL DEFAULT 1")
+            run(db, f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
 
 def mailbox(api, account):
@@ -83,8 +84,8 @@ def settings():
     return f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0"
 
 
-def http(url, *, form=None, token=None, data=None):
-    headers = {}
+def http(url, *, form=None, token=None, data=None, method=None, extra=None):
+    headers = dict(extra or {})
     raw = None
     if form is not None:
         headers["Content-Type"] = "application/x-www-form-urlencoded"
@@ -95,7 +96,7 @@ def http(url, *, form=None, token=None, data=None):
     if token:
         headers["Authorization"] = "Bearer " + token
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=raw, headers=headers), timeout=25) as response:
+        with urllib.request.urlopen(urllib.request.Request(url, data=raw, headers=headers, method=method), timeout=25) as response:
             content = response.read()
             return response.status, json.loads(content) if content else {}
     except urllib.error.HTTPError as exc:
@@ -280,6 +281,36 @@ def send(token, recipient, subject, body):
         raise RuntimeError("Microsoft did not acknowledge the send. Check Sent Items before retrying.")
 
 
+GRAPH = "https://graph.microsoft.com/v1.0/me/messages"
+IMMUTABLE = {"Prefer": 'IdType="ImmutableId"'}  # ids that stay the same after the message moves to Sent Items
+
+
+def send_threaded(token, recipient, subject, body, reply_to=""):
+    """A seller's email: a follow-up goes as a reply to the first email, so the buyer sees one conversation.
+    Returns (message id, conversation id) so replies can be matched to it."""
+    if reply_to:
+        _, draft = http(f"{GRAPH}/{urllib.parse.quote(reply_to)}/createReply", token=token, data={}, extra=IMMUTABLE)
+        http(f"{GRAPH}/{urllib.parse.quote(draft['id'])}", token=token, method="PATCH", extra=IMMUTABLE,
+             data={"body": {"contentType": "Text", "content": body}, "toRecipients": [{"emailAddress": {"address": recipient}}]})
+    else:
+        _, draft = http(GRAPH, token=token, extra=IMMUTABLE, data={"subject": subject, "body": {"contentType": "Text", "content": body},
+                                                                    "toRecipients": [{"emailAddress": {"address": recipient}}]})
+    code, _ = http(f"{GRAPH}/{urllib.parse.quote(draft['id'])}/send", token=token, data={}, extra=IMMUTABLE)
+    if code != 202:
+        raise RuntimeError("Microsoft did not acknowledge the send. Check Sent Items before retrying.")
+    return draft.get("id", ""), draft.get("conversationId", "")
+
+
+def thread_of(db, run, job):
+    """The first email sent to the same person from the same mailbox: a follow-up replies to it."""
+    item = run(db, "SELECT lead_id FROM growth_items WHERE id=?", (job["item_id"],)).fetchone()
+    if not item or item["lead_id"] is None:
+        return ""
+    row = run(db, """SELECT q.graph_id FROM outlook_queue q JOIN growth_items g ON g.id=q.item_id WHERE g.lead_id=? AND q.sender=? AND q.state='accepted'
+                     AND q.graph_id<>'' ORDER BY q.attempted_at LIMIT 1""", (item["lead_id"], job["sender"])).fetchone()
+    return row["graph_id"] if row else ""
+
+
 def test_email(api, account=1):
     require_private(api)
     email, _ = mailbox(api, account)
@@ -363,13 +394,20 @@ def tick(api, instant=None):
             claimed = api.run(db, "UPDATE outlook_queue SET state='sending', attempted_at=? WHERE id=? AND state='queued' RETURNING id", (instant.isoformat(), job["id"])).fetchone()
             if not claimed:
                 continue
+        ids = ("", "")
         try:
-            send(token, job["recipient"], job["subject"], job["body"])
+            if sender == 1:
+                send(token, job["recipient"], job["subject"], job["body"])
+            else:
+                with closing(api.connect()) as db:
+                    reply_to = thread_of(db, api.run, job)
+                ids = send_threaded(token, job["recipient"], job["subject"], job["body"], reply_to)
         except Exception:
             with closing(api.connect()) as db, db:
                 api.run(db, "UPDATE outlook_queue SET state='uncertain', result='Submission failed or outcome unknown. Check Sent Items; no automatic retry.' WHERE id=?", (job["id"],))
             continue
         with closing(api.connect()) as db, db:
-            api.run(db, "UPDATE outlook_queue SET state='accepted', result='Microsoft accepted submission; delivery is not confirmed.' WHERE id=?", (job["id"],))
+            api.run(db, "UPDATE outlook_queue SET state='accepted', result='Microsoft accepted submission; delivery is not confirmed.', graph_id=?, conversation_id=? WHERE id=?",
+                    (ids[0] or "", ids[1] or "", job["id"]))
             api.run(db, "UPDATE growth_items SET state='done', revision=revision+1, updated_at=? WHERE id=? AND revision=?", (api.now(), job["item_id"], job["revision"]))
             growth.event(db, api.run, job["service"], job["item_id"], item["lead_id"], "outlook_accepted", {"recipient": job["recipient"], "revision": job["revision"]})

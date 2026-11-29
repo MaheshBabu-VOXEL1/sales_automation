@@ -476,6 +476,27 @@ def draft_first_emails(server, limit=3):
     return done
 
 
+def draft_followups(server, limit=3):
+    """No reply 3 days after the first email: the agent drafts a follow-up in the same thread, for your approval."""
+    if not os.environ.get("GEMINI_API_KEY"):
+        return 0
+    import threads as threads_mod
+    with closing(server.connect()) as db:
+        since = (datetime.now(timezone.utc) - timedelta(days=threads_mod.FOLLOW_UP_DAYS)).isoformat()
+        rows = [dict(r) for r in server.run(db, """SELECT l.id, l.service FROM leads l WHERE l.review_decision='active' AND l.status<>'not_interested'
+            AND EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.channel='Email' AND g.label='First contact' AND g.state='done' AND g.updated_at<=?)
+            AND NOT EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.label='Follow-up')
+            AND NOT EXISTS (SELECT 1 FROM pb_replies r WHERE r.lead_id=l.id)""", (since,)).fetchall()]
+    done = 0
+    for l in rows[:limit]:
+        try:
+            server.ai_draft_lead(l["service"], l["id"], {"purpose": "Follow-up", "guidance": "Two or three lines, in the same thread: one new useful point, then the same easy question."})
+            done += 1
+        except Exception:
+            continue
+    return done
+
+
 def first_drafts(db, run):
     try:
         return {str(r["lead_id"]): {"state": r["state"], "item_id": r["item_id"], "error": r["error"]} for r in run(db, "SELECT * FROM pb_first_draft").fetchall()}

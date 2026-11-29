@@ -456,7 +456,8 @@ def _engine(db, run):
     try:
         brief = play_engine.briefs(db, run)
         import sellers
-        return {"sellers": sellers.overview(db, run), "play_sellers": sellers.play_sellers(db, run), "replies": sellers.replies(db, run),
+        import threads
+        return {"threads": {str(k): v for k, v in threads.all_threads(db, run).items()}, "sellers": sellers.overview(db, run), "play_sellers": sellers.play_sellers(db, run), "replies": sellers.replies(db, run),
                 "briefs": brief, "search_runs": play_engine.runs(db, run), "rotation": play_engine.rotation(db, run),
                 "post_plays": play_engine.post_plays(db, run, _play_rows(db, run), brief), "first_drafts": play_engine.first_drafts(db, run),
                 "search_ready": all(os.environ.get(k) for k in ("APOLLO_API_KEY", "BRAVE_SEARCH_API_KEY", "GEMINI_API_KEY"))}
@@ -1083,7 +1084,7 @@ def play_links(db, run):
     waiting_ids = set(choosing(db, run))  # the Playbook has not placed these yet: no play until it does
     lists = play_engine.lead_lists(db, run, leads, rows, waiting_ids)
     lead_plays = {l["id"]: (lists.get(l["id"]) or [{"code": ""}])[0]["code"] for l in leads}
-    blank = {"leads": 0, "waiting": 0, "drafts": 0, "sent": 0, "meetings": 0, "linkedin": 0, "finds": 0,
+    blank = {"leads": 0, "waiting": 0, "drafts": 0, "sent": 0, "replies": 0, "meetings": 0, "linkedin": 0, "finds": 0,
              "sources": {k: 0 for k in play_engine.SOURCES}}
     stats = {p["code"]: json.loads(json.dumps(blank)) for p in rows}
     import growth
@@ -1136,6 +1137,12 @@ def play_links(db, run):
         for r in run(db, "SELECT play FROM pb_watch").fetchall():
             if r["play"] in stats:
                 stats[r["play"]]["finds"] += 1
+    except Exception:
+        pass
+    try:
+        for r in run(db, "SELECT DISTINCT lead_id FROM pb_replies WHERE bounce=0 AND lead_id IS NOT NULL").fetchall():
+            if lead_plays.get(r["lead_id"]) in stats:
+                stats[lead_plays[r["lead_id"]]]["replies"] += 1
     except Exception:
         pass
     return {"lead_plays": {str(k): v for k, v in lead_plays.items()}, "lead_play_list": {str(k): v for k, v in lists.items()},

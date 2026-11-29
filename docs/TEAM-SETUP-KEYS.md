@@ -6,8 +6,8 @@ All of these are environment variables on the server (Vercel → Project → Set
 
 1. In Microsoft Entra (Azure) → App registrations → New registration, in the Voxel1 tenant.
 2. Redirect URI (Web): `https://<your app domain>/api/outlook/callback`.
-3. API permissions (Microsoft Graph, delegated): `offline_access`, `User.Read`, `Mail.Send`, `Mail.Read`. Grant admin consent.
-   - `Mail.Read` is required: the Sales team mailboxes (sellers) use it to read their inbox. Without it, sellers can't connect.
+3. API permissions (Microsoft Graph, delegated): `offline_access`, `User.Read`, `Mail.Send`, `Mail.ReadWrite`. Grant admin consent.
+   - `Mail.ReadWrite` is required: the Sales team mailboxes (sellers) use it to read their inbox and to send a follow-up as a reply in the same email thread. Without it, sellers can't connect. Sellers connected before this change reconnect once.
 4. Certificates & secrets → new client secret.
 5. Set on the server:
    - `OUTLOOK_CLIENT_ID`: Application (client) ID
@@ -62,4 +62,4 @@ All of these are environment variables on the server (Vercel → Project → Set
 | Google Search Console access for voxel1.com (a service account added as a user) | Visibility → Search: clicks, rankings, page health |
 | OpenAI API key and Perplexity API key | Visibility → checking questions in ChatGPT and Perplexity, not only Gemini |
 | VITALS export or API per project | Client updates with numbers pulled automatically instead of typed |
-| Outlook `Mail.Read` permission (see section 1) | Reply detection: stop follow-ups when someone answers |
+| Outlook `Mail.ReadWrite` permission (see section 1) | Reply detection: stop follow-ups when someone answers |
