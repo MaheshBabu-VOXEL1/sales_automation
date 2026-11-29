@@ -449,6 +449,8 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
                         enriched = detail.get("person") or {}
                         if enriched.get("name"):
                             lead["contact_name"] = str(enriched["name"])[:200]
+                        if not lead.get("country") and enriched.get("country"):
+                            lead["country"] = str(enriched["country"])[:100]
                         lead["contact_linkedin"] = social_url(enriched.get("linkedin_url"), "linkedin") or lead["contact_linkedin"]
                         lead["contact_photo"] = picture_url(enriched.get("photo_url")) or lead["contact_photo"]
                         if enriched.get("email_status") == "verified" and enriched.get("email"):

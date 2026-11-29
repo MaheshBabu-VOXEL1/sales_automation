@@ -5,8 +5,9 @@
             misspelt web address is fine; someone who has moved to another organisation is not)
   country   from Apollo's record of the person or their company, else the email's country code (.in, .ae, .sa ...)
 
-Leads found by Apollo search already come with a verified email; they are only looked up again when their country is
-missing or their email is on a different web address from the company's. The result is kept on the lead
+Leads the team adds by hand are right by definition (sir, 29 Nov: "tested and reviewed by my team"): they are only
+looked up for a missing country. Leads found by Apollo search are checked before they are saved (persist_discovery);
+older ones are looked up again here when their country is missing or their email is on another web address. The result is kept on the lead
 (email_check: verified / unverified / moved) and only a 'verified' lead gets an email written.
 """
 import logging
@@ -44,13 +45,13 @@ def due(db, run, limit=EVERY_TICK):
     import lead_fit
     approved = {p for p, d in lead_fit.email_list(db, run).items() if d == "approved"}
     rows = [dict(r) for r in run(db, """SELECT * FROM leads WHERE review_decision='active' AND email IS NOT NULL AND email<>''
-                                        AND email_check='' ORDER BY id""").fetchall()]
+                                        AND (email_check='' OR (source_id NOT LIKE 'apollo/%' AND email_check<>'verified')) ORDER BY id""").fetchall()]
     out = []
     for lead in rows:
         if lead_fit.person_key(lead["company"], lead["contact_name"]) not in approved:
             continue
-        apollo = str(lead["source_id"]).startswith("apollo/")
-        lead["needs_lookup"] = not apollo or not lead["country"] or ai_draft.contact_domain_mismatch(lead)
+        lead["trusted"] = not str(lead["source_id"]).startswith("apollo/")  # added by the team: checked by them (sir, 29 Nov)
+        lead["needs_lookup"] = not lead["country"] if lead["trusted"] else (not lead["country"] or ai_draft.contact_domain_mismatch(lead))
         out.append(lead)
     return out[:limit * 4]
 
@@ -81,7 +82,9 @@ def check(server, fetch=None, limit=EVERY_TICK):
                 server.run(db, "INSERT INTO provider_usage (run_id, month, provider, operation, created_at) VALUES (0, ?, 'apollo', 'email_check', ?)",
                            (server.month_key(), datetime.now(timezone.utc).isoformat()))
             org = person.get("organization") or {}
-            if person.get("email_status") != "verified":
+            if lead["trusted"]:
+                pass  # the team's own lead: Apollo is asked only for the country
+            elif person.get("email_status") != "verified":
                 status = "unverified"
             elif org.get("name") and not same_company(lead["company"], org.get("name"), domain):
                 status = "moved"  # Apollo has this address at another organisation now

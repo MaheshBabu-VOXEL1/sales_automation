@@ -589,6 +589,16 @@ def persist_discovery(service, discovery, cursor=None):
             if not growth.full_name(company.get("contact_name")):
                 no_email += 1  # no person's full name, no lead (sir, 29 Nov); counted with those not found
                 continue
+            # Apollo leads are checked before they come in (sir, 29 Nov: no junk): the email (already verified by Apollo's
+            # people match) must be at this company, not at another organisation; a missing country comes from the email.
+            import ai_draft
+            import lead_check
+            email = str(company.get("email") or "")
+            if email and ai_draft.contact_domain_mismatch(company) and not lead_check.same_company(company["company"], "", email.rsplit("@", 1)[-1].lower()):
+                no_email += 1
+                continue
+            if not company.get("country"):
+                company["country"] = lead_check.country_from_domain(email)
             screened = bool(company.get("ai_screened"))
             cur = run(db, """INSERT INTO leads
                 (service, source_id, company, category, city, country, email, phone, website, source_url, contact_name, contact_title, evidence_url, ai_screened,
@@ -628,6 +638,8 @@ def persist_discovery(service, discovery, cursor=None):
                     (now(), now(), lead_id))
                 no_email += 1
                 continue
+            if company.get("email") and str(company["source_id"]).startswith("apollo/"):
+                run(db, "UPDATE leads SET email_check='verified' WHERE id=? AND email_check=''", (lead_id,))
             lead_ids.append(lead_id)
             log_event(db, lead_id, service, "found_again" if existing else "discovered",
                       {"source": discovery.get("source", "OpenStreetMap"), "match_reason": company.get("match_reason", ""), "ai_screened": screened})

@@ -35,7 +35,7 @@ class FakeProviders:
             domain = params["q"].split("site:", 1)[1].split(" ", 1)[0]
             return {"web": {"results": [{"url": f"https://{domain}/bim", "title": "BIM projects"}]}}
         if url.endswith("people/match"):
-            return {"person": {"email": f"alex@{params['id']}.test", "email_status": "verified"}}
+            return {"person": {"email": f"alex@{dict(a='alpha', b='beta')[params['id']]}.test", "email_status": "verified"}}
         return {"people": [{"id": params["organization_ids[]"][0], "first_name": "Alex", "last_name": "Shah", "title": "BIM Manager"}]}
 
     def brave_domains(self):
@@ -154,7 +154,7 @@ class ReviewTest(unittest.TestCase):
         beta = rows["Beta Engineering"]
         self.assertEqual((beta["review_decision"], beta["review_reason"], beta["email"]), ("archived", "no_contact", None))
         self.assertEqual(result["lead_ids"], [rows["Alpha Architects"]["id"]])
-        self.assertEqual((rows["Alpha Architects"]["review_decision"], rows["Alpha Architects"]["email"]), ("active", "alex@a.test"))
+        self.assertEqual((rows["Alpha Architects"]["review_decision"], rows["Alpha Architects"]["email"]), ("active", "alex@alpha.test"))
         _, history = self.request("GET", f"/api/services/training/leads/{beta['id']}/history")
         self.assertNotIn("discovered", [item["event"] for item in history])
         # The next search passes over it: no Brave check, no people search and no email match is paid for again.

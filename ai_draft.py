@@ -129,7 +129,8 @@ def lead_facts(lead, service, room_notes, history, service_focus=""):
     """
     name = lead.get("contact_name") or ""
     # A contact whose email domain differs from the company's site may not work there.
-    mismatch = contact_domain_mismatch(lead)
+    # The team's own leads are right as given (sir, 29 Nov); only Apollo's are doubted when the web addresses differ.
+    mismatch = str(lead.get("source_id") or "apollo/").startswith("apollo/") and contact_domain_mismatch(lead)
     if "*" in name or mismatch:
         name = ""
     facts = {

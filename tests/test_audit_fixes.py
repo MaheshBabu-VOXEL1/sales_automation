@@ -180,7 +180,7 @@ class AuditFixesTest(unittest.TestCase):
                  ("a@gmail.com", "http://www.gmailer-consult.com", True)]
         for email, website, expected in cases:
             self.assertEqual(ai_draft.contact_domain_mismatch({"email": email, "website": website}), expected, (email, website))
-        lead = {**self.lead_row(), "email": "ahmed@acme.com", "website": "http://www.acmesteelworks.com"}
+        lead = {**self.lead_row(), "source_id": "apollo/x", "email": "ahmed@acme.com", "website": "http://www.acmesteelworks.com"}
         facts = ai_draft.lead_facts(lead, "bim", "", [])
         self.assertNotIn("contact_name", facts)
         self.assertNotIn("contact_title", facts)
@@ -201,7 +201,7 @@ class AuditFixesTest(unittest.TestCase):
         self.assertEqual(result, [ai_draft.contact_domain_mismatch({"email": e, "website": w}) for e, w in cases])
 
     def test_mismatched_contact_is_not_named_in_drafts(self):
-        facts = ai_draft.lead_facts({**self.lead_row(), "email": "ahmed@othergroup.com"}, "bim", "", [])
+        facts = ai_draft.lead_facts({**self.lead_row(), "source_id": "apollo/x", "email": "ahmed@othergroup.com"}, "bim", "", [])
         self.assertNotIn("contact_name", facts)
         self.assertNotIn("contact_title", facts)
         matched = {**self.lead_row(), "email": "ahmed@dar.com.sa"}

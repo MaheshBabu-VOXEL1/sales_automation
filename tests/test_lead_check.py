@@ -58,7 +58,7 @@ class LeadCheckTest(unittest.TestCase):
         self.assertEqual((self.row(aparna)["email_check"], self.row(aparna)["country"]), ("verified", "India"))
         self.assertEqual((self.row(nesma)["email_check"], self.row(nesma)["website"]), ("verified", "http://www.nesmapartners.com"))
         self.assertEqual(self.row(dar)["email_check"], "moved")
-        self.assertEqual((self.row(bad)["email_check"], self.row(bad)["country"]), ("unverified", "India"))  # country from .in
+        self.assertEqual((self.row(bad)["email_check"], self.row(bad)["country"]), ("verified", "India"))  # the team's lead: trusted; country from .in
         self.assertEqual(self.row(clean)["email_check"], "verified")
         self.assertEqual(lead_check.check(server, fetch=fetch), 0)  # checked once
 
