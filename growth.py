@@ -153,7 +153,10 @@ def drop_nameless(db, run):
     """Delete leads without a person's full name, with their drafts and links (sir, 29 Nov: "If the lead has no name, then
     what is the lead? Just delete that lead"). Anyone we have already emailed is kept, with their history."""
     sent = {r["lead_id"] for r in run(db, "SELECT DISTINCT lead_id FROM growth_items WHERE lead_id IS NOT NULL AND state='done'").fetchall()}
-    ids = [r["id"] for r in run(db, "SELECT id, contact_name FROM leads").fetchall() if not full_name(r["contact_name"]) and r["id"] not in sent]
+    # Test data that reached the live app (the audit test's 'Dar Example' lead, 27 copies) goes too (sir, 29 Nov: start clean).
+    ids = [r["id"] for r in run(db, "SELECT id, contact_name, company, email FROM leads").fetchall()
+           if (not full_name(r["contact_name"]) or (r["company"] == "Dar Example" and str(r["email"] or "").endswith("@othergroup.com")))
+           and r["id"] not in sent]
     for table in LEAD_TABLES:
         run(db, "SAVEPOINT drop_nameless")
         try:
