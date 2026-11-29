@@ -3184,6 +3184,7 @@ function render() {
   // Keep the reading position when the same post is drawn again (auto-refresh, opening Changes).
   const read = $("rf-scroll") && [S.feedCur, $("rf-scroll").scrollTop];
   topbar(); side(); main(); pbDock();
+  const tbar = document.querySelector(".topbar"); if (tbar?.offsetHeight) document.documentElement.style.setProperty("--tb-h", `${tbar.offsetHeight}px`);
   if (read && read[0] === S.feedCur && $("rf-scroll")) $("rf-scroll").scrollTop = read[1];
   // The Content feed uses the whole screen; tapping V1 shows the app's top bar again.
   document.body.classList.toggle("rf-full", Boolean(document.querySelector(".rf")) && !S.feedNav);

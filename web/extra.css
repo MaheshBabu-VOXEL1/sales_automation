@@ -2575,3 +2575,24 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 .pbx .px-jump::-webkit-scrollbar { display: none; }
 .pbx .px-jump button { flex: none; font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid #e4e4e7; background: #fff; color: #3f3f46; cursor: pointer; }
 .pbx .px-card[id^="px-sec-"] { scroll-margin-top: 72px; }
+/* Open Fold (sir, 29 Nov: "the entire top part scrolls"): the top bar stays put; only the content scrolls under it. */
+@media (min-width: 700px) {
+  html body .topbar { position: fixed !important; top: 0; left: 0; right: 0; z-index: 60; }
+  html body .shell { padding-top: var(--tb-h, 61px) !important; }
+  aside.drawer, aside.drawer[hidden] { top: var(--tb-h, 61px) !important; scrollbar-width: thin; }
+}
+
+/* One look for a section title on every screen (sir, 29 Nov: "carry that grouping over to all screens"):
+   the same as a Setup card's title. Small grey capitals are kept only for parts inside a card. */
+html body .main .pb-phase, html body .main .pbx > .px-phase, html body .main .pbx > div > .px-phase:not(.px-card > .px-phase),
+html body .main .pb-sh h2, html body .main .pb-revh > span:first-child {
+  font-size: 16px !important; font-weight: 600 !important; letter-spacing: 0 !important; text-transform: none !important;
+  color: #18181b !important; margin: 22px 0 10px !important; line-height: 1.3 !important;
+}
+html body .main .pb-phase:first-child, html body .main .pbx > .px-phase:first-child { margin-top: 4px !important; }
+html body .main .px-card .px-phase:not(:first-child) { font-size: 11.5px !important; font-weight: 600 !important; letter-spacing: .05em !important; text-transform: uppercase !important; color: #71717a !important; margin: 14px 0 6px !important; }
+/* An open lead card uses the full width on the open Fold */
+@media (min-width: 700px) { .lead-cards:has(> .lead-card:only-child) { grid-template-columns: 1fr; } .lead-cards > .lead-card:only-child { max-width: 760px; width: 100%; } }
+/* Step rows: long day labels wrap instead of running into the title */
+html body .pb-step { grid-template-columns: 84px minmax(0, 1fr); }
+html body .pb-sday { white-space: normal; line-height: 1.25; padding: 5px 6px; }
