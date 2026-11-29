@@ -2404,8 +2404,8 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 @media (min-width: 700px) {
   .topbar, .shell, .topbar .tb, .shell, .side.otabs, .ag-foot { max-width: min(960px, 100%) !important; }
   .pbx .px-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-  .pbx.px-list > div:last-child { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
-  .pbx.px-list > div:last-child > .px-row:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
+  .pbx.px-list .pl-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; align-items: stretch; }
+  .ov .pb-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pb-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lead-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
   .lead-cards > .lead-card { max-width: none; }
@@ -2514,5 +2514,39 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 @keyframes pbMic { 50% { box-shadow: 0 0 0 6px rgba(185, 28, 28, .12); } }
 @media (prefers-reduced-motion: reduce) { .pb-mic.on { animation: none; } }
 
-/* New play button (sir, 29 Nov) */
-.px-list .px-newbtn { width: 100%; margin: 0 0 12px; }
+/* The plays, redesigned (sir, 29 Nov): plays first, one clear row each */
+.px-list .pl-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 6px; }
+.px-list .pl-head b { font-size: 15px; font-weight: 600; color: #18181b; }
+.px-list .px-newbtn { width: auto; padding: 0 16px; }
+.pl-row .px-m { gap: 3px; }
+.pl-row .pl-stats { font-size: 12.5px; color: #3f3f46; }
+.pl-row .pl-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.pl-row .pl-foot small { font-size: 12px; color: #71717a; }
+.pl-row .ln-pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 7px; background: #f4f4f5; color: #71717a; }
+.pl-row .ln-pill.ok { background: #ecfdf3; color: #16a34a; } .pl-row .ln-pill.warn { background: #fff4e0; color: #b45309; } .pl-row .ln-pill.bad { background: #fdecec; color: #b91c1c; }
+.px-scr .pl-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 2px 0 10px; font-size: 13px; color: #71717a; }
+.px-list .pl-head .px-newbtn { flex: none; width: auto; min-width: 0; padding: 8px 16px; border-radius: 999px; background: #18181b; color: #fff; font-size: 13.5px; font-weight: 600; }
+.px-scr .pl-sub .px-pill { margin: 0; flex: none; }
+.px-scr .pl-sub { justify-content: flex-start; }
+
+/* A play's four tabs (sir, 29 Nov): plain underlined tabs, like the app's top tabs */
+.pbx .px-tabs { display: flex; border-bottom: 1px solid var(--x-line, #ececef); margin: 4px 0 12px; }
+.pbx .px-tabs button { flex: 1; min-height: 44px; padding: 0 4px; border: 0; background: none; font: inherit; font-size: 14.5px; font-weight: 500; color: #71717a; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; white-space: nowrap; }
+.pbx .px-tabs button.on { color: #2563eb; border-bottom-color: #2563eb; font-weight: 600; }
+.pbx .px-tabs i { font-style: normal; color: #a1a1aa; font-weight: 500; margin-left: 4px; font-size: 13px; }
+
+/* Open Fold and wider (sir, 29 Nov): the menu stays on the left, the content takes the rest; no menu button to flip. */
+@media (min-width: 700px) {
+  aside.drawer, aside.drawer[hidden] { display: flex !important; top: 61px; bottom: 0; width: 210px; padding: 8px 0 16px; box-shadow: none; border-right: .5px solid rgba(60,60,67,.18); animation: none; z-index: 40; overflow-y: auto; }
+  aside.drawer .drawer-head { display: none; }
+  aside.drawer .secnav { border-top: 0; }
+  aside.drawer .secnav .sec { height: 40px !important; padding: 0 16px !important; font-size: 14.5px !important; border-bottom: 0 !important; }
+  aside.drawer .secnav .sec.sub { padding-left: 28px !important; font-size: 13.5px !important; color: #52525b !important; height: 34px !important; }
+  aside.drawer .secnav .sec[aria-current="page"] { color: #2563eb !important; font-weight: 600 !important; background: #eef3fe !important; }
+  aside.drawer .drawer-link { height: 36px; padding: 0 16px; font-size: 14px; }
+  .veil, .veil:not([hidden]) { display: none !important; }
+  .hamb { pointer-events: none; }
+  .topbar .tb, .shell { margin-left: 210px !important; max-width: min(900px, calc(100% - 210px)) !important; }
+  .pb-dock { left: calc(50% + 105px); width: min(900px, calc(100% - 210px)); }
+  .own-dock { margin-left: 210px; }
+}

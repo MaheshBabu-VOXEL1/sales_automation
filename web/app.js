@@ -1114,8 +1114,9 @@ function pxNextOf(code) {
 }
 function pxSeg(p, tab) {
   const st = pbStats(p.code), n = { leads: st.leads + (st.waiting || 0), posts: pxPosts(p.code).length };
-  return `<nav class="px-seg" aria-label="${esc(p.code)}">${[["results", "Results"], ["brief", "Brief"], ["search", "Search"], ["leads", "Leads"], ["posts", "Posts"], ["steps", "Steps"]]
-    .map(([id, label]) => `<button type="button" data-act="pb-ptab" data-tab="${id}" class="${tab === id ? "on" : ""}" aria-pressed="${tab === id}">${label}${n[id] ? `<i>${n[id]}</i>` : ""}</button>`).join("")}</nav>`;
+  // Four tabs (sir, 29 Nov: the six felt awkward): how it is doing, how it is set up, its people, its posts.
+  return `<nav class="px-tabs" aria-label="${esc(p.code)}">${[["results", "Results"], ["setup", "Setup"], ["people", "People"], ["posts", "Posts"]]
+    .map(([id, label]) => `<button type="button" data-act="pb-ptab" data-tab="${id}" class="${tab === id ? "on" : ""}" aria-pressed="${tab === id}">${label}${(id === "people" ? n.leads : n[id]) ? `<i>${id === "people" ? n.leads : n[id]}</i>` : ""}</button>`).join("")}</nav>`;
 }
 function pbTodayCard() {
   const r = S.pb?.rotation, live = (S.pb?.plays || []).filter((x) => x.status !== "paused").length;
@@ -1132,20 +1133,27 @@ function pbTodayCard() {
 const PX_STATUS = { live: ["Running", ""], draft: ["Draft", "run"], paused: ["Paused", "warn"], retired: ["Retired", ""] };
 function pxPlayList(plays) {
   const group = (st) => plays.filter((p) => p.status === st);
-  const sec = (st, title, hint) => group(st).length ? `<div class="px-phase">${title} · ${group(st).length}</div>${hint ? `<p class="px-hint">${hint}</p>` : ""}<div>${group(st).map(pbPlay).join("")}</div>` : "";
+  const sec = (st, title, hint) => group(st).length ? `<div class="px-phase">${title} · ${group(st).length}</div>${hint ? `<p class="px-hint">${hint}</p>` : ""}<div class="pl-group">${group(st).map(pbPlay).join("")}</div>` : "";
   const retired = group("retired");
   if (S.pxNew) return `<div class="pbx px-list">${pxCardForm({ name: "", offering: "", who: "", trigger: "", offer: "", proof: "", channels: "Email · LinkedIn" }, true)}</div>`;
-  return `<div class="pbx px-list"><button type="button" class="px-btn pri px-newbtn" data-act="px-new">+ New play</button>${pxTeamCard()}${pbTodayCard()}
-    ${sec("live", "Running")}${sec("draft", "Drafts", "Not searching or emailing yet. Open one, check its card and named accounts, then start it.")}${sec("paused", "Paused")}
-    ${retired.length ? `<button type="button" class="px-row px-fold" data-act="px-retired" aria-expanded="${!!S.pxRetired}"><span class="px-m"><b>Retired · ${retired.length}</b><small>Their leads moved to the play that replaced them</small></span><span class="px-chev">${S.pxRetired ? "⌃" : "›"}</span></button>${S.pxRetired ? `<div>${retired.map(pbPlay).join("")}</div>` : ""}` : ""}</div>`;
+  const paused = group("paused");
+  const fold = (list, key, title, sub) => list.length ? `<button type="button" class="px-row px-fold" data-act="px-fold" data-k="${key}" aria-expanded="${!!S[key]}"><span class="px-m"><b>${title} · ${list.length}</b><small>${sub}</small></span><span class="px-chev">${S[key] ? "⌃" : "›"}</span></button>${S[key] ? `<div class="pl-group">${list.map(pbPlay).join("")}</div>` : ""}` : "";
+  return `<div class="pbx px-list"><div class="pl-head"><b>${plays.filter((p) => p.status !== "retired").length} plays</b><button type="button" class="px-btn px-newbtn" data-act="px-new">+ New play</button></div>
+    ${plays.length ? "" : `<p class="px-hint">No plays yet. Tap + New play, or tell the agent the market you want to go after.</p>`}
+    ${sec("live", "Running")}${sec("draft", "Drafts", "Not searching or emailing yet. Open one, check its card, then start it.")}
+    ${fold(paused, "pxPaused", "Paused", "Not searching or sending; their emails wait")}${fold(retired, "pxRetired", "Retired", "Their leads moved to the play that replaced them")}
+    ${pbTodayCard()}${pxTeamCard()}</div>`;
 }
 function pbPlay(p) {
-  const paused = p.status === "paused", st = pbStats(p.code), s = st.sources || {}, last = pxRuns(p.code)[0];
-  const from = [s.search + (s.news || 0) ? `${s.search + (s.news || 0)} search` : "", s.post ? `${s.post} ${s.post === 1 ? "post" : "posts"}` : "", s.account ? `${s.account} named` : ""].filter(Boolean);
-  const when = p.status === "retired" ? "" : last ? `Searched ${pxDay(last.at).toLowerCase() === "today" ? "today" : pxDay(last.at)}` : p.status !== "live" ? "" : "Not searched yet";
-  return `<button type="button" class="px-row" data-act="pb-play" data-code="${esc(p.code)}"><span class="px-code">${esc(p.code)}</span><span class="px-m"><b>${esc(p.name)}</b><small>${esc(p.offering)} · ${esc(p.offer)}</small>
-    <span class="px-mini">${p.status !== "live" ? `<span class="px-pill ${PX_STATUS[p.status]?.[1] || ""}">${PX_STATUS[p.status]?.[0] || esc(p.status)}${p.status === "retired" && p.replaced_by ? ` into ${esc(p.replaced_by)}` : ""}</span>` : ""}<span>${st.leads} ${st.leads === 1 ? "lead" : "leads"}</span><span>${st.sent} ${st.sent === 1 ? "email" : "emails"} sent</span><span>${st.replies || 0} ${st.replies === 1 ? "reply" : "replies"}</span><span>${st.meetings} ${st.meetings === 1 ? "meeting" : "meetings"}</span></span>
-    ${from.length || when ? `<span class="px-mini">${from.length ? `<span>${from.join(" · ")}</span>` : ""}${when ? `<span>${when}</span>` : ""}</span>` : ""}</span><span class="px-chev">›</span></button>`;
+  const st = pbStats(p.code), r = S.pb?.learn?.plays?.[p.code], next = p.status === "live" ? pxNextOf(p.code) : null;
+  const seller = p.kind === "owner" ? "from you" : (S.pb?.sellers || []).find((x) => x.id === S.pb?.play_sellers?.[p.code])?.name || "no seller yet";
+  const rate = st.sent ? ` (${Math.round(100 * (st.replies || 0) / st.sent)}%)` : "";
+  const when = p.status === "retired" ? (p.replaced_by ? `Leads moved to ${p.replaced_by}` : "") : next ? (next.done ? "Searched today" : next.day === today() ? "Searches today" : `Next search ${pxDay(next.day)}`) : "";
+  const pill = p.status !== "live" ? `<span class="px-pill ${PX_STATUS[p.status]?.[1] || ""}">${PX_STATUS[p.status]?.[0] || esc(p.status)}</span>` : r && st.sent ? lnPill(r) : "";
+  return `<button type="button" class="px-row pl-row" data-act="pb-play" data-code="${esc(p.code)}"><span class="px-code">${esc(p.code)}</span><span class="px-m">
+    <b>${esc(p.name)}</b><small>${esc(p.offering)} · ${esc(seller)}</small>
+    <span class="pl-stats">${st.leads} found · ${st.sent} emailed · ${st.replies || 0} ${st.replies === 1 ? "reply" : "replies"}${rate} · ${st.meetings} ${st.meetings === 1 ? "meeting" : "meetings"}</span>
+    ${pill || when ? `<span class="pl-foot">${pill}${when ? `<small>${esc(when)}</small>` : ""}</span>` : ""}</span><span class="px-chev">›</span></button>`;
 }
 function pxChart(st) {
   const weeks = st.weeks || [], tot = weeks.map((w) => w.search + w.post + w.account + w.other), max = Math.max(4, ...tot);
@@ -1155,16 +1163,16 @@ function pxChart(st) {
     <div class="px-axis">${weeks.map((w) => `<span>${esc(pxDay(w.from))}</span>`).join("")}</div>
     <div class="px-keys"><span><i class="s"></i>Search · ${search}</span><span><i class="p"></i>Posts · ${s.post || 0}</span><span><i class="a"></i>Named accounts · ${s.account || 0}</span>${other ? `<span><i class="o"></i>Other · ${other}</span>` : ""}</div>`;
 }
-function pxBriefTab(p, st) {
+function pxBriefTab(p, st, part = "all") {
   const paused = p.status === "paused", s = st.sources || {};
   const channels = /post/i.test(p.channels) ? p.channels : `Posts · ${p.channels}`;
   const hint = s.post ? `Posts brought ${s.post} ${s.post === 1 ? "lead" : "leads"} at no search cost.` : "People who engage with this play's posts show here as they become leads.";
-  return `<div class="px-card"><div class="px-fun"><span><b>${st.leads}</b>Leads</span><span><b>${st.drafts}</b>${st.drafts === 1 ? "Email" : "Emails"} waiting</span><span><b>${st.sent}</b>${st.sent === 1 ? "Email" : "Emails"} sent</span><span><b>${st.meetings}</b>${st.meetings === 1 ? "Meeting" : "Meetings"}</span></div></div>
-    <div class="px-card"><div class="px-phase" style="margin:0">Where leads came from</div>${pxChart(st)}<p class="px-hint">${esc(hint)}</p></div>
-    ${S.pxCardEdit === p.code ? pxCardForm(p) : `<div class="px-card"><div class="px-phase" style="margin:0">The play <button type="button" class="px-em" data-act="px-card-edit">Edit</button></div>
+  const numbers = `<div class="px-card"><div class="px-fun"><span><b>${st.leads}</b>Leads</span><span><b>${st.drafts}</b>${st.drafts === 1 ? "Email" : "Emails"} waiting</span><span><b>${st.sent}</b>${st.sent === 1 ? "Email" : "Emails"} sent</span><span><b>${st.meetings}</b>${st.meetings === 1 ? "Meeting" : "Meetings"}</span></div></div>
+    <div class="px-card"><div class="px-phase" style="margin:0">Where leads came from</div>${pxChart(st)}<p class="px-hint">${esc(hint)}</p></div>`;
+  if (part === "numbers") return numbers;
+  return `${S.pxCardEdit === p.code ? pxCardForm(p) : `<div class="px-card"><div class="px-phase" style="margin:0">The play <button type="button" class="px-em" data-act="px-card-edit">Edit</button></div>
       ${[["Who buys", p.who], ["Why they buy now", p.trigger], ["What we offer", p.offer], ["Proof we show", p.proof], ["Channels", channels]].map(([k, v]) => `<div class="px-kv"><small>${k}</small><p${v ? "" : ' class="px-miss"'}>${v ? esc(v) : "Not written yet"}</p></div>`).join("")}</div>`}
-    ${(S.pb?.sellers || []).length ? `<div class="px-kv"><small>Seller · emails go from their mailbox</small><div class="px-chips">${S.pb.sellers.map((s) => `<button type="button" class="px-chip px-pick${S.pb.play_sellers?.[p.code] === s.id ? " on" : ""}" data-act="px-seller" data-code="${esc(p.code)}" data-id="${s.id}" aria-pressed="${S.pb.play_sellers?.[p.code] === s.id}" data-busy="…">${esc(s.name)}</button>`).join("")}</div></div>` : ""}
-    ${pxStatusBox(p)}`;
+    ${p.kind !== "owner" && (S.pb?.sellers || []).length ? `<div class="px-kv"><small>Seller · emails go from their mailbox</small><div class="px-chips">${S.pb.sellers.map((s) => `<button type="button" class="px-chip px-pick${S.pb.play_sellers?.[p.code] === s.id ? " on" : ""}" data-act="px-seller" data-code="${esc(p.code)}" data-id="${s.id}" aria-pressed="${S.pb.play_sellers?.[p.code] === s.id}" data-busy="…">${esc(s.name)}</button>`).join("")}</div></div>` : ""}${part === "all" ? numbers : ""}`;
 }
 function pxCardForm(p, isNew = false) {
   const f = (k, label, v, rows = 2, ph = "") => `<label class="px-field"><small>${label}</small><textarea id="px-c-${k}" rows="${rows}" maxlength="${k === "name" ? 200 : 400}" placeholder="${esc(ph)}">${esc(v || "")}</textarea></label>`;
@@ -1200,7 +1208,7 @@ function pxBriefEdit(p) {
     <p class="px-hint px-err" id="px-brief-err" hidden></p>
     <div class="px-btns"><button type="button" class="px-btn" data-act="px-brief-cancel">Cancel</button><button type="submit" class="px-btn pri">Save</button></div></form>`;
 }
-function pxSearchTab(p) {
+function pxSearchTab(p, part = "all") {
   const b = pxBrief(p.code), runs = pxRuns(p.code), next = pxNextOf(p.code), r = S.pb?.rotation || {};
   if (!b) return `<p class="px-hint">The brief is being written.</p>`;
   const chips = (list, x) => list.length ? `<div class="px-chips">${list.map((v) => `<span class="px-chip${x ? " x" : ""}">${esc(v)}</span>`).join("")}</div>` : `<p>None</p>`;
@@ -1231,7 +1239,8 @@ function pxSearchTab(p) {
     <div class="px-kv"><small>How often it searches</small><div class="px-chips">${chip("per_week", 0, "Takes turns", !perWeek)}${[1, 2, 3, 5, 7].map((n) => chip("per_week", n, n === 7 ? "Every day" : `${n}× a week`, perWeek === n)).join("")}</div></div>
     <div class="px-kv"><small>People per search</small><div class="px-chips">${chip("per_search", 0, `Usual (${r.each || 5})`, !perSearch)}${[3, 5, 10, 15, 20].map((n) => chip("per_search", n, String(n), perSearch === n)).join("")}</div></div>
     <p class="px-hint">${p.status !== "live" ? "Starts when the play runs. " : ""}About ${weekly} new ${weekly === 1 ? "person" : "people"} a week${perWeek ? "" : ", when its turn comes (every running play searches at least once a week)"}.</p></div>`;
-  return `${sched}${card}<div class="px-phase">Searches</div><div>${list}</div>
+  if (part === "setup") return `${sched}${card}`;
+  return `${part === "runs" ? "" : sched + card}<div class="px-phase">Searches</div><div>${list}</div>
     <div class="px-card fill"><div class="px-row px-flat"><span class="px-m"><b>${nextLine}</b><small>${S.pb.search_ready ? `Or run one now: up to ${r.each || 1} ${r.each === 1 ? "lead" : "leads"}, counted in this month's budget` : "Lead search needs its keys on the server."}</small></span>
     <button type="button" class="px-btn pri px-go" data-act="px-search" data-code="${esc(p.code)}" ${S.pb.search_ready && !busy ? "" : "disabled"}>${busy ? "Searching…" : "Search now"}</button></div></div>`;
 }
@@ -1301,9 +1310,15 @@ function pxStepsTab(p) {
     + (S.pb?.steps || []).map(({ phase, steps }) => `<div class="px-phase">${esc(phase)}</div><div>${steps.map((x) => `<div class="px-step"><span class="px-day">${esc(x.day)}</span><span class="px-m"><b>${esc(x.title)}</b><small>${esc(x.what)}</small><span class="px-who">${x.who.split(" · ").map(pill).join("")}</span></span></div>`).join("")}</div>`).join("");
 }
 function pbPlayScreen(p) {
-  const tabs = ["results", "brief", "search", "leads", "posts", "steps"], tab = tabs.includes(S.pbPtab) ? S.pbPtab : "brief", st = pbStats(p.code);
-  const body = tab === "results" ? lnResults(p) : tab === "brief" ? pxBriefTab(p, st) : tab === "search" ? pxSearchTab(p) : tab === "leads" ? pxLeadsTab(p, st) : tab === "posts" ? pxPostsTab(p) : pxStepsTab(p);
-  return `<div class="pbx px-scr"><button type="button" class="px-back" data-act="pb-play-close">‹ Plays</button><h2 class="px-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>${pxSeg(p, tab)}${body}</div>`;
+  const OLD = { brief: "setup", search: "setup", steps: "setup", leads: "people" }, want = OLD[S.pbPtab] || S.pbPtab;
+  const tab = ["results", "setup", "people", "posts"].includes(want) ? want : p.status === "draft" ? "setup" : "results", st = pbStats(p.code);
+  const body = tab === "results" ? lnResults(p) + `<div class="px-phase">Numbers</div>` + pxBriefTab(p, st, "numbers")
+    : tab === "setup" ? pxBriefTab(p, st, "setup") + pxSearchTab(p, "setup") + `<div class="px-phase">What happens to each lead</div>` + pxStepsTab(p)
+    : tab === "people" ? pxLeadsTab(p, st) + pxSearchTab(p, "runs") : pxPostsTab(p);
+  const seller = p.kind === "owner" ? "Emails go from you" : (S.pb?.sellers || []).find((x) => x.id === S.pb?.play_sellers?.[p.code])?.name;
+  return `<div class="pbx px-scr"><button type="button" class="px-back" data-act="pb-play-close">‹ Plays</button><h2 class="px-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>
+    <p class="pl-sub"><span class="px-pill ${PX_STATUS[p.status]?.[1] || ""}">${PX_STATUS[p.status]?.[0] || esc(p.status)}</span>${esc([p.offering, seller ? (p.kind === "owner" ? seller : `Sent by ${seller}`) : "No seller yet"].join(" · "))}</p>
+    ${pxStatusBox(p)}${pxSeg(p, tab)}${body}</div>`;
 }
 // The lead page: every play the lead is on; one leads the conversation (sir, 28 Nov).
 // The one play a person is on (sir, 29 Nov: one person, one play, one offering at a time); the play sets the offering.
@@ -1567,10 +1582,9 @@ function pbDock() {
   const dock = $("pb-dock"); if (!dock || !S.growth) return;
   const msgs = S.pb?.messages || [], open = Boolean(S.pbChat);
   dock.classList.toggle("open", open);
-  const last = [...msgs].reverse().find((m) => m.role === "agent");
-  const fresh = last && Date.now() - new Date(last.created_at || 0).getTime() < 15 * 60e3;
-  $("pb-peek-t").textContent = S.pbBusy ? "Thinking…" : fresh ? last.text : "";
-  dock.classList.toggle("nopeek", !S.pbBusy && (!fresh || Boolean(document.querySelector(".own-dock, .pb-revdock"))));
+  // The last reply no longer sits at the bottom of every screen (sir, 29 Nov): only "Thinking…" shows; the chat has the rest.
+  $("pb-peek-t").textContent = S.pbBusy ? "Thinking…" : "";
+  dock.classList.toggle("nopeek", !S.pbBusy || Boolean(document.querySelector(".own-dock, .pb-revdock")));
   $("pb-msgs").innerHTML = (msgs.length ? msgs : [{ role: "agent", text: "Tell me what to change in the plays, something you heard, or ask how anything is going." }])
     .map((m) => `<div class="pb-msg ${m.role === "you" ? "you" : "agent"}"><p>${esc(m.text)}</p></div>`).join("") + (S.pbBusy ? `<div class="pb-msg agent"><p>…</p></div>` : "");
   if (open) $("pb-msgs").scrollTop = $("pb-msgs").scrollHeight;
@@ -1609,33 +1623,61 @@ function pbSpeak(text) {
 const PB_REC = window.SpeechRecognition || window.webkitSpeechRecognition;
 // The mic says what is wrong instead of blinking forever (sir, 29 Nov: "the mic just blinks and nothing happens").
 const PB_MIC_ERR = { "no-speech": "I didn't hear anything. Tap the mic and speak.", "audio-capture": "No microphone was found on this device.",
-  "not-allowed": "The microphone is blocked for this site. Tap the lock next to the address, then Permissions, and allow the microphone.",
+  "not-allowed": "The microphone is off for this site. In Chrome: tap the icon left of the address, then Permissions, Microphone, Allow. If it is not there: phone Settings, Apps, Chrome, Permissions, Microphone, Allow. Then tap the mic again.",
   "service-not-allowed": "This browser doesn't allow speech recognition. Open the app in Chrome, or use the mic on your keyboard.",
   network: "Speech recognition needs the internet. Check the connection and try again." };
+// A mic problem shows in the chat, where it stays readable, not as a toast that disappears.
+function pbMicSay(text) {
+  S.pb = { ...(S.pb || { plays: [], feed: [] }), messages: [...(S.pb?.messages || []), { role: "agent", text }] };
+  S.pbChat = true; pbDock();
+}
 async function pbListen() {
-  const input = $("pb-in"), mic = $("pb-mic");
-  if (S.pbRec) { S.pbRec.stop(); return; }
-  if (!PB_REC) { notice("This browser can't listen. Use the mic on your keyboard instead."); input.focus(); return; }
-  // Ask for the microphone first: this brings up the browser's permission prompt reliably.
+  const input = $("pb-in");
+  if (S.pbListening) { pbStopListening(); return; }  // tap the mic again: stop listening, keep the words
+  if (!PB_REC) { pbMicSay("This browser can't listen. Use the mic on your keyboard instead."); input.focus(); return; }
   try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((t) => t.stop()); }
-  catch (err) { notice(err?.name === "NotAllowedError" ? PB_MIC_ERR["not-allowed"] : PB_MIC_ERR["audio-capture"]); return; }
-  const rec = new PB_REC(), before = input.value, hint = input.placeholder;
-  rec.lang = "en-IN"; rec.interimResults = true; rec.continuous = false;
-  let said = "", started = false, ended = false;
-  const finish = () => { if (ended) return; ended = true; clearTimeout(watch); clearTimeout(limit); S.pbRec = null; input.placeholder = hint;
-    mic.setAttribute("aria-pressed", "false"); mic.classList.remove("on");
-    if (said.trim()) { S.pbSpoken = true; const v = input.value; input.value = ""; pbSay(v); } };
-  rec.onstart = () => { started = true; input.placeholder = "Listening… speak now"; };
-  rec.onresult = (e) => { said = [...e.results].map((r) => r[0].transcript).join(" "); input.value = (before ? before + " " : "") + said; };
-  rec.onerror = (e) => { if (e.error !== "aborted") notice(PB_MIC_ERR[e.error] || `The mic stopped (${e.error}). Try again, or use the mic on your keyboard.`); };
-  rec.onend = finish;
-  // Some browsers have the feature but never start it: give up after 5 seconds and say so.
-  const watch = setTimeout(() => { if (started) return; try { rec.abort(); } catch {} finish();
-    notice("Listening didn't start in this browser. Open the app in Chrome, or use the mic on your keyboard."); }, 5000);
-  const limit = setTimeout(() => { try { rec.stop(); } catch {} }, 20000);
-  S.pbRec = rec; S.pbChat = true; pbDock(); mic.setAttribute("aria-pressed", "true"); mic.classList.add("on");
-  window.speechSynthesis?.cancel();
-  try { rec.start(); } catch (err) { finish(); notice(`The mic couldn't start (${err?.name || "error"}). Try again, or use the mic on your keyboard.`); }
+  catch (err) { pbMicSay(err?.name === "NotAllowedError" ? PB_MIC_ERR["not-allowed"] : PB_MIC_ERR["audio-capture"]); return; }
+  // Listening goes on through pauses (sir, 29 Nov: "I might pause and think"): each phrase is added to the box and
+  // listening starts again by itself, until you tap send (or the mic) yourself.
+  S.pbListening = true; S.pbHeard = input.value.trim(); S.pbMicStarted = false; S.pbMicSince = Date.now();
+  pbMicUi(true); S.pbChat = true; pbDock(); window.speechSynthesis?.cancel();
+  const once = () => {
+    const rec = new PB_REC();
+    rec.lang = "en-IN"; rec.interimResults = true; rec.continuous = false;
+    rec.onstart = () => { S.pbMicStarted = true; };
+    rec.onresult = (e) => {
+      if (!S.pbListening) return;
+      let fin = "", mid = "";
+      for (const r of e.results) { if (r.isFinal) fin += r[0].transcript; else mid += r[0].transcript; }
+      if (fin.trim()) S.pbHeard = [S.pbHeard, fin.trim()].filter(Boolean).join(" ");
+      input.value = [S.pbHeard, fin.trim() ? "" : mid.trim()].filter(Boolean).join(" ");
+    };
+    rec.onerror = (e) => {
+      if (["no-speech", "aborted"].includes(e.error)) return;  // a pause, or our own stop: keep going
+      pbStopListening(); pbMicSay(PB_MIC_ERR[e.error] || `The mic stopped (${e.error}). Try again, or use the mic on your keyboard.`);
+    };
+    rec.onend = () => {
+      if (!S.pbListening) return;
+      if (Date.now() - S.pbMicSince > 5 * 60e3) { pbStopListening(); return; }  // a safety stop after 5 minutes
+      try { once(); } catch { pbStopListening(); }
+    };
+    S.pbRec = rec;
+    try { rec.start(); } catch (err) { pbStopListening(); pbMicSay(`The mic couldn't start (${err?.name || "error"}). Try again, or use the mic on your keyboard.`); }
+  };
+  setTimeout(() => { if (S.pbListening && !S.pbMicStarted) { pbStopListening(); pbMicSay("Listening didn't start in this browser. Open the app in Chrome, or use the mic on your keyboard."); } }, 5000);
+  once();
+}
+function pbMicUi(on) {
+  const mic = $("pb-mic"), input = $("pb-in"); if (!mic) return;
+  mic.classList.toggle("on", on); mic.setAttribute("aria-pressed", String(on));
+  input.placeholder = on ? "Listening… tap send when you're done" : "Tell the agent anything";
+}
+function pbStopListening() {
+  const was = Boolean(S.pbListening);
+  S.pbListening = false;
+  try { S.pbRec?.abort(); } catch {}
+  S.pbRec = null; pbMicUi(false);
+  return was;
 }
 // Screenshots and files in the chat (sir, 29 Nov): up to 4; pictures are made smaller here before they are sent.
 const PB_FILE_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf", "text/plain", "text/csv"];
@@ -3813,6 +3855,7 @@ async function act(el) {
     case "perf-sort": S.perfSort = d.v; render(); return;
     case "perf-post": { const p = (S.growth.own_posts || []).find((x) => x.id === d.id); if (!p) return; S.view = "content"; S.sub = "posts"; S.feedTab = ownTab(p); S.feedTarget = "all"; S.ownCur = p.id; window.scrollTo({ top: 0 }); render(); return; }
     case "px-retired": S.pxRetired = !S.pxRetired; render(); return;
+    case "px-fold": S[d.k] = !S[d.k]; render(); return;
     case "px-card-edit": S.pxCardEdit = S.pbPlay; S.pxCardOff = null; render(); $("px-c-who")?.focus(); return;
     case "px-card-cancel": S.pxCardEdit = null; render(); return;
     case "px-new": S.pxNew = true; S.pxCardOff = null; render(); $("px-c-name")?.focus(); return;
@@ -4257,7 +4300,7 @@ document.addEventListener("submit", async (e) => {
     const v = (k) => ($(`px-c-${k}`)?.value || "").trim(), err = $("px-card-err");
     const body = { name: v("name"), who: v("who"), trigger: v("trigger"), offer: v("offer"), proof: v("proof"), channels: v("channels"), offering: S.pxCardOff };
     if (!body.name || !body.offering || !body.offer) { err.textContent = !body.name ? "Give the play a name." : !body.offering ? "Choose what it sells." : "Write what we offer."; err.hidden = false; return; }
-    await run(async () => { const out = await api("/api/playbook/plays", { method: "POST", body: JSON.stringify(body) }); S.pb = out; S.pxNew = false; S.pxCardOff = null; S.pbPlay = out.created; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); }, null).catch(() => {});
+    await run(async () => { const out = await api("/api/playbook/plays", { method: "POST", body: JSON.stringify(body) }); S.pb = out; S.pxNew = false; S.pxCardOff = null; S.pbPlay = out.created; S.pbPtab = "setup"; window.scrollTo({ top: 0 }); }, null).catch(() => {});
     return;
   }
   if (e.target.id === "px-cardform") {
@@ -4292,6 +4335,7 @@ document.addEventListener("submit", async (e) => {
 document.addEventListener("submit", (e) => {
   if (e.target.id !== "pb-chatf") return;
   e.preventDefault();
+  if (pbStopListening()) S.pbSpoken = true;  // spoken: the reply is spoken back
   const v = $("pb-in").value; $("pb-in").value = ""; pbSay(v);
 });
 $("pb-in")?.addEventListener("focus", () => { if (!S.pbChat) { S.pbChat = true; pbDock(); } });

@@ -66,7 +66,7 @@ class PlaybookTests(unittest.TestCase):
         self.assertEqual(r2["status"], "paused")
         self.assertIn("Afcons", [a["name"] for a in r2["accounts"]])
         self.assertEqual(out["feed"][0]["what"], "Al Fanar is unhappy")
-        self.assertEqual(out["messages"][-1]["text"], "Paused R2 and noted it.")
+        self.assertTrue(out["messages"][-1]["text"].startswith("Paused R2 and noted it. (Not done: pause play: no play called 'ZZ'"))
 
     def test_chat_rejects_empty_or_long_messages(self):
         for text in ("", "   ", "x" * 1001, None):
@@ -105,6 +105,21 @@ class PlaybookTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
             out = playbook.chat(self.db, run, {"text": "hello"}, {}, ask=lambda p: {"reply": "Hi", "actions": [{"type": "open", "screen": "nowhere"}]})
         self.assertNotIn("open", out)  # an unknown screen is ignored
+
+    def test_the_agent_finds_a_play_by_name_and_says_when_nothing_changed(self):
+        name = next(p["name"] for p in playbook.plays(self.db, run) if p["code"] == "R2")
+        answers = iter([
+            {"reply": "I've renamed it.", "actions": [{"type": "edit_play", "play": name, "name": "Rebar Studio - Precast"}]},
+            {"reply": "I've renamed it.", "actions": [{"type": "edit_play", "play": "Nothing like this", "name": "X"}]},
+            {"reply": "I have updated the name of the play.", "actions": []},
+        ])
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+            out = playbook.chat(self.db, run, {"text": "rename it"}, {}, ask=lambda p: next(answers))
+            self.assertEqual(next(p["name"] for p in out["plays"] if p["code"] == "R2"), "Rebar Studio - Precast")  # found by its name
+            out = playbook.chat(self.db, run, {"text": "rename it"}, {}, ask=lambda p: next(answers))
+            self.assertTrue(out["messages"][-1]["text"].startswith("That didn't work"))
+            out = playbook.chat(self.db, run, {"text": "rename it"}, {}, ask=lambda p: next(answers))
+            self.assertIn("Nothing was changed", out["messages"][-1]["text"])
 
     def test_gemini_failure_keeps_the_message(self):
         def broken(prompt):
