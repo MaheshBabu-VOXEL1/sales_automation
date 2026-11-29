@@ -2513,3 +2513,6 @@ aside.drawer .secnav .sec.has-sub { border-bottom-color: transparent !important;
 .pb-mic.on { background: #fdecec; color: #b91c1c; animation: pbMic 1.2s ease-in-out infinite; }
 @keyframes pbMic { 50% { box-shadow: 0 0 0 6px rgba(185, 28, 28, .12); } }
 @media (prefers-reduced-motion: reduce) { .pb-mic.on { animation: none; } }
+
+/* New play button (sir, 29 Nov) */
+.px-list .px-newbtn { width: 100%; margin: 0 0 12px; }

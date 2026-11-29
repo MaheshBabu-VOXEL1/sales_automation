@@ -1293,6 +1293,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(404, {"error": str(exc)})
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
+        if parts == ["api", "playbook", "plays"]:
+            # A new play from the Playbook screen (sir, 29 Nov): {name, offering, who, trigger, offer, proof, channels}. It starts as a draft.
+            try:
+                payload = self.read_json()
+                with connect() as db:
+                    code = playbook.add_play(db, run, payload)
+                    return self.respond(200, {**playbook.snapshot(db, run), "created": code})
+            except LookupError as exc:
+                return self.respond(404, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
         if parts == ["api", "playbook", "accounts"]:
             # Add a named account: {"add": company, "city"}. It goes on the owner play (made as a draft the first time).
             try:

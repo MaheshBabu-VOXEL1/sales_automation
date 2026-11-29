@@ -43,12 +43,16 @@ RULE = {r["key"]: r for r in RULES}
 STEPS = [
     ("Warm up", [("Weekly", "The play's posts reach their feed", "One post a week on the play's topics, in the content mix.", "Agent writes · you approve", "Content", "content"),
                  ("Day 0", "Like or comment on their company's posts", "Before the first email, so the name is familiar.", "Team", "Outreach → LinkedIn", "emails:linkedin")]),
-    ("Finding them", [("Daily", "Lead search", "The plays take turns; each search uses this play's brief and looks its named accounts up by name.", "Agent", "Leads", "leads")]),
-    ("Reach out", [("Day 1", "First email with the play's offer", "Drafted as soon as you approve the lead.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
-                   ("Day 4+", "Follow-up email", "Drafted 3 or more days after the first email went out, in the same thread.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
-                   ("No email", "LinkedIn connect", "A connection note, then a message asking for the best email.", "Agent drafts · team sends", "Outreach → LinkedIn", "emails:linkedin"),
+    ("Finding them", [("Schedule", "Lead search", "On the play's schedule (Search tab): its brief, its named accounts first, the number of people you set.", "Agent", "Leads", "leads"),
+                      ("Same day", "Approve or reject each person", "Only approved people are written to.", "You", "Leads → To review", "leads")]),
+    ("Reach out", [("Day 0", "First email with the play's offer", "Drafted as soon as you approve the lead; from the play's seller (the owner play: from you).", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
+                   ("Day 0", "LinkedIn connect", "Same day as the first email, when they have a profile; the message waits until they accept.", "Team", "Outreach → LinkedIn", "emails:linkedin"),
+                   ("Day 3", "Follow-up email", "Two or three lines in the same thread, if no reply.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
+                   ("Day 7", "Last email", "Two lines closing the loop, in the same thread. Then nothing more for 90 days.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
                    ("Phone only", "WhatsApp or call", "Only when we have a number.", "Team", "Outreach → Phone", "emails:phone")]),
-    ("When they engage", [("Meeting", "Meeting or visit", "Booked in Events with who goes and the prep; follow-up due within 24 hours.", "You · team", "Events", "events")]),
+    ("When they reply", [("2 hours", "Answer a yes", "The seller answers in Outlook within 2 hours and offers two times.", "Seller", "Lead → Conversation", "leads"),
+                         ("Meeting", "Meeting or visit", "Set the stage on the lead; booked in Events with who goes and the prep; follow-up within 24 hours.", "You · team", "Events", "events")]),
+    ("Every Monday", [("Monday", "Results review", "The agent checks every play's funnel and suggests changes; you apply or ignore them.", "Agent · you decide", "Overview", "overview")]),
     ("After they buy", [("Weekly", "Client update", "A Monday update with their numbers, by email, WhatsApp or LinkedIn.", "Agent drafts · you approve", "Clients", "clients")]),
 ]
 TEXT_MAX = 1000
@@ -82,7 +86,7 @@ def init(db, run, identity):
     play_engine.init(db, run, identity)
     import sellers
     sellers.init(db, run, identity)
-    for column in PLAY_CARD + ("replaced_by", "kind"):
+    for column in PLAY_CARD + ("replaced_by", "kind", "per_week", "per_search"):
         if os.environ.get("DATABASE_URL"):
             run(db, f"ALTER TABLE plays ADD COLUMN IF NOT EXISTS {column} TEXT NOT NULL DEFAULT ''")
         elif column not in [c[1] for c in run(db, "PRAGMA table_info(plays)").fetchall()]:
@@ -116,6 +120,7 @@ def plays(db, run):
         out.append({"code": r["code"], "offering": r["offering"], "name": r["name"], "offer": r["offer"], "channels": r["channels"],
                     "status": r["status"], "accounts": accounts, "replaced_by": r["replaced_by"] if "replaced_by" in r.keys() else "",
                     "kind": (r["kind"] if "kind" in r.keys() else "") or "team",
+                    "per_week": _int(r["per_week"] if "per_week" in r.keys() else "", 0), "per_search": _int(r["per_search"] if "per_search" in r.keys() else "", 0),
                     **{k: (r[k] if k in r.keys() else "") for k in PLAY_CARD}})
     return out
 
@@ -193,6 +198,12 @@ def edit_play(db, run, code, payload):
             if k in ("name", "offer") and not v:
                 raise ValueError(f"The play needs {'a name' if k == 'name' else 'an offer'}.")
             card[k] = v[:limit]
+    for k, lo, hi in (("per_week", 0, 7), ("per_search", 0, 25)):
+        if k in payload:
+            v = _int(payload[k], -1) if payload[k] not in ("", None) else 0
+            if not lo <= v <= hi:
+                raise ValueError("Searches a week: 0 (take turns) to 7." if k == "per_week" else "People per search: 1 to 25 (0 for the usual).")
+            run(db, f"UPDATE plays SET {k}=?, updated_at=? WHERE code=?", (str(v or ""), stamp(), row["code"]))
     if "offering" in payload:
         off = payload["offering"] if payload["offering"] in OFFERING_SERVICE else next((k for k, v in OFFERING_SERVICE.items() if v == payload["offering"]), None)
         if not off:
@@ -565,9 +576,9 @@ SCREENS = {
 # Everything the agent needs to know to run the app with the owner by talking (sir, 29 Nov: "feed all the knowledge
 # required for it to perform the tasks while talking to me efficiently"). Keep it true to the app as built.
 APP_GUIDE = """HOW THE GROWTH ENGINE WORKS (facts about this app; use them to explain, decide and act):
-PLAYS. A play is one market with one offer: code (R1, V2...), name, offering (Rebar Studio, VITALS, XIM, Building Services, AI Agents, Academy), who buys, why they buy now, the offer (a free POC on one small part of their work; never a discount), proof, channels, and the seller whose mailbox sends its emails. Status: draft (nothing searched or sent until the owner starts it), running, paused (its queued emails wait), retired (its leads move to the play that replaces it). Each play has a search brief: countries, company words, words to leave out, job titles to write to, company size; the agent writes a first version and the owner's edits are kept. The owner play is special: it holds the named accounts, finds the owner, MD or CEO of each, and its emails go from the owner's own mailbox, never a seller's.
+PLAYS. A play is one market with one offer: code (R1, V2...), name, offering (Rebar Studio, VITALS, XIM, Building Services, AI Agents, Academy), who buys, why they buy now, the offer (a free POC on one small part of their work; never a discount), proof, channels, and the seller whose mailbox sends its emails. Status: draft (nothing searched or sent until the owner starts it), running, paused (its queued emails wait), retired (its leads move to the play that replaces it). Each play has a search brief: countries, company words, words to leave out, job titles to write to, company size; the agent writes a first version and the owner's edits are kept. The owner creates a play himself with Playbook > + New play (saved as a draft), or asks the agent to design one; he edits the card on the play's Brief tab and the brief on its Search tab. The owner play is special: it holds the named accounts, finds the owner, MD or CEO of each, and its emails go from the owner's own mailbox, never a seller's.
 NAMED ACCOUNTS. Companies the owner chose, in Leads > Named accounts. Tapping one shows the company view: Top (people the owner writes to) and Team (managers the sellers write to through the team plays, which also look these companies up for their job titles). A company gets at most one email a week across all plays (follow-ups to the same person are not held back).
-LEADS. Running plays search on their turn; every running play searches at least once a week. New people wait in Leads > To review; the owner approves or rejects each; only approved people are written to. Each person is on exactly one play, which sets the offering; the lead card can move them to another play. People with no email and no phone are under No contact and may go the LinkedIn route.
+LEADS. Each play's schedule is on its Search tab: it takes turns with the other plays (every running play searches at least once a week), or searches 1, 2, 3, 5 or 7 times a week; and how many people each search brings (3 to 20, or the usual). The Steps tab lists everything that happens for a lead, in order. New people wait in Leads > To review; the owner approves or rejects each; only approved people are written to. Each person is on exactly one play, which sets the offering; the lead card can move them to another play. People with no email and no phone are under No contact and may go the LinkedIn route.
 EMAILS. On approval the agent drafts the first email; the owner approves it in Emails > To approve; it goes from the play's seller in the recipient's working hours. Rules: at most 90 words, plain text, no links or attachments, a first line about something real at their company, one problem, one easy question, never prices, discounts, case studies or a city name, always the opt-out line. Three emails, then stop: day 0, a follow-up on day 3 and a last short email on day 7, all in the same thread, each drafted for approval only if there is no reply; then the person rests for 90 days. A seller mailbox sends nothing until the owner starts it (after SPF, DKIM and DMARC are set on voxel1.ai), then 10 a day in week 1, 20, 30, then up to 40.
 REPLIES. The app reads each seller's inbox and sorts replies: positive, not now, not interested, wrong person, out of office, asked not to be contacted, bounced. A positive reply makes the lead Engaged; a no makes it Lost and nothing more is sent; a bounce means find another contact. A yes must be answered by the seller in Outlook within 2 hours, offering two times; the lead shows Answer now when late (read from the seller's Sent Items). The owner sets later stages on the lead card: Meeting, Proposal, Negotiation, Won, Lost. All replies are in Emails > Replies.
 OTHER CHANNELS. A lead emailed today who has a LinkedIn profile goes to LinkedIn > To connect the same day; the message waits until they accept. Phone-only leads go to WhatsApp and Calls.
@@ -1158,11 +1169,19 @@ def _words(text):
     return {w for w in re.findall(r"[a-z]{4,}", (text or "").lower())} - {"with", "from", "that", "their", "free", "india", "proof", "concept"}
 
 
+def _int(v, default):
+    try:
+        return int(str(v).strip())
+    except (TypeError, ValueError):
+        return default
+
+
 def _play_rows(db, run):
     rows = []
-    for r in run(db, "SELECT code, offering, name, offer, status, accounts_json FROM plays ORDER BY position, code").fetchall():
+    for r in run(db, "SELECT * FROM plays ORDER BY position, code").fetchall():
         names = [a["name"] for a in _accounts(r["accounts_json"]) if a["state"] == "approved"]
         rows.append({"code": r["code"], "service": OFFERING_SERVICE.get(r["offering"], ""), "status": r["status"], "names": {n.strip().lower() for n in names},
+                     "per_week": _int(r["per_week"] if "per_week" in r.keys() else "", 0), "per_search": _int(r["per_search"] if "per_search" in r.keys() else "", 0),
                      "words": _words(f"{r['name']} {r['offer']} {' '.join(names)}")})
     return rows
 

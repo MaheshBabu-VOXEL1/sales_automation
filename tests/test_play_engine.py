@@ -68,6 +68,23 @@ class PlayEngineTest(unittest.TestCase):
             self.assertTrue(all(x["day"] for x in r["next"]))
             self.assertGreaterEqual(r["plays_per_day"] * 7, live)
 
+    def test_a_play_with_its_own_schedule_searches_on_it(self):
+        from datetime import date, timedelta as td
+        with closing(server.connect()) as db, db:
+            playbook.edit_play(db, server.run, "R2", {"per_week": 2, "per_search": 10})
+            r = play_engine.rotation(db, server.run, today=date(2026, 12, 1))
+            self.assertIn("R2", r["today"])  # never searched: due now
+            self.assertEqual((r["each_of"]["R2"], r["schedule"]["R2"]["per_week"]), (10, 2))
+            server.run(db, "INSERT INTO pb_search_runs (play, at, found, with_email, steps, note, lead_ids) VALUES ('R2', '2026-12-01T05:00:00+00:00', 0, 0, '[]', '', '[]')")
+            r = play_engine.rotation(db, server.run, today=date(2026, 12, 2))
+            self.assertNotIn("R2", r["today"])
+            self.assertEqual(next(x["day"] for x in r["next"] if x["code"] == "R2"), "2026-12-05")  # twice a week: every 4 days
+            for bad in ({"per_week": 9}, {"per_search": 40}, {"per_week": "x"}):
+                with self.assertRaises(ValueError):
+                    playbook.edit_play(db, server.run, "R2", bad)
+            playbook.edit_play(db, server.run, "R2", {"per_week": 0, "per_search": 0})  # back to taking turns
+            self.assertTrue(play_engine.rotation(db, server.run)["schedule"]["R2"]["auto"])
+
     def fake_discover(self, results):
         calls = []
 

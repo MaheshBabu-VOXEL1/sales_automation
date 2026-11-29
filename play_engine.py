@@ -283,17 +283,19 @@ def rotation(db, run, today=None):
     import growth
     import playbook
     today = today or datetime.now(growth.IST).date()
-    rows = [p for p in playbook._play_rows(db, run) if p["status"] == "live"]
-    if not rows:
-        return {"today": [], "next": [], "per_day": per_day(db, run), "plays_per_day": 0, "each": 0}
+    live = [p for p in playbook._play_rows(db, run) if p["status"] == "live"]
+    if not live:
+        return {"today": [], "next": [], "per_day": per_day(db, run), "plays_per_day": 0, "each": 0, "each_of": {}, "schedule": {}}
+    # A play with its own schedule searches every 7/n days; the others take turns so each searches at least weekly.
+    rows, fixed = [p for p in live if not p["per_week"]], [p for p in live if p["per_week"]]
     last = {}
     for r in run(db, "SELECT play, MAX(at) AS at FROM pb_search_runs GROUP BY play").fetchall():
         last[r["play"]] = r["at"] or ""
     counts = {}
     for r in run(db, "SELECT play, COUNT(*) AS n FROM pb_lead_play GROUP BY play").fetchall():
         counts[r["play"]] = r["n"]
-    n_day = max(1, math.ceil(len(rows) / 7))
-    each = max(1, per_day(db, run) // n_day)
+    n_day = math.ceil(len(rows) / 7)
+    each = max(1, per_day(db, run) // max(1, n_day))
     iso = today.isoformat()
     done_today = [p["code"] for p in rows if (last.get(p["code"]) or "")[:10] == iso]
     queue = sorted([p for p in rows if p["code"] not in done_today], key=lambda p: (last.get(p["code"]) or "", counts.get(p["code"], 0)))
@@ -303,8 +305,26 @@ def rotation(db, run, today=None):
     for i, code in enumerate(rest):
         day = today + timedelta(days=1 + i // n_day)
         nxt.append({"code": code, "day": day.isoformat()})
+    for p in fixed:
+        gap = max(1, round(7 / p["per_week"]))
+        at = (last.get(p["code"]) or "")[:10]
+        if at == iso:
+            done_today.append(p["code"])
+            todays.append(p["code"])
+            continue
+        try:
+            due = datetime.fromisoformat(at).date() + timedelta(days=gap) if at else today
+        except ValueError:
+            due = today
+        if due <= today:
+            todays.append(p["code"])
+        else:
+            nxt.append({"code": p["code"], "day": due.isoformat()})
+    nxt.sort(key=lambda x: x["day"])
+    each_of = {p["code"]: p["per_search"] or each for p in live}
+    schedule = {p["code"]: {"per_week": p["per_week"], "per_search": p["per_search"] or each, "auto": not p["per_week"]} for p in live}
     return {"today": todays, "next": nxt, "per_day": per_day(db, run), "plays_per_day": n_day, "each": each,
-            "done_today": done_today}
+            "done_today": done_today, "each_of": each_of, "schedule": schedule}
 
 
 def _discover(server, service, profile, want, cursor, skip):
@@ -403,7 +423,7 @@ def search_today(server):
         r = rotation(db, server.run)
     out = []
     for code in [c for c in r["today"] if c not in r.get("done_today", [])]:
-        out.append(search_play(server, code, r["each"]))
+        out.append(search_play(server, code, r["each_of"].get(code, r["each"])))
     return {"plays": out, "added": sum(x["found"] for x in out), "found": sum(x["found"] for x in out),
             "lead_ids": [], "warnings": [x["note"] for x in out if x["note"]][:3]}
 

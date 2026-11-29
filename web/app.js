@@ -1134,7 +1134,8 @@ function pxPlayList(plays) {
   const group = (st) => plays.filter((p) => p.status === st);
   const sec = (st, title, hint) => group(st).length ? `<div class="px-phase">${title} · ${group(st).length}</div>${hint ? `<p class="px-hint">${hint}</p>` : ""}<div>${group(st).map(pbPlay).join("")}</div>` : "";
   const retired = group("retired");
-  return `<div class="pbx px-list">${pxTeamCard()}${pbTodayCard()}
+  if (S.pxNew) return `<div class="pbx px-list">${pxCardForm({ name: "", offering: "", who: "", trigger: "", offer: "", proof: "", channels: "Email · LinkedIn" }, true)}</div>`;
+  return `<div class="pbx px-list"><button type="button" class="px-btn pri px-newbtn" data-act="px-new">+ New play</button>${pxTeamCard()}${pbTodayCard()}
     ${sec("live", "Running")}${sec("draft", "Drafts", "Not searching or emailing yet. Open one, check its card and named accounts, then start it.")}${sec("paused", "Paused")}
     ${retired.length ? `<button type="button" class="px-row px-fold" data-act="px-retired" aria-expanded="${!!S.pxRetired}"><span class="px-m"><b>Retired · ${retired.length}</b><small>Their leads moved to the play that replaced them</small></span><span class="px-chev">${S.pxRetired ? "⌃" : "›"}</span></button>${S.pxRetired ? `<div>${retired.map(pbPlay).join("")}</div>` : ""}` : ""}</div>`;
 }
@@ -1165,9 +1166,9 @@ function pxBriefTab(p, st) {
     ${(S.pb?.sellers || []).length ? `<div class="px-kv"><small>Seller · emails go from their mailbox</small><div class="px-chips">${S.pb.sellers.map((s) => `<button type="button" class="px-chip px-pick${S.pb.play_sellers?.[p.code] === s.id ? " on" : ""}" data-act="px-seller" data-code="${esc(p.code)}" data-id="${s.id}" aria-pressed="${S.pb.play_sellers?.[p.code] === s.id}" data-busy="…">${esc(s.name)}</button>`).join("")}</div></div>` : ""}
     ${pxStatusBox(p)}`;
 }
-function pxCardForm(p) {
+function pxCardForm(p, isNew = false) {
   const f = (k, label, v, rows = 2, ph = "") => `<label class="px-field"><small>${label}</small><textarea id="px-c-${k}" rows="${rows}" maxlength="${k === "name" ? 200 : 400}" placeholder="${esc(ph)}">${esc(v || "")}</textarea></label>`;
-  return `<form class="px-card" id="px-cardform"><div class="px-phase" style="margin:0">The play</div>
+  return `<form class="px-card" id="${isNew ? "px-newform" : "px-cardform"}"><div class="px-phase" style="margin:0">${isNew ? "New play" : "The play"}</div>${isNew ? `<p class="px-hint">It is saved as a draft: nothing is searched or sent until you start it. You can change everything later, or ask the agent to.</p>` : ""}
     ${f("name", "Name", p.name, 1)}
     <div class="px-kv"><small>Offering</small><div class="px-chips">${Object.keys(PX_OFFERINGS).map((o) => `<button type="button" class="px-chip px-pick${(S.pxCardOff || p.offering) === o ? " on" : ""}" data-act="px-card-off" data-v="${esc(o)}" aria-pressed="${(S.pxCardOff || p.offering) === o}">${esc(o)}</button>`).join("")}</div></div>
     ${f("who", "Who buys", p.who, 2, "e.g. Planning heads at NHAI HAM and EPC contractors")}
@@ -1176,7 +1177,7 @@ function pxCardForm(p) {
     ${f("proof", "Proof we show", p.proof, 2, "Only what you can back up")}
     ${f("channels", "Channels", p.channels, 1)}
     <p class="px-hint px-err" id="px-card-err" hidden></p>
-    <div class="px-btns"><button type="button" class="px-btn" data-act="px-card-cancel">Cancel</button><button type="submit" class="px-btn pri">Save</button></div></form>`;
+    <div class="px-btns"><button type="button" class="px-btn" data-act="${isNew ? "px-new-cancel" : "px-card-cancel"}">Cancel</button><button type="submit" class="px-btn pri">${isNew ? "Save as draft" : "Save"}</button></div></form>`;
 }
 const PX_OFFERINGS = { "Rebar Studio": 1, "VITALS": 1, "XIM": 1, "Building Services": 1, "AI Agents": 1, "Academy": 1 };
 function pxStatusBox(p) {
@@ -1222,7 +1223,15 @@ function pxSearchTab(p) {
   }).join("") : `<p class="px-hint" style="padding:8px 0">No search yet.${next ? ` ${p.code}'s first turn is ${next.day === today() ? "today" : "on " + pxDayLong(next.day)}.` : ""}</p>`;
   const nextLine = next ? (next.done ? "Searched today" : next.day === today() ? "Searches today" : `Next search: ${pxDayLong(next.day)}`) : p.status === "paused" ? "Paused: no searches" : "Next search: after the others' turn";
   const busy = S.pxSearching === p.code;
-  return `${card}<div class="px-phase">Searches</div><div>${list}</div>
+  const sc = (S.pb?.rotation?.schedule || {})[p.code] || { per_week: p.per_week || 0, per_search: p.per_search || r.each || 5, auto: !p.per_week };
+  const chip = (k, v, label, on) => `<button type="button" class="px-chip px-pick${on ? " on" : ""}" data-act="px-sched" data-code="${esc(p.code)}" data-k="${k}" data-v="${v}" aria-pressed="${on}" data-busy="…">${label}</button>`;
+  const perWeek = p.per_week || 0, perSearch = p.per_search || 0;
+  const weekly = perWeek ? perWeek * (perSearch || sc.per_search) : sc.per_search;
+  const sched = `<div class="px-card"><div class="px-phase" style="margin:0">Schedule</div>
+    <div class="px-kv"><small>How often it searches</small><div class="px-chips">${chip("per_week", 0, "Takes turns", !perWeek)}${[1, 2, 3, 5, 7].map((n) => chip("per_week", n, n === 7 ? "Every day" : `${n}× a week`, perWeek === n)).join("")}</div></div>
+    <div class="px-kv"><small>People per search</small><div class="px-chips">${chip("per_search", 0, `Usual (${r.each || 5})`, !perSearch)}${[3, 5, 10, 15, 20].map((n) => chip("per_search", n, String(n), perSearch === n)).join("")}</div></div>
+    <p class="px-hint">${p.status !== "live" ? "Starts when the play runs. " : ""}About ${weekly} new ${weekly === 1 ? "person" : "people"} a week${perWeek ? "" : ", when its turn comes (every running play searches at least once a week)"}.</p></div>`;
+  return `${sched}${card}<div class="px-phase">Searches</div><div>${list}</div>
     <div class="px-card fill"><div class="px-row px-flat"><span class="px-m"><b>${nextLine}</b><small>${S.pb.search_ready ? `Or run one now: up to ${r.each || 1} ${r.each === 1 ? "lead" : "leads"}, counted in this month's budget` : "Lead search needs its keys on the server."}</small></span>
     <button type="button" class="px-btn pri px-go" data-act="px-search" data-code="${esc(p.code)}" ${S.pb.search_ready && !busy ? "" : "disabled"}>${busy ? "Searching…" : "Search now"}</button></div></div>`;
 }
@@ -3790,6 +3799,9 @@ async function act(el) {
     case "px-retired": S.pxRetired = !S.pxRetired; render(); return;
     case "px-card-edit": S.pxCardEdit = S.pbPlay; S.pxCardOff = null; render(); $("px-c-who")?.focus(); return;
     case "px-card-cancel": S.pxCardEdit = null; render(); return;
+    case "px-new": S.pxNew = true; S.pxCardOff = null; render(); $("px-c-name")?.focus(); return;
+    case "px-new-cancel": S.pxNew = false; render(); return;
+    case "px-sched": await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(d.code)}/edit`, { method: "POST", body: JSON.stringify({ [d.k]: Number(d.v) }) }); }, null).catch(() => {}); return;
     case "px-card-off": S.pxCardOff = d.v; document.querySelectorAll('[data-act="px-card-off"]').forEach((b) => { const on = b.dataset.v === d.v; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }); return;
     case "px-status": await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(d.code)}/status`, { method: "POST", body: JSON.stringify({ status: d.status }) }); }, null).catch(() => {}); return;
     case "px-retire": S.pxRetire = d.code || null; render(); return;
@@ -4222,6 +4234,14 @@ document.addEventListener("submit", async (e) => {
     const bad = !d.countries.length ? "Add at least one country." : !d.words.length ? "Add at least one company word." : d.size_min && d.size_max && d.size_min > d.size_max ? "The smallest size must be below the largest." : "";
     if (bad) { err.textContent = bad; err.hidden = false; return; }
     await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(S.pbBriefEdit)}/brief`, { method: "POST", body: JSON.stringify(d) }); S.pbBriefEdit = null; }, null).catch(() => {});
+    return;
+  }
+  if (e.target.id === "px-newform") {
+    e.preventDefault();
+    const v = (k) => ($(`px-c-${k}`)?.value || "").trim(), err = $("px-card-err");
+    const body = { name: v("name"), who: v("who"), trigger: v("trigger"), offer: v("offer"), proof: v("proof"), channels: v("channels"), offering: S.pxCardOff };
+    if (!body.name || !body.offering || !body.offer) { err.textContent = !body.name ? "Give the play a name." : !body.offering ? "Choose what it sells." : "Write what we offer."; err.hidden = false; return; }
+    await run(async () => { const out = await api("/api/playbook/plays", { method: "POST", body: JSON.stringify(body) }); S.pb = out; S.pxNew = false; S.pxCardOff = null; S.pbPlay = out.created; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); }, null).catch(() => {});
     return;
   }
   if (e.target.id === "px-cardform") {
