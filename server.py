@@ -1415,6 +1415,20 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(200, (playbook.set_rule if parts[2] == "rules" else playbook.add_note)(db, run, payload))
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
+        if parts == ["api", "playbook", "transcribe"]:
+            # A voice message, recorded quietly in the app: Gemini writes out what was said.
+            try:
+                payload = self.read_json(limit=8_500_000)
+                with connect() as db:
+                    reserve_ai_draft(operation="voice")
+                    return self.respond(200, playbook.transcribe(db, run, payload))
+            except BudgetBlocked as exc:
+                return self.respond(409, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
+            except Exception:
+                logging.exception("Voice transcription failed")
+                return self.respond(502, {"error": "Couldn't write out the recording just now. Try again."})
         if parts == ["api", "playbook", "chat"]:
             # The owner talks to the agent; it answers and may pause/resume a play, file a note or add an account.
             # Screenshots and files may come with the message (up to 4, about 8 MB in all).

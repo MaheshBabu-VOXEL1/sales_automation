@@ -658,6 +658,48 @@ def prompt(context, history, text):
             f"Owner's message: {json.dumps(text, ensure_ascii=False)}")
 
 
+# Voice (sir, 29 Nov: the phone's speech recognition beeped at every pause and heard "add a new play" as "aeroplane"):
+# the app records quietly and Gemini writes out what was said, with the app's own words as hints.
+VOICE_TYPES = {"audio/wav", "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg"}
+VOICE_BYTES = 6_000_000
+
+
+def transcribe_hints(db, run):
+    names = [f"{p['code']} {p['name']}" for p in plays(db, run) if p["status"] != "retired"][:30]
+    try:
+        import sellers
+        people = [s["name"] for s in sellers.overview(db, run)]
+    except Exception:
+        people = []
+    return ("Words this owner uses: play, plays, new play, lead, leads, named accounts, approve, reject, outreach, LinkedIn, WhatsApp, "
+            "follow-up, Setup, Results, People, Posts, Overview, Playbook, Voxel1, Rebar Studio, VITALS, XIM, Building Services, AI Agents, Academy, "
+            "BIM, POC, precast, rebar, EPC. Sellers: " + ", ".join(people or ["Mirah Sen", "Risha Mehta"]) + ". Plays: " + "; ".join(names) + ".")
+
+
+def transcribe(db, run, payload, ask=None):
+    """{"audio": base64, "type": mime} -> {"text"}: what the owner said, written out."""
+    import base64
+    kind = str(payload.get("type") or "").split(";")[0].strip()
+    if kind not in VOICE_TYPES:
+        raise ValueError("That recording type can't be read.")
+    try:
+        raw = base64.b64decode(str(payload.get("audio") or ""), validate=True)
+    except Exception:
+        raise ValueError("The recording could not be read. Try again.")
+    if not raw or len(raw) > VOICE_BYTES:
+        raise ValueError("The recording is too long. Keep it under two minutes.")
+    if not os.environ.get("GEMINI_API_KEY"):
+        raise ValueError("Voice needs the Gemini key on the server.")
+    instruction = ("Write out exactly what the speaker says in this recording, in English, as one plain message. "
+                   "The speaker is the owner of a construction-technology company in India talking to his sales app. "
+                   "Fix only obvious mishearings using these words; do not add, answer or summarise anything. "
+                   + transcribe_hints(db, run) + ' Return JSON {"text": string}; an empty string if nothing was said.')
+    files = [{"type": kind, "data": base64.b64encode(raw).decode()}]
+    out = (ask or ask_gemini)(instruction, files)
+    text = str(out.get("text") or "").strip() if isinstance(out, dict) else ""
+    return {"text": text[:TEXT_MAX]}
+
+
 CHAT_FILE_TYPES = {"image/png", "image/jpeg", "image/webp", "application/pdf", "text/plain", "text/csv"}
 CHAT_FILES, CHAT_FILE_BYTES = 4, 5_000_000
 

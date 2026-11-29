@@ -122,6 +122,23 @@ class PlaybookTests(unittest.TestCase):
             out = playbook.chat(self.db, run, {"text": "rename it"}, {}, ask=lambda p: next(answers))
             self.assertIn("Nothing was changed", out["messages"][-1]["text"])
 
+    def test_voice_is_written_out_with_the_apps_words(self):
+        import base64
+        seen = {}
+        def ask(prompt, files=()):
+            seen["prompt"], seen["files"] = prompt, files
+            return {"text": "add a new play for metro rail"}
+        wav = base64.b64encode(b"RIFF fake wav").decode()
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+            out = playbook.transcribe(self.db, run, {"audio": wav, "type": "audio/wav"}, ask=ask)
+        self.assertEqual(out["text"], "add a new play for metro rail")
+        self.assertEqual(seen["files"][0]["type"], "audio/wav")
+        self.assertIn("new play", seen["prompt"])  # the app's words as hints
+        self.assertIn("R2", seen["prompt"])  # and the plays by code
+        for bad in ({"audio": wav, "type": "video/mp4"}, {"audio": "%%%", "type": "audio/wav"}, {"audio": "", "type": "audio/wav"}):
+            with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), self.assertRaises(ValueError):
+                playbook.transcribe(self.db, run, bad, ask=ask)
+
     def test_gemini_failure_keeps_the_message(self):
         def broken(prompt):
             raise ValueError("bad json")

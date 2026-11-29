@@ -1585,13 +1585,13 @@ function pbDock() {
   const msgs = S.pb?.messages || [], open = Boolean(S.pbChat);
   dock.classList.toggle("open", open);
   // The last reply no longer sits at the bottom of every screen (sir, 29 Nov): only "Thinking…" shows; the chat has the rest.
-  $("pb-peek-t").textContent = S.pbBusy ? "Thinking…" : "";
-  dock.classList.toggle("nopeek", !S.pbBusy || Boolean(document.querySelector(".own-dock, .pb-revdock")));
+  $("pb-peek-t").textContent = S.pbBusy ? "Thinking…" : S.pbHearing ? "Writing out what you said…" : "";
+  dock.classList.toggle("nopeek", !(S.pbBusy || S.pbHearing) || Boolean(document.querySelector(".own-dock, .pb-revdock")));
   $("pb-msgs").innerHTML = (msgs.length ? msgs : [{ role: "agent", text: "Tell me what to change in the plays, something you heard, or ask how anything is going." }])
     .map((m) => `<div class="pb-msg ${m.role === "you" ? "you" : "agent"}"><p>${esc(m.text)}</p></div>`).join("") + (S.pbBusy ? `<div class="pb-msg agent"><p>…</p></div>` : "");
   if (open) $("pb-msgs").scrollTop = $("pb-msgs").scrollHeight;
   const vb = $("pb-voice"); if (vb) { vb.hidden = !("speechSynthesis" in window); vb.textContent = pbVoiceOn() ? "Voice on" : "Voice off"; vb.setAttribute("aria-pressed", String(pbVoiceOn())); }
-  if ($("pb-mic")) $("pb-mic").hidden = !PB_REC;
+  if ($("pb-mic")) $("pb-mic").hidden = !PB_CAN_RECORD;
   document.documentElement.style.setProperty("--pb-dock-h", `${dock.offsetHeight}px`);
 }
 // Talk to the agent and let it take you around the app (sir, 29 Nov: "I might as well use AI to help me use the app").
@@ -1640,7 +1640,7 @@ function pbSpeak(text) {
   const u = new SpeechSynthesisUtterance(String(text || "").replace(/\[Attached:[^\]]*\]/g, "")); u.lang = "en-IN"; u.rate = 1.05;
   window.speechSynthesis.speak(u);
 }
-const PB_REC = window.SpeechRecognition || window.webkitSpeechRecognition;
+const PB_CAN_RECORD = Boolean(window.MediaRecorder && navigator.mediaDevices?.getUserMedia);
 // The mic says what is wrong instead of blinking forever (sir, 29 Nov: "the mic just blinks and nothing happens").
 const PB_MIC_ERR = { "no-speech": "I didn't hear anything. Tap the mic and speak.", "audio-capture": "No microphone was found on this device.",
   "not-allowed": "The microphone is off for this site. In Chrome: tap the icon left of the address, then Permissions, Microphone, Allow. If it is not there: phone Settings, Apps, Chrome, Permissions, Microphone, Allow. Then tap the mic again.",
@@ -1651,59 +1651,72 @@ function pbMicSay(text) {
   S.pb = { ...(S.pb || { plays: [], feed: [] }), messages: [...(S.pb?.messages || []), { role: "agent", text }] };
   S.pbChat = true; pbDock();
 }
+// Voice (sir, 29 Nov: the phone's own speech recognition beeped at every pause and misheard "add a new play"):
+// the app records quietly while you talk, for as long as you like; tap send (or the mic) when done. The recording is
+// written out by Gemini with the app's own words as hints, then sent to the agent.
 async function pbListen() {
-  const input = $("pb-in");
-  if (S.pbListening) { pbStopListening(); return; }  // tap the mic again: stop listening, keep the words
-  if (!PB_REC) { pbMicSay("This browser can't listen. Use the mic on your keyboard instead."); input.focus(); return; }
-  try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((t) => t.stop()); }
+  if (S.pbRec) { pbStopRecording(true); return; }
+  if (!PB_CAN_RECORD) { pbMicSay("This browser can't record. Use the mic on your keyboard instead."); $("pb-in").focus(); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
   catch (err) { pbMicSay(err?.name === "NotAllowedError" ? PB_MIC_ERR["not-allowed"] : PB_MIC_ERR["audio-capture"]); return; }
-  // Listening goes on through pauses (sir, 29 Nov: "I might pause and think"): each phrase is added to the box and
-  // listening starts again by itself, until you tap send (or the mic) yourself.
-  S.pbListening = true; S.pbHeard = input.value.trim(); S.pbMicStarted = false; S.pbMicSince = Date.now();
-  pbMicUi(true); S.pbChat = true; pbDock(); window.speechSynthesis?.cancel();
-  const once = () => {
-    const rec = new PB_REC();
-    rec.lang = "en-IN"; rec.interimResults = true; rec.continuous = false;
-    rec.onstart = () => { S.pbMicStarted = true; };
-    rec.onresult = (e) => {
-      if (!S.pbListening) return;
-      let fin = "", mid = "";
-      for (const r of e.results) { if (r.isFinal) fin += r[0].transcript; else mid += r[0].transcript; }
-      if (fin.trim()) S.pbHeard = [S.pbHeard, fin.trim()].filter(Boolean).join(" ");
-      input.value = [S.pbHeard, fin.trim() ? "" : mid.trim()].filter(Boolean).join(" ");
-      // Ending with "send" (or "send it", "send now") sends it, without the word.
-      const said = fin.trim() && S.pbHeard.match(/^(.*?)[\s,.]*\b(send it|send now|send)[.!]?$/i);
-      if (said) {
-        pbStopListening(); S.pbSpoken = true; input.value = "";
-        if (said[1].trim()) pbSay(said[1].trim());
-      }
-    };
-    rec.onerror = (e) => {
-      if (["no-speech", "aborted"].includes(e.error)) return;  // a pause, or our own stop: keep going
-      pbStopListening(); pbMicSay(PB_MIC_ERR[e.error] || `The mic stopped (${e.error}). Try again, or use the mic on your keyboard.`);
-    };
-    rec.onend = () => {
-      if (!S.pbListening) return;
-      if (Date.now() - S.pbMicSince > 5 * 60e3) { pbStopListening(); return; }  // a safety stop after 5 minutes
-      try { once(); } catch { pbStopListening(); }
-    };
-    S.pbRec = rec;
-    try { rec.start(); } catch (err) { pbStopListening(); pbMicSay(`The mic couldn't start (${err?.name || "error"}). Try again, or use the mic on your keyboard.`); }
+  const rec = new MediaRecorder(stream), chunks = [];
+  rec.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
+  rec.onstop = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    clearInterval(S.pbRecTick); pbMicUi(false);
+    if (S.pbRecSend && chunks.length) pbTranscribe(new Blob(chunks, { type: rec.mimeType || "audio/webm" }));
   };
-  setTimeout(() => { if (S.pbListening && !S.pbMicStarted) { pbStopListening(); pbMicSay("Listening didn't start in this browser. Open the app in Chrome, or use the mic on your keyboard."); } }, 5000);
-  once();
+  S.pbRec = rec; S.pbRecSend = false; S.pbRecSince = Date.now(); S.pbChat = true; pbDock();
+  window.speechSynthesis?.cancel();
+  rec.start(1000);
+  pbMicUi(true);
+  S.pbRecTick = setInterval(() => {
+    const secs = Math.round((Date.now() - S.pbRecSince) / 1000);
+    if (secs >= 120) { pbStopRecording(true); return; }  // two minutes at most
+    $("pb-in").placeholder = `Recording ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}… tap send when you're done`;
+  }, 500);
 }
 function pbMicUi(on) {
   const mic = $("pb-mic"), input = $("pb-in"); if (!mic) return;
   mic.classList.toggle("on", on); mic.setAttribute("aria-pressed", String(on));
-  input.placeholder = on ? "Listening… tap send when you're done" : "Tell the agent anything";
+  input.placeholder = on ? "Recording… tap send when you're done" : "Tell the agent anything";
 }
-function pbStopListening() {
-  const was = Boolean(S.pbListening);
-  S.pbListening = false;
-  try { S.pbRec?.abort(); } catch {}
-  S.pbRec = null; pbMicUi(false);
-  return was;
+function pbStopRecording(send) {
+  const rec = S.pbRec; if (!rec) return false;
+  S.pbRec = null; S.pbRecSend = send;
+  try { rec.stop(); } catch { pbMicUi(false); }
+  return true;
+}
+// A 16 kHz mono WAV: small, and a format Gemini reads everywhere.
+async function pbWav(blob) {
+  const Ctx = window.AudioContext || window.webkitAudioContext, ctx = new Ctx();
+  try {
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(buf.duration * 16000)), 16000), src = off.createBufferSource();
+    src.buffer = buf; src.connect(off.destination); src.start();
+    const pcm = (await off.startRendering()).getChannelData(0), out = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+    const str = (o, t) => [...t].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
+    str(0, "RIFF"); out.setUint32(4, 36 + pcm.length * 2, true); str(8, "WAVE"); str(12, "fmt "); out.setUint32(16, 16, true); out.setUint16(20, 1, true);
+    out.setUint16(22, 1, true); out.setUint32(24, 16000, true); out.setUint32(28, 32000, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true);
+    str(36, "data"); out.setUint32(40, pcm.length * 2, true);
+    pcm.forEach((v, i) => out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true));
+    return new Blob([out], { type: "audio/wav" });
+  } finally { ctx.close?.(); }
+}
+async function pbTranscribe(blob) {
+  const input = $("pb-in"), typed = input.value.trim();
+  S.pbHearing = true; pbDock(); input.placeholder = "Writing out what you said…";
+  let text = "";
+  try {
+    let audio = blob;
+    try { audio = await pbWav(blob); } catch { /* send the recording as it is */ }
+    const out = await api("/api/playbook/transcribe", { method: "POST", body: JSON.stringify({ audio: await pbB64(audio), type: audio.type.split(";")[0] }) });
+    text = [typed, out.text || ""].filter(Boolean).join(" ").trim().replace(/[\s,.]*\b(send it|send now|send)[.!]?$/i, "").trim();
+  } catch (error) { pbMicSay(error.message || "Couldn't write out the recording. Try again."); }
+  finally { S.pbHearing = false; input.placeholder = "Tell the agent anything"; pbDock(); }
+  if (!text) { if (!typed) pbMicSay("I didn't catch anything. Tap the mic and try again."); return; }
+  input.value = ""; S.pbSpoken = true; pbSay(text);
 }
 // Screenshots and files in the chat (sir, 29 Nov): up to 4; pictures are made smaller here before they are sent.
 const PB_FILE_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf", "text/plain", "text/csv"];
@@ -4363,7 +4376,7 @@ document.addEventListener("submit", async (e) => {
 document.addEventListener("submit", (e) => {
   if (e.target.id !== "pb-chatf") return;
   e.preventDefault();
-  if (pbStopListening()) S.pbSpoken = true;  // spoken: the reply is spoken back
+  if (pbStopRecording(true)) return;  // recording: send what was said (with anything typed)
   const v = $("pb-in").value; $("pb-in").value = ""; pbSay(v);
 });
 $("pb-in")?.addEventListener("focus", () => { if (!S.pbChat) { S.pbChat = true; pbDock(); } });
