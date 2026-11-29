@@ -294,7 +294,7 @@ def init_db() -> None:
             UNIQUE(service, source_id)
         )""")
         for column in ("contact_name", "contact_title", "evidence_url", "match_reason", "ai_reason", "ai_model", "screened_at",
-                       "review_reason", "review_note", "reviewed_at", *provider_search.LEAD_EXTRA_FIELDS):
+                       "review_reason", "review_note", "reviewed_at", "email_check", *provider_search.LEAD_EXTRA_FIELDS):
             if DATABASE_URL:
                 run(db, f"ALTER TABLE leads ADD COLUMN IF NOT EXISTS {column} TEXT NOT NULL DEFAULT ''")
             elif column not in {row["name"] for row in run(db, "PRAGMA table_info(leads)")}:
@@ -1853,7 +1853,7 @@ def record_heartbeat(error: str = "") -> None:
 def _playbook_tick() -> None:
     with connect() as db:
         growth.drop_nameless(db, run)  # a lead is a person: nameless ones are deleted (sir, 29 Nov)
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:

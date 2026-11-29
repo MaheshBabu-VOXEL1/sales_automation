@@ -441,6 +441,9 @@ def draft_first_emails(server, limit=3):
         leads = [dict(r) for r in server.run(db, """SELECT l.* FROM leads l WHERE l.review_decision='active' AND l.email IS NOT NULL AND l.email<>''
                  AND NOT EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.channel='Email')""").fetchall()]
         leads = [l for l in leads if lead_fit.person_key(l["company"], l["contact_name"]) in approved]
+        if os.environ.get("APOLLO_API_KEY"):
+            # Only an address Apollo has confirmed, at the person's own company (lead_check; sir, 29 Nov: low bounces).
+            leads = [l for l in leads if l.get("email_check") == "verified"]
         day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
         leads = [l for l in leads if l["id"] not in tried or (tried[l["id"]]["state"] == "failed" and tried[l["id"]]["at"] < day_ago)]
         rows = playbook._play_rows(db, server.run)

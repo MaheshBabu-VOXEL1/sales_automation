@@ -1464,6 +1464,7 @@ def send_approved(server):
             return 0  # no mailbox connected and tested yet
         rows = [dict(r) for r in server.run(db, """SELECT g.id, g.revision, g.lead_id, l.email AS lead_email, l.country AS lead_country FROM growth_items g
                     LEFT JOIN leads l ON l.id=g.lead_id WHERE g.kind='outreach' AND g.channel='Email' AND g.state='approved'
+                    AND COALESCE(l.email_check, '') NOT IN ('unverified', 'moved')
                     AND NOT EXISTS (SELECT 1 FROM outlook_queue q WHERE q.item_id=g.id AND q.state<>'cancelled') ORDER BY g.id LIMIT 200""").fetchall()]
         for r in rows:
             if r["lead_id"] is None:
