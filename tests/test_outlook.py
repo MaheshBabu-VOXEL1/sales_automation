@@ -250,3 +250,7 @@ class SignatureTest(unittest.TestCase):
         self.assertIn("Kind regards,\nMirah S\nVoxel1\n+91 81438 84043\nmirah.s@voxel1.ai\nwww.voxel1.com\n\nIf you would rather not hear from us", out)
         self.assertEqual(out.count("Mirah"), 1)  # the name once
         self.assertEqual(outlook.with_signature(None, None, out, seller), out)
+        # A writer that signs "Mirah S / Voxel1" itself still gets the signature once.
+        out = outlook.with_signature(None, None, body.replace("Kind regards,\nMirah", "Kind regards,\nMirah S\nVoxel1"), seller)
+        self.assertIn("Kind regards,\nMirah S\nVoxel1\n+91", out)
+        self.assertEqual(out.count("Mirah"), 1)

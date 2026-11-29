@@ -245,6 +245,9 @@ def with_signature(db, run, body, seller=None):
         # (sir, 29 Nov: name, phone, email and website; no image).
         head, mark, tail = body.partition("If you would rather not hear from us")
         lines = head.rstrip().split("\n")
+        closes = [i for i, x in enumerate(lines) if x.strip().lower().rstrip(",") in ("kind regards", "best regards", "regards")]
+        if closes:
+            lines = lines[:closes[-1] + 1]  # whatever the writer put under "Kind regards," is replaced by the real signature
         if lines and lines[-1].strip().rstrip(",") in (seller["name"], seller["name"].split()[0], "The Voxel1 team"):
             lines.pop()
         head = "\n".join(lines).rstrip()
