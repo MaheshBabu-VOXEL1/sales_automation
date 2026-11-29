@@ -45,7 +45,8 @@ def due(db, run, limit=EVERY_TICK):
     import lead_fit
     approved = {p for p, d in lead_fit.email_list(db, run).items() if d == "approved"}
     rows = [dict(r) for r in run(db, """SELECT * FROM leads WHERE review_decision='active' AND email IS NOT NULL AND email<>''
-                                        AND (email_check='' OR (source_id NOT LIKE 'apollo/%' AND email_check<>'verified')) ORDER BY id""").fetchall()]
+                                        AND (email_check='' OR (source_id NOT LIKE ? AND email_check<>'verified')) ORDER BY id""",
+                                 ("apollo/%",)).fetchall()]  # the pattern as a value: a literal % breaks PostgreSQL parameters
     out = []
     for lead in rows:
         if lead_fit.person_key(lead["company"], lead["contact_name"]) not in approved:
