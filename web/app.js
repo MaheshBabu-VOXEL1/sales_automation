@@ -1336,8 +1336,7 @@ function pxLeadPlays(l) {
     ${open ? `<div class="pb-chips">${plays.filter((q) => q.code !== x?.code).map((q) => `<button type="button" class="pb-chipb" data-act="lead-move" data-id="${l.id}" data-code="${esc(q.code)}" data-busy="…">${esc(q.code)} · ${esc(q.name)}</button>`).join("")}</div>` : ""}
   </div></div>`;
 }
-const PB_TABS = [["wait", "To approve"], ["plays", "Plays"], ["feed", "What happened"]];
-const pbDay = (at) => { const d = String(at || "").slice(0, 10), t = today(), y = new Date(Date.now() - 864e5).toISOString().slice(0, 10); return d === t ? "Today" : d === y ? "Yesterday" : d ? fmtDate(d) : "Earlier"; };
+const PB_TABS = [["wait", "To approve"], ["plays", "Plays"]];
 // Review all: one item at a time, full view, Reject or Approve, the next opens; done in a few minutes (sir, 27 Nov 2026).
 function pbReview() {
   const skip = S.revSkip || [], list = pbWaiting().filter((w) => !w.c && !skip.includes(w.key));
@@ -1368,29 +1367,13 @@ function playbookPage() {
   const tab = PB_TABS.some(([id]) => id === S.pbTab) ? S.pbTab : waiting.length ? "wait" : "plays";
   const goalRule = (pb.rules || []).find((r) => r.key === "goal_projects");
   const goal = Number(goalRule?.value) || SERVICES.reduce((a, x) => a + settings(x.id).goal, 0), won = SERVICES.reduce((a, x) => a + wonCount(x.id), 0);
-  const outreach = SERVICES.flatMap((x) => items(x.id, "outreach")), posts = S.growth.own_posts || [];
-  // Each number opens the list behind it.
-  // Counted exactly like the page each one opens: Leads → Approved; Emails sent → Outreach › Email › Sent.
-  const stats = [["Leads", reviewQueue("approved").length, "leads"], ["Emails sent", outreach.filter((i) => i.state === "done" && i.channel === "Email" && !pbClientOf(i.id)).length, "sent"],
-    ["Posts out", posts.filter((x) => x.state === "done").length, "posts"], ["Plays live", pb.plays.filter((x) => x.status !== "paused").length, "plays"]];
-  const n = { wait: waiting.length, plays: pb.plays.length, feed: 0 };
+  const n = { wait: waiting.length, plays: pb.plays.length };
   const chips = PB_TABS.map(([id, label]) => `<button type="button" data-act="pb-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n[id] ? `<span>${n[id]}</span>` : ""}</button>`).join("");
   let body = "";
   const reviewable = waiting.filter((w) => !w.c).length;
   const revBtn = tab === "wait" && reviewable ? `<button type="button" class="pb-revstart" data-act="pb-review"><span><b>Review all ${reviewable}</b><small>About ${Math.max(1, Math.ceil(reviewable / 3))} ${reviewable > 3 ? "minutes" : "minute"} · one at a time</small></span><span class="pb-revgo">Start</span></button>` : "";
   if (tab === "wait") body = (waiting.length ? waiting.map((w, i) => pbWaitRow(w, (waiting[i + 1] || waiting[i - 1] || {}).key)).join("") : `<p class="pb-empty">Nothing waiting for you.</p>`);
   else if (tab === "plays") { const open = S.pbPlay && pb.plays.find((x) => x.code === S.pbPlay); body = open ? pbPlayScreen(open) : pb.plays.length ? pxPlayList(pb.plays) : `<p class="pb-empty">No plays yet. Tell the agent what to go after.</p>`; }
-  else {
-    let day = "";
-    for (const f of pb.feed) {
-      const d = pbDay(f.at); if (d !== day) { body += `<p class="pb-day">${d}</p>`; day = d; }
-      const inner = `<span class="pb-ic">${PB_ICON[f.icon] || "•"}</span><span class="pb-rm"><b>${esc(f.what)}</b>${f.detail ? `<small class="${f.kind === "heard" ? "pb-heard" : ""}">${esc(f.detail)}</small>` : ""}${f.so_what ? `<span class="pb-so">→ ${esc(f.so_what)}</span>` : ""}</span>`;
-      body += f.url && safeUrl(f.url) ? `<div class="pb-blk"><a class="pb-it" href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener noreferrer">${inner}<span class="pb-chev">↗</span></a></div>`
-        : `<div class="pb-blk"><div class="pb-it static">${inner}<span></span></div></div>`;
-    }
-    body = `<div class="pb-watchbar"><span>News, tenders and job posts about your plays' accounts are checked every morning.</span><button type="button" class="pb-link" data-act="pb-watch" data-busy="Checking…">Check the web now</button></div>`
-      + (body || `<p class="pb-empty">Nothing yet. Sent emails, posts, new leads, notes and web finds appear here.</p>`);
-  }
   const rules = S.pbRules ? pbRulesView(pb) : "";
   const add = !S.pbAdd ? "" : S.pbAdd === "heard" ? `<section class="pb-rules"><div class="pb-rules-h"><b>${pbSvg("heard")} Something you heard</b><button type="button" class="pb-link" data-act="pb-add">Close</button></div>
       <form id="pb-addf"><textarea id="pb-addin" rows="3" maxlength="1000" placeholder="e.g. Al Fanar's detailer is slow and they're looking around"></textarea><div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-add">Cancel</button><button type="submit" class="pb-btn pri">Add</button></div></form></section>`
@@ -1399,13 +1382,11 @@ function playbookPage() {
         .map(([k, ic, label, sub]) => `<button type="button" class="pb-addrow" data-act="pb-add-pick" data-kind="${k}"><span class="pb-ic">${pbSvg(ic)}</span><span class="pb-rm"><b>${label}</b><small>${sub}</small></span><span class="pb-chev">›</span></button>`).join("")}</section>`;
   return `<div class="rf em pb-page"><header class="rf-top"><nav class="own-seg" aria-label="Playbook">${chips}</nav></header>
     <div class="pb">${revBtn}
-    ${tab === "plays" && S.pbPlay ? "" : `<section class="pb-goal"><div class="pb-goal-h"><small>Won this quarter</small><button type="button" class="pb-rules-btn" data-act="pb-rules">Rules</button></div>
-      ${S.goalEdit ? `<form class="pb-goalf" id="pb-goalf"><span class="pb-goalq">Projects to win this quarter</span>
+    ${tab !== "plays" || S.pbPlay ? "" : S.goalEdit ? `<section class="pb-goal pb-goal-edit"><form class="pb-goalf" id="pb-goalf"><span class="pb-goalq">Projects to win this quarter</span>
         <span class="pb-gstep"><button type="button" data-act="pb-goal-step" data-d="-1" aria-label="One less" ${S.goalDraft <= 1 ? "disabled" : ""}>−</button><b id="pb-goalv" aria-live="polite">${S.goalDraft}</b><button type="button" data-act="pb-goal-step" data-d="1" aria-label="One more" ${S.goalDraft >= 99 ? "disabled" : ""}>+</button></span>
-        <span class="pb-goalbtns"><button type="button" class="pb-goalx" data-act="pb-goal">Cancel</button><button type="submit" class="pb-goalok">Save</button></span></form>`
-        : `<div class="pb-row"><b>${won}</b><span>${goal ? `of ${goal}` : "won so far"}</span><button type="button" class="pb-goalset" data-act="pb-goal">${goal ? "Edit goal" : "Set a goal"}</button></div>`}
-      ${goal ? `<div class="pb-bar"><i style="width:${Math.min(100, Math.round(100 * won / goal))}%"></i></div>` : ""}
-      <div class="pb-stats">${stats.map(([l, v, to]) => `<button type="button" data-act="pb-stat" data-to="${to}"><b>${v}</b><span>${l} ›</span></button>`).join("")}</div></section>`}
+        <span class="pb-goalbtns"><button type="button" class="pb-goalx" data-act="pb-goal">Cancel</button><button type="submit" class="pb-goalok">Save</button></span></form></section>`
+      : `<div class="pb-won"><span><b>${won}</b> won${goal ? ` of ${goal}` : ""} this quarter</span>${goal ? `<i class="pb-wonbar"><i style="width:${Math.min(100, Math.round(100 * won / goal))}%"></i></i>` : ""}
+        <button type="button" class="pb-link" data-act="pb-goal">${goal ? "Goal" : "Set a goal"}</button><button type="button" class="pb-link" data-act="pb-rules">Rules</button></div>`}
     ${add}${rules}${body}
   </div></div>`;
 }
@@ -3835,21 +3816,11 @@ async function act(el) {
     case "pb-review": S.review = true; S.revSkip = []; S.revTotal = pbWaiting().filter((w) => !w.c).length; window.scrollTo({ top: 0 }); render(); return;
     case "pb-review-end": S.review = false; S.revSkip = []; S.revTotal = 0; render(); return;
     case "pb-review-skip": S.revSkip = [...(S.revSkip || []), d.key]; window.scrollTo({ top: 0 }); render(); return;
-    case "pb-watch": await run(async () => { const r = await api("/api/playbook/watch", { method: "POST" }); S.pb = r; return r.watch; },
-      (w) => w?.skipped || (w?.saved ? `${w.saved} new ${w.saved === 1 ? "find" : "finds"} added.` : "Nothing new on the web since the last check.")).catch(() => {}); return;
     case "pb-goal": {
       const r = (S.pb?.rules || []).find((x) => x.key === "goal_projects");
       S.goalEdit = !S.goalEdit; S.goalDraft = Number(r?.value) || 4; render(); return;
     }
     case "pb-goal-step": S.goalDraft = Math.min(99, Math.max(1, (S.goalDraft || 4) + Number(d.d))); render(); return;
-    case "pb-stat": {
-      S.review = false; S.page = "service"; S.lead = null; S.leadOpen = null; S.subTab = null; S.pbOpen = null; window.scrollTo({ top: 0 });
-      if (d.to === "leads") { S.view = "leads"; S.sub = null; S.lf = "approved"; }
-      else if (d.to === "sent") { S.view = "emails"; S.sub = "email"; S.subTab = "sent"; }
-      else if (d.to === "posts") { S.view = "content"; S.sub = "posts"; S.feedTab = "published"; S.feedTarget = "all"; S.feedOpen = null; S.feedCur = null; }
-      else { S.view = "playbook"; S.sub = null; S.pbTab = "plays"; S.pbPlay = null; }
-      render(); return;
-    }
     case "pb-rules": S.pbRules = !S.pbRules; S.pbAdd = null; S.pbRuleEdit = null; render(); return;
     case "pb-open": S.pbOpen = S.pbOpen === d.key ? null : d.key; render(); return;
     case "pb-play": S.pbPlay = d.code; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); render(); return;
@@ -4370,7 +4341,7 @@ document.addEventListener("submit", async (e) => {
   if (e.target.id === "pb-addf") {
     e.preventDefault();
     const text = $("pb-addin").value.trim(); if (!text) return;
-    await run(async () => { S.pb = await api("/api/playbook/notes", { method: "POST", body: JSON.stringify({ kind: "heard", text }) }); S.pbAdd = null; S.pbTab = "feed"; }, null).catch(() => {});
+    await run(async () => { S.pb = await api("/api/playbook/notes", { method: "POST", body: JSON.stringify({ kind: "heard", text }) }); S.pbAdd = null; }, null).catch(() => {});
   }
 });
 document.addEventListener("submit", (e) => {

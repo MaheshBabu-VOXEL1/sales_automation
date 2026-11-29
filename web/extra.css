@@ -2596,3 +2596,11 @@ html body .main .px-card .px-phase:not(:first-child) { font-size: 11.5px !import
 /* Step rows: long day labels wrap instead of running into the title */
 html body .pb-step { grid-template-columns: 84px minmax(0, 1fr); }
 html body .pb-sday { white-space: normal; line-height: 1.25; padding: 5px 6px; }
+
+/* Playbook, lighter (sir, 29 Nov): one line for won against the goal, with Goal and Rules */
+.pb .pb-won { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 10px 14px; margin: 0 0 12px; border: 1px solid #ececef; border-radius: 14px; background: #fff; font-size: 14px; color: #3f3f46; }
+.pb .pb-won b { font-size: 18px; font-weight: 700; color: #18181b; }
+.pb .pb-won .pb-wonbar { flex: 1; min-width: 80px; height: 6px; border-radius: 3px; background: #f0f0f2; overflow: hidden; display: block; }
+.pb .pb-won .pb-wonbar i { display: block; height: 100%; background: #2563eb; }
+.pb .pb-won .pb-link { font-size: 13.5px; font-weight: 600; }
+.pb .pb-won { margin-top: 12px; }
