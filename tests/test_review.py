@@ -36,7 +36,7 @@ class FakeProviders:
             return {"web": {"results": [{"url": f"https://{domain}/bim", "title": "BIM projects"}]}}
         if url.endswith("people/match"):
             return {"person": {"email": f"alex@{params['id']}.test", "email_status": "verified"}}
-        return {"people": [{"id": params["organization_ids[]"][0], "first_name": "Alex", "title": "BIM Manager"}]}
+        return {"people": [{"id": params["organization_ids[]"][0], "first_name": "Alex", "last_name": "Shah", "title": "BIM Manager"}]}
 
     def brave_domains(self):
         return [params["q"].split("site:", 1)[1].split(" ", 1)[0] for url, params in self.calls if url == provider_search.BRAVE]
@@ -168,7 +168,7 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual((after["review_decision"], after["review_reason"]), ("archived", "no_contact"))
 
     def test_map_mode_leaves_archived_record_unchanged(self):
-        source = [{"source_id": "node/1", "company": "Map Firm", "category": "architect", "city": "Dubai", "country": "AE",
+        source = [{"source_id": "node/1", "contact_name": "Omar Haddad", "company": "Map Firm", "category": "architect", "city": "Dubai", "country": "AE",
                    "email": None, "phone": None, "website": None, "source_url": "https://www.openstreetmap.org/node/1",
                    "match_reason": "OpenStreetMap lists it as a architect within 12 km of Dubai."}]
         with patch.dict(os.environ, {}, clear=True), patch.object(server, "find_companies", return_value={"companies": source, "coverage": []}):

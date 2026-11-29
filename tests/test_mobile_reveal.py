@@ -89,7 +89,7 @@ class PhoneWebhookTest(unittest.TestCase):
         server.DB_PATH = Path(self.temp.name) / "test.db"
         server.init_db()
         company = {"source_id": "apollo/abc", "company": "Alpha", "category": "architecture", "city": "", "country": "India", "email": None,
-                   "phone": "+91 1", "website": "https://alpha.test", "source_url": "https://alpha.test", "contact_name": "Pat"}
+                   "phone": "+91 1", "website": "https://alpha.test", "source_url": "https://alpha.test", "contact_name": "Pat Lee"}
         server.persist_discovery("bim", {"companies": [company], "coverage": []})
 
     def tearDown(self):

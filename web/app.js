@@ -3525,10 +3525,10 @@ function addLeadPage() {
   return pbShell("Add a lead", "", `<form class="pb-form pb-leadf" id="al-form" novalidate>
     ${ap ? `<div class="pb-fgrp"><span class="pb-fl">For</span><p class="pb-hint" style="margin:0">Play ${esc(ap.code)}${ap.title ? ` · engaged with “${esc(ap.title)}”` : ap.via === "post" ? " · engaged with a post" : ""}</p></div>` : ""}
     ${f("company", "Company name", 'id="al-company" required maxlength="200" enterkeyhint="next"')}
-    ${f("contact_name", "Contact name", 'maxlength="200" enterkeyhint="next"')}
+    ${f("contact_name", "Person's full name", 'required maxlength="200" enterkeyhint="next"')}
     ${f("phone", "Phone or WhatsApp", 'type="tel" maxlength="100" inputmode="tel"')}
     ${f("email", "Email", 'type="email" maxlength="254" inputmode="email" autocapitalize="off" spellcheck="false"')}
-    <p class="pb-hint pb-fnote">Only the company name is needed. Add the phone or email if you have it.</p>
+    <p class="pb-hint pb-fnote">A lead is a person: the company and their first and last name are needed. Add the phone or email if you have it.</p>
     <details class="pb-more"><summary>More details</summary><div class="pb-form pb-leadf">
     ${ap ? "" : `<div class="pb-fgrp"><span class="pb-fl">For</span><div class="pb-chips" role="radiogroup" aria-label="Offering"><label class="pb-chip"><input type="radio" name="service" value="auto" ${pick === "auto" ? "checked" : ""}><span>Playbook decides</span></label>${SERVICES.map((x) => `<label class="pb-chip"><input type="radio" name="service" value="${x.id}" ${x.id === pick ? "checked" : ""}><span>${esc(x.name)}</span></label>`).join("")}</div></div>`}
     ${f("contact_title", "Role", 'maxlength="200"')}
@@ -4286,7 +4286,7 @@ document.addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target).entries()), err = $("al-err");
     Object.keys(f).forEach((k) => { f[k] = String(f[k] || "").trim(); });
-    const bad = !f.company ? ["company", "Add the company name."] : f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email) ? ["email", "That email doesn't look right."] : null;
+    const bad = !f.company ? ["company", "Add the company name."] : f.contact_name.split(/\s+/).filter(Boolean).length < 2 ? ["contact_name", "Add the person's first and last name."] : f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email) ? ["email", "That email doesn't look right."] : null;
     if (bad) { err.textContent = bad[1]; err.hidden = false; e.target.querySelector(`[name="${bad[0]}"]`).focus(); return; }
     if (f.website && !/^https?:\/\//i.test(f.website)) f.website = "https://" + f.website;
     Object.keys(f).forEach((k) => { if (!f[k]) delete f[k]; });

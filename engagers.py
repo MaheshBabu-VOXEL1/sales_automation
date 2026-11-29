@@ -92,6 +92,8 @@ def collect(api, read=None, force=False):
             for c in found:
                 if c["id"] in seen or c.get("author", "").lower() in ours(platform) or c["name"].strip().lower() in team:
                     continue
+                if not growth.full_name(c["name"]):
+                    continue  # a username, not a person's name (sir, 29 Nov: no name, no lead)
                 seen.add(c["id"])
                 with closing(api.connect()) as db, db:
                     lead = growth.add_company(db, api.run, {"service": post.get("service") or "bim", "company": f"Commented on {PLATFORM_NAME[platform]}",

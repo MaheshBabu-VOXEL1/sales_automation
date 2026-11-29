@@ -586,6 +586,9 @@ def persist_discovery(service, discovery, cursor=None):
             if existing and existing["review_decision"] != "active":
                 skipped += 1  # A rejected or archived candidate keeps its saved record unchanged.
                 continue
+            if not growth.full_name(company.get("contact_name")):
+                no_email += 1  # no person's full name, no lead (sir, 29 Nov); counted with those not found
+                continue
             screened = bool(company.get("ai_screened"))
             cur = run(db, """INSERT INTO leads
                 (service, source_id, company, category, city, country, email, phone, website, source_url, contact_name, contact_title, evidence_url, ai_screened,
@@ -1572,6 +1575,8 @@ class Handler(BaseHTTPRequestHandler):
             if parts[2:] == ["companies"] and method == "POST":
                 # Add a lead. "Playbook decides" (the default): saved, checked by Gemini now, then placed on the best play.
                 payload = self.read_json()
+                if not growth.full_name(payload.get("contact_name")):
+                    raise ValueError("Add the person's first and last name. A lead is a person, not a company.")
                 auto = payload.get("service") == "auto"
                 with connect() as db:
                     # Added from a play (someone who engaged with its post, or added by you): stored under the play's
@@ -1846,6 +1851,8 @@ def record_heartbeat(error: str = "") -> None:
 
 
 def _playbook_tick() -> None:
+    with connect() as db:
+        growth.drop_nameless(db, run)  # a lead is a person: nameless ones are deleted (sir, 29 Nov)
     for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])

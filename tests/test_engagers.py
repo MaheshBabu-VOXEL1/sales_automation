@@ -44,12 +44,12 @@ class EngagersTest(unittest.TestCase):
 
     def test_commenters_become_leads_to_review_on_the_posts_play(self):
         with patch.dict(os.environ, {"FACEBOOK_PAGE_ID": "PAGEID"}):
-            self.assertEqual(engagers.collect(server, read=self.read, force=True), 2)  # not our Page, not our team
+            self.assertEqual(engagers.collect(server, read=self.read, force=True), 1)  # not our Page, not our team, not a username
             self.assertEqual(engagers.collect(server, read=self.read, force=True), 0)  # once only
         with closing(server.connect()) as db:
             leads = [dict(r) for r in server.run(db, "SELECT * FROM leads ORDER BY id").fetchall()]
             plays = {r["lead_id"]: (r["play"], r["source"]) for r in server.run(db, "SELECT * FROM pb_lead_play").fetchall()}
-        self.assertEqual([l["contact_name"] for l in leads], ["K Aravind", "site_eng"])
+        self.assertEqual([l["contact_name"] for l in leads], ["K Aravind"])
         self.assertTrue(all(l["source_id"].startswith("post/") and l["review_decision"] == "active" for l in leads))  # waiting for your review
         self.assertIn("We need this for our second tower", leads[0]["match_reason"])
         self.assertEqual(plays[leads[0]["id"]], ("R1", "post"))

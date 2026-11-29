@@ -24,7 +24,7 @@ def fake_providers(url, _header, _key, params):
         return {"web": {"results": [{"url": "https://example.test/bim", "title": "BIM projects"}]}}
     if url.endswith("people/match"):
         return {"person": {"email": "alex@example.test", "email_status": "verified"}}
-    return {"people": [{"id": "p1", "first_name": "Alex", "title": "BIM Manager"}]}
+    return {"people": [{"id": "p1", "first_name": "Alex", "last_name": "Shah", "title": "BIM Manager"}]}
 
 
 class BudgetTest(unittest.TestCase):
@@ -97,7 +97,7 @@ class BudgetTest(unittest.TestCase):
         calls = []
         def discover(icp, service, meter, skip_ids, start_page=1):
             calls.append((service, set(skip_ids), start_page))
-            return {"companies": [{"source_id": f"apollo/new{len(calls)}", "company": f"New {len(calls)}", "category": "architecture", "city": "", "country": "India",
+            return {"companies": [{"source_id": f"apollo/new{len(calls)}", "contact_name": "Ravi Kumar", "company": f"New {len(calls)}", "category": "architecture", "city": "", "country": "India",
                                    "email": None, "phone": None, "website": "https://new.test", "source_url": "https://new.test"}],
                     "coverage": [], "warnings": [], "source": "Apollo + Brave", "next_page": 3 + len(calls)}
         with patch.dict(os.environ, {**KEYS, **LIMITS}, clear=True), patch.object(provider_search, "discover", side_effect=discover):

@@ -145,7 +145,7 @@ class AppTest(unittest.TestCase):
         provider.assert_not_called()
 
     def test_provider_search_saves_evidence_and_preserves_interest_on_repeat(self):
-        company = {"source_id": "apollo/a", "company": "Example", "category": "architecture", "city": "Mumbai", "country": "India", "email": None, "phone": None, "website": "https://example.com", "source_url": "https://example.com/bim", "contact_name": "Alex", "contact_title": "BIM Manager", "evidence_url": "https://example.com/bim"}
+        company = {"source_id": "apollo/a", "company": "Example", "category": "architecture", "city": "Mumbai", "country": "India", "email": None, "phone": None, "website": "https://example.com", "source_url": "https://example.com/bim", "contact_name": "Alex Shah", "contact_title": "BIM Manager", "evidence_url": "https://example.com/bim"}
         result = {"companies": [company], "coverage": [{"country": "India", "city": None, "found": 1}], "source": "Apollo + Brave"}
         with patch.dict(server.os.environ, {"APOLLO_API_KEY": "test", "BRAVE_SEARCH_API_KEY": "test", **LIMITS}), patch.object(server.provider_search, "discover", return_value=result):
             code, first = self.request("POST", "/api/services/training/discover", CONFIRM)
@@ -169,12 +169,12 @@ class AppTest(unittest.TestCase):
         self.assertEqual(updated[0]["status"], "interested")
         self.assertEqual(updated[0]["notes"], "Replied")
         self.assertEqual(updated[0]["email"], "alex@example.com")
-        self.assertEqual(updated[0]["contact_name"], "Alex")
+        self.assertEqual(updated[0]["contact_name"], "Alex Shah")
         self.assertEqual(updated[0]["ai_screened"], 1)
 
     def test_service_separation_and_manual_interest(self):
         source = [{
-            "source_id": "node/123", "company": "Example Architects", "category": "architect",
+            "source_id": "node/123", "contact_name": "Omar Haddad", "company": "Example Architects", "category": "architect",
             "city": "Dubai", "country": "AE", "email": "hello@example.com", "phone": None,
             "website": "https://example.com", "source_url": "https://www.openstreetmap.org/node/123",
         }]

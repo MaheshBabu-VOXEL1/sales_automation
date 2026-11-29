@@ -139,6 +139,34 @@ def event(db, run, service, item_id, lead_id, name, detail):
         (service, item_id, lead_id, name, json.dumps(detail), stamp()))
 
 
+def full_name(name):
+    """A lead is a person (sir, 29 Nov): a first and a last name, not hidden ('Balu Da***i') and not a username."""
+    words = str(name or "").split()
+    return len(words) >= 2 and not any(c in "".join(words) for c in "*@_")
+
+
+LEAD_TABLES = ("growth_items", "growth_leads", "growth_events", "lead_events", "pb_linkedin", "pb_auto_offering", "pb_touch",
+               "pb_lead_play", "pb_first_draft", "pb_replies", "pb_answers", "pb_engagers")
+
+
+def drop_nameless(db, run):
+    """Delete leads without a person's full name, with their drafts and links (sir, 29 Nov: "If the lead has no name, then
+    what is the lead? Just delete that lead"). Anyone we have already emailed is kept, with their history."""
+    sent = {r["lead_id"] for r in run(db, "SELECT DISTINCT lead_id FROM growth_items WHERE lead_id IS NOT NULL AND state='done'").fetchall()}
+    ids = [r["id"] for r in run(db, "SELECT id, contact_name FROM leads").fetchall() if not full_name(r["contact_name"]) and r["id"] not in sent]
+    for table in LEAD_TABLES:
+        run(db, "SAVEPOINT drop_nameless")
+        try:
+            for lead_id in ids:
+                run(db, f"DELETE FROM {table} WHERE lead_id=?", (lead_id,))
+            run(db, "RELEASE SAVEPOINT drop_nameless")
+        except Exception:
+            run(db, "ROLLBACK TO SAVEPOINT drop_nameless")  # a table this install does not have yet
+    for lead_id in ids:
+        run(db, "DELETE FROM leads WHERE id=?", (lead_id,))
+    return len(ids)
+
+
 def add_company(db, run, payload, log_lead_event):
     service = payload.get("service")
     if service not in SERVICES:

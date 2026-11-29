@@ -43,7 +43,7 @@ class GrowthTest(unittest.TestCase):
         return handler.response_code, json.loads(handler.wfile.getvalue())
 
     def company(self, service="training", name="Example Engineering"):
-        code, lead = self.request("POST", "/api/growth/companies", {"service": service, "company": name, "website": "https://example.test", "country": "India"})
+        code, lead = self.request("POST", "/api/growth/companies", {"service": service, "company": name, "contact_name": "Asha Rao", "website": "https://example.test", "country": "India"})
         self.assertEqual(code, 200, lead)
         return lead
 
