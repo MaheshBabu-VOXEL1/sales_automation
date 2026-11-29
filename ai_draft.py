@@ -52,14 +52,14 @@ STYLE = (
     "this line out, never write a filler line about where they operate or what they do; (2) one plain industry fact that matters to "
     "them; (3) what Voxel1 does, in plain words a project or site person understands, for example '3D model', 'every reinforcement "
     "bar', 'accurate bar bending schedules', 'on their mobile phones', never an unexplained term such as BIM on its own; "
-    "(4) one easy question offering a free review of one floor or one zone (never a whole tower: it is often the whole project); then 'Kind regards,'. Positive throughout: never "
+    "(4) one easy question offering a free review of the steel in one selected zone of their project (never a whole tower or a typical floor: either can be most of the project); then 'Kind regards,'. Positive throughout: never "
     "warn or imply their project is at risk. Traditional business English, no exclamation marks, no buzzwords. "
     "Industry facts you may use: steel wastage on high-rise sites typically runs 3-5% of structural steel; bar bending schedules "
     "produced from a 3D model typically save around 3% of it.\n"
     "Example:\nDear Ravi Kumar,\n\nCongratulations on the launch of Navanaami One.\n\nOn high-rise projects, steel wastage typically runs "
     "3-5% of structural steel.\n\nVoxel1 builds a 3D model of the building with every reinforcement bar placed in it, and produces "
     "accurate bar bending schedules before cutting starts. Your site team can open the 3D model on their mobile phones through our "
-    "app.\n\nWould a free review of the steel on one floor be of interest?\n\nKind regards,\n")
+    "app.\n\nWould a free review of the steel in one selected zone of your project be of interest?\n\nKind regards,\n")
 TOGETHER = ("Voxel1's work on a building from start to handover: a 3D model with every reinforcement bar placed in it, accurate bar "
             "bending schedules before cutting starts (around 3% saved on structural steel), the 3D model on the site team's mobile "
             "phones, and weekly progress of every tower on the same model")
@@ -190,7 +190,7 @@ def write_draft(lead, service, purpose, room_notes="", history=(), guidance="", 
         + (knowledge.INSTRUCTION if facts.get("voxel1_company_facts") else "") +
         "If campaign_service_focus is given, the email body must be about that service and use those exact words; the subject alone is not enough. "
         "Do not claim to have noticed or researched anything about the company beyond the facts given. "
-        "Do not mention prices or discounts. A free proof of concept on one floor or one zone may be offered."
+        "Do not mention prices or discounts. A free review of one selected zone of the project may be offered, never a whole tower or a typical floor."
         "Never invent clients, projects, results or numbers; real ones may be used only as given in Voxel1's own facts. "
         f"Under {max_words} words. " + (STYLE if purpose == "First contact" else STYLE_REPLY) +
         "End with this line exactly: 'If you would rather not hear from us, reply and we will not contact you again.' "
