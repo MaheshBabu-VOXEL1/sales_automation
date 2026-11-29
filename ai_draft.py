@@ -46,8 +46,8 @@ VOICE = ("Write as an established global technology company would, in the manner
          "so the email reads as written for this one person. ")
 # Sir, 29 Nov: the approved email. Short paragraphs, plain words a developer understands, positive, one easy offer.
 STYLE = (
-    "Lay the email out like the example below: 'Dear <first name>,' using contact_name (never Mr or Ms, never the company name; "
-    "'Hello,' when there is no contact_name), then short paragraphs of one or two short sentences, each separated by a blank "
+    "Lay the email out like the example below: 'Dear <first name> <last name>,' with the full contact_name (never Mr or Ms, "
+    "never the company name, never 'Hello'), then short paragraphs of one or two short sentences, each separated by a blank "
     "line: (1) only if the facts give a launch, project or news about them, one line congratulating them on it; otherwise leave "
     "this line out, never write a filler line about where they operate or what they do; (2) one plain industry fact that matters to "
     "them; (3) what Voxel1 does, in plain words a project or site person understands, for example '3D model', 'every reinforcement "
@@ -56,15 +56,15 @@ STYLE = (
     "warn or imply their project is at risk. Traditional business English, no exclamation marks, no buzzwords. "
     "Industry facts you may use: steel wastage on high-rise sites typically runs 3-5% of structural steel; bar bending schedules "
     "produced from a 3D model typically save around 3% of it.\n"
-    "Example:\nDear Ravi,\n\nCongratulations on the launch of Navanaami One.\n\nOn high-rise projects, steel wastage typically runs "
+    "Example:\nDear Ravi Kumar,\n\nCongratulations on the launch of Navanaami One.\n\nOn high-rise projects, steel wastage typically runs "
     "3-5% of structural steel.\n\nVoxel1 builds a 3D model of the building with every reinforcement bar placed in it, and produces "
     "accurate bar bending schedules before cutting starts. Your site team can open the 3D model on their mobile phones through our "
     "app.\n\nWould a free review of one tower's steel be of interest?\n\nKind regards,\n")
 TOGETHER = ("Voxel1's work on a building from start to handover: a 3D model with every reinforcement bar placed in it, accurate bar "
             "bending schedules before cutting starts (around 3% saved on structural steel), the 3D model on the site team's mobile "
             "phones, and weekly progress of every tower on the same model")
-# Follow-ups keep the same manner: 'Dear <first name>,', short paragraphs, positive, traditional, 'Kind regards,'.
-STYLE_REPLY = ("Open with 'Dear <first name>,' (never Mr or Ms), keep each paragraph to one or two short sentences separated by blank "
+# Follow-ups keep the same manner: 'Dear <first name> <last name>,', short paragraphs, positive, traditional, 'Kind regards,'.
+STYLE_REPLY = ("Open with 'Dear <first name> <last name>,' (never Mr or Ms, never 'Hello'), keep each paragraph to one or two short sentences separated by blank "
                "lines, stay positive, use traditional business English in plain words, and end with 'Kind regards,'. ")
 RULES = RULES + (
     (re.compile(r"\bon behalf of\b", re.I), "it says it is written on behalf of the company"),
@@ -178,13 +178,15 @@ def write_draft(lead, service, purpose, room_notes="", history=(), guidance="", 
     if not re.fullmatch(r"[a-zA-Z0-9._-]+", model):
         raise ProviderError("Invalid Gemini model name.")
     facts = lead_facts(lead, service, room_notes, list(history), service_focus)
+    if not facts.get("contact_name"):
+        # Sir, 29 Nov: every email opens 'Dear <first name> <last name>,', never 'Hello'; without a name nothing is written.
+        raise DraftGenerationError("This lead has no contact name we can trust, so no email was written. Add the person's full name first.")
     # Sir, 29 Nov: one email sells BIM, XIM and VITALS together, led by steel savings, to developers and contractors.
     offer = TOGETHER if service in ("bim", "rebar", "vitals", "xim") else OFFER[service]
     instruction = (
         f"Write a short {purpose.lower()} business email from Voxel1, offering {offer}, to the company below. "
         + SEQUENCE.get(purpose, "") + VOICE +
         "Use ONLY the facts provided. Do not invent projects, clients, results, numbers, interest, needs or a contact name. "
-        "If no contact name is given, open with 'Hello,'. "
         + (knowledge.INSTRUCTION if facts.get("voxel1_company_facts") else "") +
         "If campaign_service_focus is given, the email body must be about that service and use those exact words; the subject alone is not enough. "
         "Do not claim to have noticed or researched anything about the company beyond the facts given. "

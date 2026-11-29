@@ -33,7 +33,7 @@ class AuditFixesTest(unittest.TestCase):
         server.init_db()
         with closing(server.connect()) as db, db:
             self.lead = growth.add_company(db, server.run, {"service": "bim", "company": "Dar Example", "website": "https://www.dar.com.sa",
-                                                            "email": "ahmed@othergroup.com", "country": "Saudi Arabia"}, server.log_event)
+                                                            "email": "ahmed@dar.com.sa", "country": "Saudi Arabia"}, server.log_event)
             server.run(db, "UPDATE leads SET ai_screened=1, ai_reason=?, contact_name='Ahmed Ali', contact_title='BIM Manager' WHERE id=?",
                        (SCREENING, self.lead["id"]))
             self.config = {"objective": "Sell Scan-to-BIM", "start": "2026-10-01", "end": "", "search_time": "06:00", "draft_time": "09:00",
@@ -201,7 +201,7 @@ class AuditFixesTest(unittest.TestCase):
         self.assertEqual(result, [ai_draft.contact_domain_mismatch({"email": e, "website": w}) for e, w in cases])
 
     def test_mismatched_contact_is_not_named_in_drafts(self):
-        facts = ai_draft.lead_facts(self.lead_row(), "bim", "", [])
+        facts = ai_draft.lead_facts({**self.lead_row(), "email": "ahmed@othergroup.com"}, "bim", "", [])
         self.assertNotIn("contact_name", facts)
         self.assertNotIn("contact_title", facts)
         matched = {**self.lead_row(), "email": "ahmed@dar.com.sa"}

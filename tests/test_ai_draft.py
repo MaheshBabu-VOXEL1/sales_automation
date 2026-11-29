@@ -126,8 +126,13 @@ class AiDraftTest(unittest.TestCase):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), patch.object(ai_draft.urllib.request, "urlopen", side_effect=opened):
             with self.assertRaises(provider_search.ProviderError):
                 ai_draft.write_draft(lead, "training", "First contact")
+        # A hidden name is no name: no email is written (sir, 29 Nov: always 'Dear <first name> <last name>,').
+        self.assertNotIn("body", sent)
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), patch.object(ai_draft.urllib.request, "urlopen", side_effect=opened):
+            with self.assertRaises(provider_search.ProviderError):
+                ai_draft.write_draft({**lead, "contact_name": "Alex Roy"}, "training", "First contact")
         prompt = sent["body"]["contents"][0]["parts"][0]["text"]
-        self.assertNotIn("Al***x", prompt)
+        self.assertIn("Alex Roy", prompt)
         self.assertNotIn('"industry"', prompt)
 
 

@@ -61,7 +61,7 @@ class TrainingWorkflowTest(unittest.TestCase):
             def __enter__(self): return self
             def __exit__(self, *args): pass
         with patch.dict(os.environ,{"GEMINI_API_KEY":"mock"}), patch.object(ai_draft.urllib.request,"urlopen",return_value=Response(json.dumps(reply).encode())) as opened:
-            ai_draft.write_draft({"company":"Example College"},"training","First contact",service_focus="BIM training")
+            ai_draft.write_draft({"company":"Example College","contact_name":"Asha Rao"},"training","First contact",service_focus="BIM training")
         prompt = json.loads(opened.call_args.args[0].data)["contents"][0]["parts"][0]["text"]
         self.assertIn(ai_draft.OFFER["training"],prompt)
         self.assertNotIn("a BIM company based in India",prompt)

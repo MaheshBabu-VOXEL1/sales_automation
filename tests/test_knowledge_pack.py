@@ -34,7 +34,7 @@ class KnowledgePackTest(unittest.TestCase):
             p.start()
         server.init_db()
         with closing(server.connect()) as db, db:
-            self.lead = growth.add_company(db, server.run, {"service": "bim", "company": "Example Contracting", "website": "https://example.test",
+            self.lead = growth.add_company(db, server.run, {"service": "bim", "company": "Example Contracting", "contact_name": "Omar Saleh", "website": "https://example.test",
                                                             "email": "a@example.test", "country": "Saudi Arabia"}, server.log_event)
             server.run(db, "UPDATE leads SET ai_screened=1 WHERE id=?", (self.lead["id"],))
             self.config = {"objective": "Scan-to-BIM in Saudi Arabia", "start": "2026-10-01", "end": "", "search_time": "06:00", "draft_time": "09:00",
