@@ -94,6 +94,16 @@ def init(db, run, identity):
     run(db, "CREATE TABLE IF NOT EXISTS pb_migrations (key TEXT PRIMARY KEY, at TEXT NOT NULL)")
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('clear_named_accounts', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         run(db, "UPDATE plays SET accounts_json='[]'")  # sir, 28 Nov: remove every named account, start clean (runs once)
+    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('clear_linkedin_and_rejected', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # Sir, 30 Nov: clear the old LinkedIn list (LinkedIn is Kunal Arora's work) and the rejected email drafts (runs once).
+        if _has_column(db, run, "pb_linkedin", "lead_id"):
+            run(db, "DELETE FROM pb_linkedin")
+        if _has_column(db, run, "growth_items", "lead_id"):
+            rejected = "SELECT id FROM growth_items WHERE kind='outreach' AND state='rejected'"
+            for table, column in (("outlook_queue", "item_id"), ("growth_events", "item_id")):
+                if _has_column(db, run, table, column):
+                    run(db, f"DELETE FROM {table} WHERE {column} IN ({rejected})")
+            run(db, "DELETE FROM growth_items WHERE kind='outreach' AND state='rejected'")
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('fresh_playbook', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         # Sir, 29 Nov: delete the whole Playbook and start fresh (runs once). Leads, emails and posts stay; their links to
         # the old plays, the plays' search briefs and searches, seller assignments and post tags go with the plays.
