@@ -1833,24 +1833,7 @@ function lnResults(p) {
     ${mine.length ? `<p class="ln-h">Changes</p>${mine.map((x) => lnSugg(x)).join("")}` : ""}
     <p class="ln-note">A play is judged after ${L.min_emails || 30} emails, a job title or country after 5. A cold-email reply rate of ${L.good_reply || 5}% or more is good.</p></div>`;
 }
-// ---------- Overview graphs: one blue, thin marks, the number on hover ----------
-const ovDay = (x) => { if (!x) return ""; const t = String(x).replace(" ", "T"), d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : t + "Z"); return isNaN(d) ? "" : d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); };
-const ovShort = (day) => new Date(day + "T12:00:00+05:30").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
-function ovDays(n = 14) { const out = []; for (let k = n - 1; k >= 0; k--) out.push(new Date(Date.now() - k * 864e5).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })); return out; }
-function ovWeeks(n = 8) {
-  const today = new Date(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) + "T12:00:00Z"), mon = new Date(today - ((today.getUTCDay() + 6) % 7) * 864e5), out = [];
-  for (let k = n - 1; k >= 0; k--) out.push(new Date(mon - k * 7 * 864e5).toISOString().slice(0, 10));
-  return out;
-}
-const ovWeekOf = (day, weeks) => (day ? [...weeks].reverse().find((w) => day >= w) : "") || "";
-const ovCount = (keys, days) => keys.map((k) => days.filter((d) => d === k).length);
-// Columns over time; the first and last day or week labelled.
-function ovCols(title, keys, values, unit, note = "") {
-  const max = Math.max(1, ...values), total = values.reduce((a, b) => a + b, 0);
-  return `<div class="px-card"><div class="ov-ch"><b>${esc(title)}</b><span>${fmtN(total)}</span></div>
-    <div class="ov-cols" role="img" aria-label="${esc(title)}: ${keys.map((k, i) => `${ovShort(k)} ${values[i]}`).join(", ")}">${keys.map((k, i) => `<span title="${esc(`${ovShort(k)}: ${values[i]} ${unit}`)}"><i style="height:${values[i] ? Math.max(4, Math.round(100 * values[i] / max)) : 0}%"></i></span>`).join("")}</div>
-    <div class="ov-ax"><span>${esc(ovShort(keys[0]))}</span><span>${esc(ovShort(keys[keys.length - 1]))}</span></div>${note ? `<p class="px-hint">${esc(note)}</p>` : ""}</div>`;
-}
+// ---------- Overview graphs (sir, 30 Nov): one graph per section, all the same kind: bars ----------
 // Horizontal bars with the number at the end.
 function ovBars(title, rows, note = "") {
   const max = Math.max(1, ...rows.map((r) => r.v));
@@ -1858,30 +1841,25 @@ function ovBars(title, rows, note = "") {
     <span class="px-bt"><i style="width:${r.v ? Math.max(3, Math.round(100 * r.v / max)) : 0}%"></i></span><span class="px-bv">${fmtN(r.v)}</span></div>`).join("")}${note ? `<p class="px-hint">${esc(note)}</p>` : ""}</div>`;
 }
 function ovPlaybook() {
-  const days = ovDays(), leads = mergedLeads(), funnel = {};
+  const funnel = {};
   Object.values(S.pb?.learn?.plays || {}).forEach((r) => (r.funnel || []).forEach((x) => { funnel[x.label] = (funnel[x.label] || 0) + x.n; }));
   const rows = Object.entries(funnel).map(([label, v]) => ({ label, v }));
-  return ovCols("Leads found · last 14 days", days, ovCount(days, leads.map((l) => leadDayOf(l))), "leads")
-    + (rows.length ? ovBars("Funnel · all plays", rows) : "");
+  return ovBars("Funnel · all plays", rows.length ? rows : [{ label: "Found", v: mergedLeads().length }]);
 }
 function ovOutreach(o) {
-  const days = ovDays(), li = S.pb?.linkedin?.items || [], phones = phoneLeads();
-  return ovCols("Emails sent · last 14 days", days, ovCount(days, o.sent.map((i) => ovDay(i.updated_at))), "emails")
-    + ovBars("By channel", [{ label: "Email", sub: "sent", v: o.sent.length }, { label: "LinkedIn", sub: "requests sent", v: li.filter((x) => ["request_sent", "connected", "talking"].includes(x.stage)).length },
+  const li = S.pb?.linkedin?.items || [], phones = phoneLeads();
+  return ovBars("By channel", [{ label: "Email", sub: "sent", v: o.sent.length }, { label: "LinkedIn", sub: "requests sent", v: li.filter((x) => ["request_sent", "connected", "talking"].includes(x.stage)).length },
       { label: "WhatsApp", sub: "messaged", v: phones.filter((l) => touchOf(l.id, "whatsapp")).length }, { label: "Calls", sub: "made", v: phones.filter((l) => touchOf(l.id, "call")).length }]);
 }
 function ovContent() {
   const keep = S.perfDays; S.perfDays = 30; const rows = perfRows(); S.perfDays = keep;
   const plats = Object.keys(PUB_NAME).map((id) => ({ label: PUB_NAME[id], ...perfSum(rows.filter((r) => r.plat === id)) })).filter((g) => g.n)
     .map((g) => ({ label: g.label, sub: `${g.posts} ${g.posts === 1 ? "post" : "posts"} · ${pct(g.rate)} engagement`, v: g.views }));
-  const weeks = ovWeeks(), done = (S.growth.own_posts || []).filter((p) => p.state === "done").map((p) => ovWeekOf(ovDay(p.updated_at), weeks));
-  return (plats.length ? ovBars("Views by platform · 30 days", plats) : "") + ovCols("Posts published · by week", weeks, ovCount(weeks, done), "posts");
+  return ovBars("Views by platform · 30 days", plats.length ? plats : [{ label: "No posts published", v: 0 }]);
 }
 function ovClients() {
-  const clients = S.pb?.clients || [], updates = S.pb?.client_updates || {}, weeks = ovWeeks();
-  const sent = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => updates[String(i.id)] && i.state === "done").map((i) => ovWeekOf(ovDay(i.updated_at), weeks));
-  return ovCols("Client updates sent · by week", weeks, ovCount(weeks, sent), "updates")
-    + ovBars("Clients", [{ label: "Up to date", v: clients.filter((c) => c.channel && !c.overdue_days).length }, { label: "Update overdue", v: clients.filter((c) => c.overdue_days).length }, { label: "No contact yet", v: clients.filter((c) => !c.channel).length }]);
+  const clients = S.pb?.clients || [];
+  return ovBars("Clients", [{ label: "Up to date", v: clients.filter((c) => c.channel && !c.overdue_days).length }, { label: "Update overdue", v: clients.filter((c) => c.overdue_days).length }, { label: "No contact yet", v: clients.filter((c) => !c.channel).length }]);
 }
 function ovVisibility() {
   const qs = S.pb?.questions || [], checked = qs.filter((q) => q.checks?.Gemini), named = checked.filter((q) => q.checks.Gemini.named).length;
