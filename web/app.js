@@ -1381,7 +1381,8 @@ function playbookPage() {
     : `<section class="pb-rules"><div class="pb-rules-h"><b>Add</b><button type="button" class="pb-link" data-act="pb-add">Close</button></div>
       ${[["company", "building", "A lead", "A company, and the person if you know them"], ["play", "target", "A play", "Something new to go after; the agent drafts it with you"], ["heard", "heard", "Something you heard", "Saved as a tip; the agent uses it"], ["content", "post", "Content", "Photos or a zip; becomes posts for your approval"], ["event", "calendar", "An event", "A show, visit or webinar"], ["client", "user", "A client project", "Starts its weekly update"], ["question", "help", "A question buyers ask", "Checked in Gemini every Monday"]]
         .map(([k, ic, label, sub]) => `<button type="button" class="pb-addrow" data-act="pb-add-pick" data-kind="${k}"><span class="pb-ic">${pbSvg(ic)}</span><span class="pb-rm"><b>${label}</b><small>${sub}</small></span><span class="pb-chev">›</span></button>`).join("")}</section>`;
-  return `<div class="rf em pb-page"><header class="rf-top"><nav class="own-seg" aria-label="Playbook">${chips}</nav></header>
+  // No tab bar for the plays: one tab is no choice (sir, 30 Nov). The top bar already says Playbook.
+  return `<div class="rf em pb-page">${tab === "wait" ? `<header class="rf-top"><nav class="own-seg" aria-label="Playbook">${chips}</nav></header>` : ""}
     <div class="pb">${revBtn}
     ${tab !== "plays" || S.pbPlay ? "" : S.goalEdit ? `<section class="pb-goal pb-goal-edit"><form class="pb-goalf" id="pb-goalf"><span class="pb-goalq">Projects to win this quarter</span>
         <span class="pb-gstep"><button type="button" data-act="pb-goal-step" data-d="-1" aria-label="One less" ${S.goalDraft <= 1 ? "disabled" : ""}>−</button><b id="pb-goalv" aria-live="polite">${S.goalDraft}</b><button type="button" data-act="pb-goal-step" data-d="1" aria-label="One more" ${S.goalDraft >= 99 ? "disabled" : ""}>+</button></span>
