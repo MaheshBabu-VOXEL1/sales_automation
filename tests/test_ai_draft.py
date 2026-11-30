@@ -61,6 +61,35 @@ class AiDraftTest(unittest.TestCase):
         self.assertEqual(write.call_args.args[0]["company"], "Example Architects")
         self.assertEqual(self.usage(), 1)
 
+    def test_waiting_drafts_are_rewritten_from_the_approved_email_and_new_ones_follow_it(self):
+        import growth
+        import playbook
+        env = {**ENV, "VOXEL1_MONTHLY_GEMINI_REQUESTS": "20"}
+        def item(title, state):
+            with server.connect() as db:
+                row = growth.save_item(db, server.run, None, {"service": "bim", "kind": "outreach", "lead_id": self.lead, "title": title, "body": "Old text.", "channel": "Email", "label": "First contact"})
+                if state != "pending":
+                    server.run(db, "UPDATE growth_items SET state=?, updated_at='2099-01-01' WHERE id=?", (state, row["id"]))
+                return row["id"]
+        with server.connect() as db:
+            self.assertTrue(playbook.queue_rewrites(db, server.run).startswith("could not rewrite drafts"))  # nothing approved to copy yet
+        approved = item("Cutting steel waste", "approved")
+        waiting = [item("Saving on structural steel", "pending"), item("Saving on structural steel", "pending")]
+        with server.connect() as db:
+            said = playbook.queue_rewrites(db, server.run)
+        self.assertIn("rewriting 2 drafts to match 'Cutting steel waste'", said)
+        new = {"title": "Cutting steel waste", "body": "Dear Asha Rao,\n\nNew text.\n\nKind regards,", "model": "gemini-test"}
+        with patch.dict(os.environ, env), patch.object(ai_draft, "write_draft", return_value=new) as write:
+            self.assertEqual(playbook.rewrite_tick(server), 2)
+            self.assertEqual(write.call_args.args[-1], {"subject": "Cutting steel waste", "body": "Old text."})  # the approved email is the model
+            self.assertEqual(playbook.rewrite_tick(server), 0)  # each draft once
+        with server.connect() as db:
+            rows = [dict(r) for r in server.run(db, f"SELECT title, body, state FROM growth_items WHERE id IN ({waiting[0]}, {waiting[1]}, {approved})")]
+        self.assertEqual(sorted((r["title"], r["state"]) for r in rows), [("Cutting steel waste", "approved"), ("Cutting steel waste", "pending"), ("Cutting steel waste", "pending")])
+        self.assertIn("New text.", [r["body"] for r in rows if r["state"] == "pending"][0])
+        prompt_text = ai_draft.model_instruction({"subject": "Cutting steel waste", "body": "Old text."})
+        self.assertIn('"Cutting steel waste"', prompt_text)
+
     def test_no_gemini_limit_blocks_before_any_request(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "test"}, clear=True), patch.object(ai_draft, "write_draft") as write:
             code, body = self.draft()

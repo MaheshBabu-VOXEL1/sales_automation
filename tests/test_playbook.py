@@ -122,6 +122,18 @@ class PlaybookTests(unittest.TestCase):
             out = playbook.chat(self.db, run, {"text": "rename it"}, {}, ask=lambda p: next(answers))
             self.assertIn("Nothing was changed", out["messages"][-1]["text"])
 
+    def test_the_agent_never_says_it_changed_drafts_when_nothing_changed(self):
+        # Sir, 30 Nov: "Yes, all 21 draft emails have been updated", and nothing had been.
+        for claim in ("Yes, all 21 draft emails have been updated to match that style.", "I trimmed the email draft waiting in your review queue.",
+                      "I'll update the remaining draft emails to match that style."):
+            with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+                out = playbook.chat(self.db, run, {"text": "Updated?"}, {}, ask=lambda p, c=claim: {"reply": c, "actions": []})
+            self.assertTrue(out["messages"][-1]["text"].startswith("Nothing was changed"), claim)
+        for fact in ("One email was sent this week.", "I'll open Emails to approve for you."):
+            with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+                out = playbook.chat(self.db, run, {"text": "status?"}, {}, ask=lambda p, f=fact: {"reply": f, "actions": []})
+            self.assertEqual(out["messages"][-1]["text"], fact)
+
     def test_voice_is_written_out_with_the_apps_words(self):
         import base64
         seen = {}

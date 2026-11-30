@@ -537,14 +537,44 @@ def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
                    for r in run(db, "SELECT title, body, state FROM growth_items WHERE lead_id=? AND kind='outreach' AND state IN ('approved', 'done') ORDER BY id DESC LIMIT 3", (lead_id,))]
     if purpose in ("Follow-up", "Last follow-up") and not earlier:
         raise ValueError("There is no approved or sent message to follow up on yet. Draft a first contact instead.")
+    with connect() as db:
+        example = playbook.email_model(db, run) if purpose == "First contact" else None
     reserve_ai_draft()
-    draft = ai_draft.write_draft(dict(lead), service, purpose, room["room_notes"] if room else "", earlier, guidance.strip(), focus, rules_text, max_words)
+    draft = ai_draft.write_draft(dict(lead), service, purpose, room["room_notes"] if room else "", earlier, guidance.strip(), focus, rules_text, max_words, example)
     with connect() as db:
         item = growth.save_item(db, run, None, {"service": service, "kind": "outreach", "lead_id": lead_id, "title": draft["title"],
                                                 "body": draft["body"], "channel": "Email", "label": purpose, "due": datetime.now(timezone.utc).strftime("%Y-%m-%d")})
         growth.event(db, run, service, item["id"], lead_id, "ai_drafted", {"title": item["title"], "kind": "outreach", "model": draft["model"], "purpose": purpose,
                                                                             "knowledge_pack": draft.get("knowledge_pack", "")})
     return item
+
+
+def rewrite_draft(item_id: int) -> dict:
+    """A first email still waiting for approval, written again from the owner's model email; the same draft is updated."""
+    with provider_search.DRAFT_LOCK, connect() as db:
+        item = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='outreach' AND channel='Email' AND state='pending'", (item_id,)).fetchone()
+        if not item or not item["lead_id"]:
+            raise ValueError("That draft is no longer waiting for approval.")
+        lead = run(db, "SELECT * FROM leads WHERE id=?", (item["lead_id"],)).fetchone()
+        if not lead or lead["review_decision"] != "active":
+            raise ValueError("The lead is no longer active.")
+        example = playbook.email_model(db, run)
+        if not example:
+            raise ValueError("There is no approved email to copy yet.")
+        service = item["service"]
+        room = run(db, "SELECT room_notes FROM growth_leads WHERE lead_id=?", (lead["id"],)).fetchone()
+        campaign = run(db, "SELECT config FROM agent_campaigns WHERE service=?", (service,)).fetchone()
+        focus = ai_draft.campaign_focus(json.loads(campaign["config"]) if campaign else {})
+        rules_text, max_words = playbook.writer_rules(db, run, "Email writer"), playbook.rule_int(db, run, "email_words", 150)
+    reserve_ai_draft()
+    draft = ai_draft.write_draft(dict(lead), service, "First contact", room["room_notes"] if room else "", [], "", focus, rules_text, max_words, example)
+    with connect() as db:
+        changed = run(db, "UPDATE growth_items SET title=?, body=?, revision=revision+1, updated_at=? WHERE id=? AND state='pending'",
+                      (draft["title"], draft["body"], now(), item_id))
+        if changed.rowcount != 1:
+            raise ValueError("That draft was approved or changed meanwhile; it was left as it is.")
+        growth.event(db, run, service, item_id, lead["id"], "ai_redrafted", {"title": draft["title"], "kind": "outreach", "model": draft["model"]})
+    return draft
 
 
 def finish_search(run_id: int, meter: provider_search.Meter, error: str = "") -> None:
@@ -1873,7 +1903,7 @@ def record_heartbeat(error: str = "") -> None:
 def _playbook_tick() -> None:
     with connect() as db:
         growth.drop_nameless(db, run)  # a lead is a person: nameless ones are deleted (sir, 29 Nov)
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:

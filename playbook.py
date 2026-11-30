@@ -563,6 +563,8 @@ def _apply(db, run, actions, codes):
                     done.append(f"seller {who['name']} updated")
             except (ValueError, LookupError, TypeError) as exc:
                 done.append(f"could not {kind.replace('_', ' ')}: {exc}")
+        elif kind == "rewrite_drafts":
+            done.append(queue_rewrites(db, run, code if code in codes else ""))
         elif kind == "remove_account" and code in codes and isinstance(a.get("company"), str) and a["company"].strip():
             removed = remove_account(db, run, code, a["company"])
             done.append(f"removed {removed} from {code}" if removed else f"could not remove account: {a['company']} is not on {code}")
@@ -640,6 +642,10 @@ def prompt(context, history, text):
             "add_play {name, offering (one of Rebar Studio, VITALS, XIM, Building Services, AI Agents, Academy), offer, channels, accounts: [company names]}, "
             "add_client {name, project, offering, contact, email, phone, linkedin}, add_event {name, when, where, kind, plays, cost, note}, "
             "add_question {text, play}, set_rule {key, value} or {key, on} using the rule keys given in context, "
+            "rewrite_drafts {play (optional code)} when the owner asks to rewrite, restyle or redo the email drafts like an email he approved: "
+            "his most recently approved first email becomes the model (subject, wording, style) and every first email waiting for approval is written again from it in the background, "
+            "and new first emails follow it too; say it is under way, never that it is finished. "
+            "For anything these actions cannot do (for example changing the words of one draft), say plainly you can't do it from the chat and open the screen where the owner can. "
             "open {screen, play, tab, lead} to take the owner to a screen (screens: " + json.dumps(SCREENS, ensure_ascii=False) + "). "
             "HELPING THE OWNER USE THE APP: " + APP_GUIDE + " The owner may speak to you by voice, so expect short spoken sentences. "
             "When they ask where something is, how to do something, or say 'show me' or 'take me to', explain in one or two sentences and add one open action. "
@@ -744,6 +750,15 @@ def ask_gemini(text, files=()):
         return gemini_json(json.load(response))
 
 
+# The agent saying it changed something: "I've updated...", "I'll rewrite...", "I trimmed...", "the drafts have been updated".
+_CLAIM = re.compile(r"\b(?:I'?ve|I have|I'?ll|I will|I'?m|I am|I just|I)\s+(?:\w+\s+)?(?:updat|renam|add|paus|start|resum|retir|remov|chang|creat|set|trimm|rewr|redraft|edit|draft|approv|send|sent|delet|fix|shorten)\w*"
+                    r"|\b(?:has|have) been\s+(?:\w+\s+)?(?:updat|renam|chang|trimm|rewrit|redraft|edit|shorten)\w*", re.I)
+
+
+def _claims_change(reply):
+    return bool(_CLAIM.search(reply or ""))
+
+
 def chat(db, run, payload, waiting, ask=ask_gemini):
     text = payload.get("text") if isinstance(payload, dict) else None
     files = chat_files(payload) if isinstance(payload, dict) else []
@@ -786,8 +801,11 @@ def chat(db, run, payload, waiting, ask=ask_gemini):
                 # Say plainly what did not happen, instead of the agent's "I've updated it" (sir, 29 Nov).
                 why = "; ".join(f[len("could not "):] for f in failed)
                 reply = f"That didn't work: {why}." if len(failed) == len(done) else f"{reply} (Not done: {why}.)"
-            elif not done and re.search(r"\b(I'?ve|I have|has been|have been)\s+(updated|renamed|added|paused|started|resumed|retired|removed|changed|created|set)\b", reply, re.I):
-                reply += " (Nothing was changed in the app. Say it again with the play's code, like R1.)"
+            elif not done and _claims_change(reply):
+                # Never let the agent say it did something the app did not do (sir, 30 Nov: "all 21 updated", and nothing was).
+                reply = "Nothing was changed: I can't do that from the chat. Tell me again in other words, or I can open the screen where you do it."
+            elif done:
+                reply = f"{reply} (Done: {'; '.join(done)}.)"
         except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError):
             reply = "I couldn't reach Gemini just now. Your message is saved; try again in a moment."
     run(db, "INSERT INTO agent_messages (role, text, created_at) VALUES ('agent', ?, ?)", (reply, stamp()))
@@ -827,6 +845,9 @@ def init_more(db, run, identity):
     run(db, f"""CREATE TABLE IF NOT EXISTS pb_client_updates (
         id {identity} PRIMARY KEY, client_id BIGINT NOT NULL, item_id BIGINT NOT NULL, stats_json TEXT NOT NULL DEFAULT '[]',
         note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
+    # The owner's approved email that first emails are modelled on, and drafts queued to be written again from it (sir, 30 Nov).
+    run(db, "CREATE TABLE IF NOT EXISTS pb_email_model (id INTEGER PRIMARY KEY, item_id BIGINT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL)")
+    run(db, "CREATE TABLE IF NOT EXISTS pb_rewrite (item_id BIGINT PRIMARY KEY, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at TEXT NOT NULL)")
     for col in ("starts_on", "ends_on"):  # an event's first and last day (YYYY-MM-DD), for the calendar (sir, 30 Nov)
         if os.environ.get("DATABASE_URL"):
             run(db, f"ALTER TABLE pb_events ADD COLUMN IF NOT EXISTS {col} TEXT NOT NULL DEFAULT ''")
@@ -1456,6 +1477,60 @@ COUNTRY_TZ = {"india": "Asia/Kolkata", "saudi arabia": "Asia/Riyadh", "ksa": "As
               "qatar": "Asia/Qatar", "kuwait": "Asia/Kuwait", "oman": "Asia/Muscat", "bahrain": "Asia/Bahrain", "singapore": "Asia/Singapore",
               "uk": "Europe/London", "united kingdom": "Europe/London", "usa": "America/New_York", "united states": "America/New_York",
               "germany": "Europe/Berlin"}
+
+
+def email_model(db, run):
+    """{"subject", "body"} of the approved email first emails follow, or None (then the built-in template is used)."""
+    try:
+        r = run(db, "SELECT subject, body FROM pb_email_model WHERE id=1").fetchone()
+    except Exception:
+        return None
+    return {"subject": r["subject"], "body": r["body"]} if r else None
+
+
+def queue_rewrites(db, run, code=""):
+    """The owner's most recently approved first email becomes the model; every first email still waiting for approval
+    (on one play, or all) is queued to be written again from it. Returns what happened, for the agent's reply."""
+    example = run(db, """SELECT id, title, body FROM growth_items WHERE kind='outreach' AND channel='Email' AND label='First contact'
+                         AND state IN ('approved', 'done') AND body<>'' ORDER BY updated_at DESC, id DESC LIMIT 1""").fetchone()
+    if not example:
+        return "could not rewrite drafts: no first email has been approved yet to copy"
+    run(db, """INSERT INTO pb_email_model (id, item_id, subject, body, at) VALUES (1, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET item_id=excluded.item_id, subject=excluded.subject, body=excluded.body, at=excluded.at""",
+        (example["id"], example["title"], example["body"], stamp()))
+    clients = {r["item_id"] for r in run(db, "SELECT item_id FROM pb_client_updates").fetchall()}
+    rows = run(db, """SELECT g.id FROM growth_items g WHERE g.kind='outreach' AND g.channel='Email' AND g.label='First contact'
+                      AND g.state='pending' AND g.body<>'' AND g.id<>?""" + (" AND g.lead_id IN (SELECT lead_id FROM pb_lead_play WHERE play=?)" if code else ""),
+               (example["id"], code) if code else (example["id"],)).fetchall()
+    ids = [r["id"] for r in rows if r["id"] not in clients]
+    for item_id in ids:
+        run(db, """INSERT INTO pb_rewrite (item_id, state, error, at) VALUES (?, 'queued', '', ?)
+                   ON CONFLICT(item_id) DO UPDATE SET state='queued', error='', at=excluded.at""", (item_id, stamp()))
+    if not ids:
+        return f"first emails now follow '{example['title']}'; no drafts were waiting to rewrite"
+    return f"rewriting {len(ids)} {'draft' if len(ids) == 1 else 'drafts'}{' on ' + code if code else ''} to match '{example['title']}'; they update over the next few minutes, and new first emails follow it too"
+
+
+def rewrite_tick(server, limit=4):
+    """A few queued drafts a minute, written again from the model email."""
+    with server.connect() as db:
+        try:
+            rows = [r["item_id"] for r in server.run(db, "SELECT item_id FROM pb_rewrite WHERE state='queued' ORDER BY at, item_id LIMIT ?", (limit,)).fetchall()]
+        except Exception:
+            return 0
+    done = 0
+    for item_id in rows:
+        state, error = "done", ""
+        try:
+            server.rewrite_draft(item_id)
+            done += 1
+        except Exception as exc:
+            state, error = "failed", str(exc)[:300]
+        with server.connect() as db:
+            server.run(db, "UPDATE pb_rewrite SET state=?, error=?, at=? WHERE item_id=?", (state, error, stamp(), item_id))
+        if state == "failed" and ("budget" in error.lower() or "limit" in error.lower()):
+            break
+    return done
 
 
 def agent_approves_leads(server):
