@@ -104,6 +104,19 @@ def init(db, run, identity):
                 if _has_column(db, run, table, column):
                     run(db, f"DELETE FROM {table} WHERE {column} IN ({rejected})")
             run(db, "DELETE FROM growth_items WHERE kind='outreach' AND state='rejected'")
+    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('clear_test_sent_emails', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # Sir, 30 Nov: emails shown as Sent that never went out (tests marked sent before Outlook was connected). A real
+        # send always has an 'accepted' row in the Outlook queue; these have none. Client updates (sent by hand on
+        # WhatsApp or LinkedIn) are kept. The lead stays approved, so its real first email is drafted again. Runs once.
+        if _has_column(db, run, "growth_items", "lead_id") and _has_column(db, run, "outlook_queue", "item_id"):
+            clients = "SELECT item_id FROM pb_client_updates" if _has_column(db, run, "pb_client_updates", "item_id") else "SELECT NULL WHERE 1=0"
+            test_sent = f"""SELECT id FROM growth_items WHERE kind='outreach' AND channel='Email' AND state='done'
+                            AND id NOT IN (SELECT item_id FROM outlook_queue WHERE state='accepted' AND item_id IS NOT NULL)
+                            AND id NOT IN ({clients})"""
+            for table in ("growth_events", "outlook_queue", "pb_first_draft", "pb_rewrite"):
+                if _has_column(db, run, table, "item_id"):
+                    run(db, f"DELETE FROM {table} WHERE item_id IN ({test_sent})")
+            run(db, f"DELETE FROM growth_items WHERE id IN ({test_sent})")
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('fresh_playbook', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         # Sir, 29 Nov: delete the whole Playbook and start fresh (runs once). Leads, emails and posts stay; their links to
         # the old plays, the plays' search briefs and searches, seller assignments and post tags go with the plays.

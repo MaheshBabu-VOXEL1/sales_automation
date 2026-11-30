@@ -112,6 +112,18 @@ class QuickApprovalsTest(unittest.TestCase):
         note = self.sql("SELECT detail_json FROM lead_events WHERE event='review' ORDER BY id DESC LIMIT 1")
         self.assertIn("Approved by the agent", note[0]["detail_json"] if note else "")
 
+    def test_emails_marked_sent_without_outlook_are_cleared_once(self):
+        # Sir, 30 Nov: a test email showed in Sent although it never went out; a real send has an accepted Outlook row.
+        test = self.draft("India")
+        real = self.draft("India")
+        self.sql("UPDATE growth_items SET state='done' WHERE id IN (?, ?)", (test["id"], real["id"]))
+        self.sql("INSERT INTO outlook_queue (id, item_id, revision, service, recipient, subject, body, timezone, state, created_at) VALUES ('q1', ?, 1, 'bim', 'a@b.example', 's', 'b', 'Asia/Kolkata', 'accepted', '')", (real["id"],))
+        self.sql("DELETE FROM pb_migrations WHERE key='clear_test_sent_emails'")
+        with closing(server.connect()) as db, db:
+            playbook.init(db, server.run, "INTEGER PRIMARY KEY AUTOINCREMENT")
+        left = {r["id"] for r in self.sql("SELECT id FROM growth_items WHERE state='done'")}
+        self.assertEqual(left, {real["id"]})
+
 
 if __name__ == "__main__":
     unittest.main()
