@@ -2729,3 +2729,19 @@ html body .pbx .px-tabs { position: sticky; top: var(--tb-h, 61px); z-index: 54;
 .li-tip { margin: 6px 0 0; padding: 0 16px 12px 68px; font-size: 12.5px; line-height: 18px; color: var(--v-muted, #71717a); border-bottom: 1px solid var(--line); }
 .li-item.open:not(:has(.li-tip)) .li-acts { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 @media (max-width: 520px) { .li-acts, .li-tip { padding-left: 64px; padding-right: 12px; } }
+/* Target accounts (sir, 30 Nov): the project in full under the name, then the status and actions on their own line. */
+.acc-list { display: grid; }
+.acc-row { padding: 10px 0; border-bottom: 1px solid var(--x-line, #ececef); }
+.acc-row:last-child { border-bottom: 0; }
+.acc-top { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: default; }
+button.acc-top { cursor: pointer; }
+.acc-top .lc-avatar { width: 40px; height: 40px; }
+.acc-top .lc-avatar b { font-size: 14px; }
+.acc-main { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.acc-main b { font-size: 15px; font-weight: 600; color: var(--x-ink, #18181b); }
+.acc-note { font-size: 13.5px; line-height: 19px; color: var(--x-ink2, #3f3f46); }
+.acc-main small { font-size: 12.5px; color: var(--x-muted, #71717a); }
+.acc-top .lr-go { align-self: center; color: var(--x-faint, #a1a1aa); font-size: 20px; }
+.acc-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0 0 52px; }
+.acc-acts { display: flex; gap: 16px; }
+.acc-acts .acc-del { color: var(--x-muted, #71717a); font-weight: 500; }

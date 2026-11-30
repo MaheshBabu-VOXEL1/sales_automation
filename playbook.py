@@ -613,7 +613,7 @@ def _apply(db, run, actions, codes):
             project, where = str(a.get("project") or "").strip()[:120], str(a.get("seen_in") or "an ad").strip()[:40]
             try:
                 said = add_named_account(db, run, {"add": a["company"], "city": a.get("city"), "source": "ad" if project else "you",
-                                                   "note": f"Launch: {project}{', ' + str(a.get('city')).strip() if a.get('city') else ''} (seen in {where}, {stamp()[:10]})" if project else ""})
+                                                   "note": f"Launch: {project}{', ' + str(a.get('city')).strip() if a.get('city') else ''} (seen in {where}, {(datetime.utcnow() + timedelta(hours=5, minutes=30)).strftime('%d %b').lstrip('0')})" if project else ""})
                 done.append(f"{said} to named accounts" + (f" with {project}" if project else ""))
             except ValueError as exc:
                 done.append(f"could not add named account: {exc}")

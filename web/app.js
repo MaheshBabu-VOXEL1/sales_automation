@@ -545,11 +545,11 @@ function namedAccountsPage() {
     : `<p class="px-hint">Add the companies you want to win. The owner of each hears from you; their managers hear from Mirah or Risha through the team plays.</p>`;
   const rows = list.map((a) => { const ppl = at(a.name), th = ppl.map((l) => S.pb?.threads?.[String(l.id)]).filter(Boolean);
     const best = ["won", "negotiation", "proposal", "meeting", "engaged"].find((k) => th.some((t) => t.stage === k));
-    return `<div class="na-row">${companyRow(a.name, [a.note, a.city, ppl.length ? `${ppl.length} ${ppl.length === 1 ? "person" : "people"}` : a.state === "suggested" ? "suggested by the agent: not searched until you approve" : "nobody found yet", best && STAGE_NAMES[best]].filter(Boolean).join(" · "), "", "", `data-act="na-open" data-name="${esc(a.name)}"`)}
-      ${a.state === "suggested" ? `<span class="px-acts"><button type="button" class="px-em" data-act="px-acc" data-code="${esc(a.play)}" data-op="approve" data-name="${esc(a.name)}" data-busy="…">Approve</button><button type="button" class="px-em px-del" data-act="px-acc" data-code="${esc(a.play)}" data-op="remove" data-name="${esc(a.name)}" data-busy="…">Remove</button></span>` : ""}</div>`; }).join("");
+    return accountRow(a, a.play, { people: ppl.length, open: true, stage: best ? STAGE_NAMES[best] : "" }); }).join("");
   return subPage("playbook", "", `<div class="pbx"><div class="px-card">${head}</div>
-    <div class="px-phase">Named accounts · ${list.length}</div>${rows ? `<div class="lead-rows">${rows}</div>` : ""}
-    <form class="px-addacc" id="na-form"><input id="na-name" maxlength="120" placeholder="Company name" autocomplete="off" enterkeyhint="done"><input id="na-city" maxlength="60" placeholder="City" autocomplete="off"><button type="submit" class="px-btn pri">Add</button></form>
+    <div class="px-phase">Named accounts · ${list.length}</div>${rows ? `<div class="acc-list">${rows}</div>` : `<p class="px-hint">No named accounts yet. Add a company, or share a screenshot of a launch ad with the agent.</p>`}
+    ${S.accAdd === "named" ? `<form class="px-addacc" id="na-form"><input id="na-name" maxlength="120" placeholder="Company name" autocomplete="off" enterkeyhint="done"><input id="na-city" maxlength="60" placeholder="City" autocomplete="off"><button type="submit" class="px-btn pri">Add</button></form>`
+      : `<button type="button" class="pb-addline" data-act="acc-add" data-code="named">+ Add a company</button>`}
     <p class="px-hint">A company hears from us at most once a week, across all plays.</p></div>`);
 }
 function companyView(name, people) {
@@ -666,12 +666,19 @@ function leadRowAnywhere(x) {
   return leadRow(l).replace(`data-lopen="${l.id}"`, `data-act="px-lead" data-id="${l.id}" data-svc="${esc(l.service || x.service || "")}"`);
 }
 const leadRowsAnywhere = (list) => list.length ? `<div class="lead-rows">${list.map(leadRowAnywhere).join("")}</div>` : "";
-// A company in the same format: its logo (or initials), name, one line under it, a status on the right.
-function companyRow(name, sub, pill, acts, attrs) {
-  const logo = mergedLeads().find((l) => (l.company || "").trim().toLowerCase() === name.trim().toLowerCase() && /^https:\/\//.test(l.company_logo || ""))?.company_logo;
-  const tag = attrs ? "button" : "div";
-  return `<div class="lr-wrap"><${tag} ${attrs ? `type="button" ${attrs}` : ""} class="lead-row co-row">${leadAvatar({ company: name, company_logo: logo })}
-    <span class="lr-main"><b>${esc(name)}</b><small>${esc(sub)}</small>${acts || ""}</span><span class="lr-tags">${pill || ""}</span>${attrs ? '<span class="lr-go" aria-hidden="true">›</span>' : ""}</${tag}></div>`;
+// A target account (sir, 30 Nov): logo, name, the project an ad announced in full (it is what the email opens on),
+// where and how it was added, then its status and actions on their own line, so nothing is squeezed or cut off.
+const ACC_SRC = { you: "Added by you", agent: "Suggested by the agent", lead: "From a lead", start: "Starting list", ad: "From an ad" };
+function accountRow(a, code, { people = null, open = false, stage = "" } = {}) {
+  const logo = mergedLeads().find((l) => (l.company || "").trim().toLowerCase() === a.name.trim().toLowerCase() && /^https:\/\//.test(l.company_logo || ""))?.company_logo;
+  const play = (S.pb?.plays || []).find((x) => x.code === code);
+  const waiting = a.state === "suggested" ? ["Suggested · approve to search", "run"] : a.stage === "In Leads" ? ["In Leads", "ok"]
+    : play && play.status !== "live" ? [`Not searched · ${play.code} is ${play.status === "draft" ? "a draft" : play.status}`, "warn"] : ["Not found yet", ""];
+  const meta = [a.city, ACC_SRC[a.source] || "", people != null ? (people ? `${people} ${people === 1 ? "person" : "people"}` : "") : "", stage].filter(Boolean).join(" · ");
+  const top = `${leadAvatar({ company: a.name, company_logo: logo })}<span class="acc-main"><b>${esc(a.name)}</b>${a.note ? `<span class="acc-note">${esc(a.note)}</span>` : ""}${meta ? `<small>${esc(meta)}</small>` : ""}</span>`;
+  const btn = (op, label) => `<button type="button" class="pb-link${op === "remove" ? " acc-del" : ""}" data-act="px-acc" data-code="${esc(code)}" data-op="${op}" data-name="${esc(a.name)}" data-busy="…">${label}</button>`;
+  return `<div class="acc-row">${open ? `<button type="button" class="acc-top" data-act="na-open" data-name="${esc(a.name)}">${top}<span class="lr-go" aria-hidden="true">›</span></button>` : `<div class="acc-top">${top}</div>`}
+    <div class="acc-foot"><span class="px-pill ${waiting[1]}">${esc(waiting[0])}</span><span class="acc-acts">${a.state === "suggested" ? btn("approve", "Approve") : ""}${btn("remove", "Remove")}</span></div></div>`;
 }
 // Page numbers: first, last, and the pages around the current one.
 function leadPager(pages) {
@@ -1299,14 +1306,12 @@ document.addEventListener("keydown", (e) => {
 });
 function pxLeadsTab(p, st) {
   const leads = S.pb?.play_leads?.[p.code] || [], total = st.leads + (st.waiting || 0);
-  const SRC = { you: "Added by you", agent: "Suggested by the agent", lead: "From a lead", start: "Starting list", ad: "From an ad" };
-  const acc = p.accounts.map((a) => companyRow(a.name, [a.note, a.city, SRC[a.source] || "", a.state === "suggested" ? "not searched until you approve" : a.stage === "In Leads" ? "in Leads" : "searched by name on its turn"].filter(Boolean).join(" · "),
-      `<span class="px-pill${a.stage === "In Leads" ? " ok" : a.state === "suggested" ? " run" : ""}">${esc(a.stage)}</span>`,
-      `<span class="px-acts">${a.state === "suggested" ? `<button type="button" class="px-em" data-act="px-acc" data-code="${esc(p.code)}" data-op="approve" data-name="${esc(a.name)}" data-busy="…">Approve</button>` : ""}<button type="button" class="px-em px-del" data-act="px-acc" data-code="${esc(p.code)}" data-op="remove" data-name="${esc(a.name)}" data-busy="…">Remove</button></span>`)).join("");
-  const addForm = `<form class="px-addacc" id="px-accform" data-code="${esc(p.code)}"><input id="px-acc-name" maxlength="120" placeholder="Company name" autocomplete="off" enterkeyhint="done"><input id="px-acc-city" maxlength="60" placeholder="City" autocomplete="off"><button type="submit" class="px-btn pri">Add</button></form>`;
+  const acc = p.accounts.map((a) => accountRow(a, p.code)).join("");
+  const addForm = S.accAdd === p.code ? `<form class="px-addacc" id="px-accform" data-code="${esc(p.code)}"><input id="px-acc-name" maxlength="120" placeholder="Company name" autocomplete="off" enterkeyhint="done"><input id="px-acc-city" maxlength="60" placeholder="City" autocomplete="off"><button type="submit" class="px-btn pri">Add</button></form>`
+    : `<button type="button" class="pb-addline" data-act="acc-add" data-code="${esc(p.code)}">+ Add a company</button>`;
   const rows = leadRowsAnywhere(leads);
   const named = p.kind === "owner" || p.accounts.length
-    ? `<div class="px-card" id="px-sec-acc"><div class="px-phase" style="margin:0">Target accounts · ${p.accounts.length}</div><p class="px-hint">${p.kind === "owner" ? "The companies you chose. The owner of each is looked up by name first, on this play's turn." : "Companies you chose for this play. Each is looked up by name first, on the play's turn."}</p><div class="lead-rows">${acc}</div>${p.kind === "owner" ? addForm : ""}</div>`
+    ? `<div class="px-card" id="px-sec-acc"><div class="px-phase" style="margin:0">Target accounts · ${p.accounts.length}</div><p class="px-hint">${p.kind === "owner" ? "The companies you chose. The owner of each is looked up by name first, on this play's turn." : "Companies you chose for this play. Each is looked up by name first, on the play's turn."}</p><div class="acc-list">${acc}</div>${p.kind === "owner" ? addForm : ""}</div>`
     : `<div class="px-card" id="px-sec-acc"><div class="px-phase" style="margin:0">Target accounts</div><p class="px-hint">None chosen for this play. It also looks up your named accounts (Playbook › Named accounts) for its job titles.</p></div>`;
   const jump = `<nav class="px-jump" aria-label="Sections">${[["acc", "Accounts"], ["leads", "Leads"], ["runs", "Searches"]].map(([id, label]) => `<button type="button" data-act="px-jump" data-to="px-sec-${id}">${label}</button>`).join("")}</nav>`;
   return `${jump}${named}
@@ -3972,6 +3977,7 @@ async function act(el) {
     case "pb-form-close": S.pbForm = null; render(); return;
     case "ev-list": S.evList = d.tab; S.pbForm = null; render(); return;
     case "ev-month": S.evMonth = d.v; render(); return;
+    case "acc-add": S.accAdd = d.code; render(); $(d.code === "named" ? "na-name" : "px-acc-name")?.focus(); return;
     case "idea-remove": await run(async () => { S.pb = await api(`/api/playbook/notes/${d.id}/remove`, { method: "POST", body: "{}" }); }, null).catch(() => {}); return;
     case "idea-add": S.pbChat = true; pbDock(); $("pb-in").value = "Post idea: "; $("pb-in").focus(); return;
     case "ev-open": S.evOpen = Number(d.id); S.evTab = "overview"; S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
@@ -4101,7 +4107,7 @@ async function act(el) {
         window.scrollTo({ top: 0 }); render(); document.querySelector(`[data-pbform="${S.pbForm}"] input`)?.focus(); return;
       }
       if (sec === "playbook" && subOf() === "leads") { addCompany(); return; }
-      if (sec === "playbook" && subOf() === "accounts") { $("na-name")?.scrollIntoView({ block: "center" }); $("na-name")?.focus(); return; }
+      if (sec === "playbook" && subOf() === "accounts") { S.accAdd = "named"; render(); $("na-name")?.scrollIntoView({ block: "center" }); $("na-name")?.focus(); return; }
       if (sec === "playbook") { S.sub = "plays"; S.pbAdd = S.pbAdd ? null : "pick"; S.pbRules = false; window.scrollTo({ top: 0 }); render(); return; }
       if (sec === "content") $("own-files").click();
       else itemEditor("outreach", S.sel || SERVICES[0].id);
