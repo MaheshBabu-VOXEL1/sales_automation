@@ -210,7 +210,7 @@ class RulesAndNotesTests(PlaybookTests):
         steps = playbook.snapshot(self.db, run)["steps"]
         where = {st["title"]: st["view"] for ph in steps for st in ph["steps"]}
         self.assertEqual(where["First email with the play's offer"], "emails:email")
-        self.assertEqual(where["LinkedIn connect"], "emails:linkedin")
+        self.assertEqual(where["LinkedIn connection request"], "emails:linkedin")
         self.assertNotIn("Warm up with ads", where)
 
 

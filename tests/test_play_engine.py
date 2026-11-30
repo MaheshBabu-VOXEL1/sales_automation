@@ -195,7 +195,7 @@ class PlayEngineTest(unittest.TestCase):
             snap = playbook.snapshot(db, server.run)
         for key in ("briefs", "search_runs", "rotation", "post_plays", "first_drafts", "lead_play_list"):
             self.assertIn(key, snap)
-        self.assertEqual(snap["steps"][0]["phase"], "Warm up")
+        self.assertEqual(snap["steps"][0]["phase"], "Warm-up")
 
 
 if __name__ == "__main__":

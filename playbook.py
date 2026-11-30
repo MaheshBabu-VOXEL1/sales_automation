@@ -41,19 +41,19 @@ RULES = [dict(zip(("key", "area", "label", "value", "kind", "used_by", "why", "u
 RULE = {r["key"]: r for r in RULES}
 # The steps every play follows: only what the product does today, each pointing to the screen where it happens.
 STEPS = [
-    ("Warm up", [("Weekly", "The play's posts reach their feed", "One post a week on the play's topics, in the content mix.", "Agent writes · you approve", "Content", "content"),
+    ("Warm-up", [("Weekly", "The play's posts reach their feed", "One post a week on the play's topics, in the content mix.", "Agent writes · you approve", "Content", "content"),
                  ("Day 0", "Like or comment on their company's posts", "Before the first email, so the name is familiar.", "Team", "Outreach → LinkedIn", "emails:linkedin")]),
-    ("Finding them", [("Schedule", "Lead search", "On the play's schedule (Setup tab): its brief, its named accounts first, the number of people you set.", "Agent", "Leads", "leads"),
+    ("Prospecting", [("Schedule", "Lead search", "On the play's schedule (Setup tab): its brief, its named accounts first, the number of people you set.", "Agent", "Leads", "leads"),
                       ("Same day", "Approve or reject each person", "Only approved people are written to.", "You", "Leads → To review", "leads")]),
-    ("Reach out", [("Day 0", "First email with the play's offer", "Drafted as soon as you approve the lead; from the play's seller (the owner play: from you).", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
-                   ("Day 0", "LinkedIn connect", "Same day as the first email, when they have a profile; the message waits until they accept.", "Team", "Outreach → LinkedIn", "emails:linkedin"),
+    ("Outreach", [("Day 0", "First email with the play's offer", "Drafted as soon as you approve the lead; from the play's seller (the owner play: from you).", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
+                   ("Day 0", "LinkedIn connection request", "Same day as the first email, when they have a profile; a request only, then likes on their posts. No messages.", "Team", "Outreach → LinkedIn", "emails:linkedin"),
                    ("Day 3", "Follow-up email", "Two or three lines in the same thread, if no reply.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
                    ("Day 7", "Last email", "Two lines closing the loop, in the same thread. Then nothing more for 90 days.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
                    ("Phone only", "WhatsApp or call", "Only when we have a number.", "Team", "Outreach → Phone", "emails:phone")]),
-    ("When they reply", [("2 hours", "Answer a yes", "The seller answers in Outlook within 2 hours and offers two times.", "Seller", "Lead → Conversation", "leads"),
+    ("Response handling", [("2 hours", "Answer a yes", "The seller answers in Outlook within 2 hours and offers two times.", "Seller", "Lead → Conversation", "leads"),
                          ("Meeting", "Meeting or visit", "Set the stage on the lead; booked in Events with who goes and the prep; follow-up within 24 hours.", "You · team", "Events", "events")]),
-    ("Every Monday", [("Monday", "Results review", "The agent checks every play's funnel and suggests changes; you apply or ignore them.", "Agent · you decide", "Overview", "overview")]),
-    ("After they buy", [("Weekly", "Client update", "A Monday update with their numbers, by email, WhatsApp or LinkedIn.", "Agent drafts · you approve", "Clients", "clients")]),
+    ("Pipeline review", [("Monday", "Results review", "The agent checks every play's funnel and suggests changes; you apply or ignore them.", "Agent · you decide", "Overview", "overview")]),
+    ("Account management", [("Weekly", "Client update", "A Monday update with their numbers, by email, WhatsApp or LinkedIn.", "Agent drafts · you approve", "Clients", "clients")]),
 ]
 TEXT_MAX = 1000
 
