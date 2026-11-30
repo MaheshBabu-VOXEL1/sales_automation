@@ -13,7 +13,7 @@ const SERVICES = [
 const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AI & search visibility"], ["events", "Events"]];
 // Each master page has sub-pages (sir, 27 Nov 2026: a master page to approve everything and see status, then one page per channel or format).
 // Playbook holds Plays, Leads and Named accounts (sir, 30 Nov); the old "leads" and "accounts" views open these pages.
-const SUBS = { playbook: [["plays", "Plays"], ["leads", "Leads"], ["accounts", "Named accounts"]], emails: [["email", "Email"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // no LinkedIn for now (sir, 30 Nov: Kunal Arora works LinkedIn)
+const SUBS = { playbook: [["plays", "Plays"], ["leads", "Leads"], ["accounts", "Named accounts"], ["team", "Sales team"]], emails: [["email", "Email"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // no LinkedIn for now (sir, 30 Nov: Kunal Arora works LinkedIn)
   content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["list", "Clients"], ["rhythm", "How we keep clients"]],
   visibility: [["answers", "AI answers"], ["pages", "Answer pages"], ["sources", "Sources"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
@@ -1362,19 +1362,22 @@ function pbReview() {
     <div class="pb-revbar"><i style="width:${Math.round(100 * done / total)}%"></i></div><p class="pb-revkind">${kind}</p>${body}
     <div class="pb-revdock"><button type="button" class="pb-btn" ${reject} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" ${approve} data-busy="Approving…">Approve</button></div></div>`;
 }
-// Playbook opens like Outreach (sir, 30 Nov): Plays, Leads and Named accounts as three cards, each opening its page,
+// Playbook opens like Outreach (sir, 30 Nov): Plays, Leads, Named accounts and Sales team as cards, each opening its page,
 // then the leads waiting for your decision, in the Leads row.
 function playbookMaster() {
   const sub = subOf(), back = `<div class="pb" style="padding-bottom:0;text-align:left;width:100%;box-sizing:border-box;align-self:stretch">${subBack("playbook")}</div>`;
   if (sub === "plays") return (S.pbPlay || S.review ? "" : back) + playbookPage();
   if (sub === "leads") return (S.leadOpen || S.leadTools ? "" : back) + leadList();
   if (sub === "accounts") return namedAccountsPage();
+  if (sub === "team") return teamPage();
   const plays = S.pb?.plays || [], by = (st) => plays.filter((p) => p.status === st).length, accts = S.pb?.named_accounts || [];
   const all = mergedLeads(), review = all.filter((l) => (l.review_decision || "active") === "active").sort((a, b) => (leadDayOf(b) || "").localeCompare(leadDayOf(a) || "") || b.id - a.id);
   const found = accts.filter((a) => all.some((l) => (l.company || "").trim().toLowerCase() === a.name.trim().toLowerCase())).length;
   const cards = statCard("playbook", "plays", "Plays", by("live"), "running", `${by("draft")} drafts · ${by("paused")} paused`)
     + statCard("playbook", "leads", "Leads", review.length, "to review", `${all.filter((l) => l.review_decision === "approved").length} approved`)
-    + statCard("playbook", "accounts", "Named accounts", accts.length, "companies", `${found} with people found`);
+    + statCard("playbook", "accounts", "Named accounts", accts.length, "companies", `${found} with people found`)
+    + (() => { const team = S.pb?.sellers || [], owned = S.pb?.play_sellers || {}, nobody = plays.filter((p) => p.status === "live" && p.kind !== "owner" && !owned[p.code]).length;
+      return statCard("playbook", "team", "Sales team", team.length, team.length === 1 ? "person" : "people", nobody ? `${nobody} live ${nobody === 1 ? "play has" : "plays have"} nobody` : "Each sends from their own mailbox"); })();
   return masterPage(cards, `Waiting for your approval${review.length ? ` · ${review.length}` : ""}`,
     review.length ? leadRowsAnywhere(review) : `<p class="pb-empty">No leads to review. New ones come with each day's search.</p>`);
 }
@@ -3698,7 +3701,7 @@ async function act(el) {
       S.teamBack = S.page === "team" ? S.teamBack : { page: S.page, view: S.view, pbTab: S.pbTab };
       S.page = "team"; S.teamOpen = d.act === "team-person" ? Number(d.id) : null; S.teamAdd = d.act === "team-add"; S.teamConfirm = null; S.menu = false;
       window.scrollTo({ top: 0 }); render(); if (S.teamAdd) $("tm-name")?.focus(); return;
-    case "team-close": { const b = S.teamBack || {}; S.page = b.page && b.page !== "team" ? b.page : "playbook"; S.view = b.view || "playbook"; S.pbTab = b.pbTab || "plays"; S.teamOpen = null; S.teamAdd = false; window.scrollTo({ top: 0 }); render(); return; }
+    case "team-close": { const b = S.teamBack || {}; S.page = b.page && b.page !== "team" ? b.page : "playbook"; S.view = b.view || "playbook"; if (S.view === "playbook") S.sub = null; S.pbTab = b.pbTab || "plays"; S.teamOpen = null; S.teamAdd = false; window.scrollTo({ top: 0 }); render(); return; }
     case "team-back": S.teamOpen = null; S.teamConfirm = null; window.scrollTo({ top: 0 }); render(); return;
     case "team-add-cancel": S.teamAdd = false; render(); return;
     case "team-confirm": S.teamConfirm = d.v || null; render(); return;
