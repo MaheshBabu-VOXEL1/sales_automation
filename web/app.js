@@ -1129,17 +1129,6 @@ function pxSeg(p, tab) {
   return `<nav class="px-tabs" aria-label="${esc(p.code)}">${[["results", "Results"], ["setup", "Setup"], ["people", "People"], ["posts", "Posts"]]
     .map(([id, label]) => `<button type="button" data-act="pb-ptab" data-tab="${id}" class="${tab === id ? "on" : ""}" aria-pressed="${tab === id}">${label}${(id === "people" ? n.leads : n[id]) ? `<i>${id === "people" ? n.leads : n[id]}</i>` : ""}</button>`).join("")}</nav>`;
 }
-function pbTodayCard() {
-  const r = S.pb?.rotation, live = (S.pb?.plays || []).filter((x) => x.status !== "paused").length;
-  if (!r || !(r.today || []).length) return "";
-  const todo = r.today.filter((c) => !(r.done_today || []).includes(c)), first = todo[0] || r.today[0];
-  const title = todo.length ? `${pxList(todo)} ${todo.length === 1 ? "searches" : "search"} today` : `${pxList(r.today)} searched today`;
-  const next = (r.next || []).slice(0, 2).map((x) => `${x.code} on ${pxWeekday(x.day)}`);
-  const sub = !S.pb.search_ready ? "Lead search needs its keys on the server before it can run."
-    : `${r.per_day} ${r.per_day === 1 ? "lead" : "leads"} a day, shared by the ${live} live plays.${next.length ? ` Next: ${pxList(next)}` : ""}`;
-  return `<div class="px-card fill"><div class="px-phase" style="margin:0">Lead search today</div>
-    <button type="button" class="px-row px-flat" data-act="pb-play" data-code="${esc(first)}"><span class="px-code">${esc(first)}</span><span class="px-m"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button></div>`;
-}
 // Plays grouped by status (sir, 28 Nov: clean and planned): running, drafts waiting for you, paused; retired folded away.
 const PX_STATUS = { live: ["Running", ""], draft: ["Draft", "run"], paused: ["Paused", "warn"], retired: ["Retired", ""] };
 function pxPlayList(plays) {
@@ -1153,7 +1142,7 @@ function pxPlayList(plays) {
     ${plays.length ? "" : `<p class="px-hint">No plays yet. Tap + New play, or tell the agent the market you want to go after.</p>`}
     ${sec("live", "Running")}${sec("draft", "Drafts", "Not searching or emailing yet. Open one, check its card, then start it.")}
     ${fold(paused, "pxPaused", "Paused", "Not searching or sending; their emails wait")}${fold(retired, "pxRetired", "Retired", "Their leads moved to the play that replaced them")}
-    ${pbTodayCard()}${pxTeamCard()}</div>`;
+    </div>`;  // Sales team is its own card; how often each play searches is set in the play (sir, 30 Nov)
 }
 function pbPlay(p) {
   const st = pbStats(p.code), r = S.pb?.learn?.plays?.[p.code], next = p.status === "live" ? pxNextOf(p.code) : null;
@@ -3071,13 +3060,6 @@ function pxStatePill(s) {
   return s.state === "ready" ? `<span class="px-pill ok">Sending · ${s.cap_today} a day</span>` : s.state === "paused" ? `<span class="px-pill warn">Paused</span>` : `<span class="px-pill run">Warming up</span>`;
 }
 const pxMailState = (s) => !s.connected ? "Mailbox not connected" : !s.tested ? "Mailbox connected · test needed" : "Mailbox connected";
-function pxTeamCard() {
-  const team = S.pb?.sellers || [];
-  const rows = team.map((s) => `<button type="button" class="px-row" data-act="team-person" data-id="${s.id}"><span class="px-code px-av">${esc(pxInitials(s.name))}</span><span class="px-m"><b>${esc(s.name)}</b><small>${s.plays.length} ${s.plays.length === 1 ? "play" : "plays"} · ${!s.connected ? "not connected" : !s.tested ? "test needed" : "connected"}</small></span>${pxStatePill(s)}<span class="px-chev">›</span></button>`).join("");
-  return `<div class="px-card"><div class="px-phase" style="margin:0">Sales team <button type="button" class="px-em" data-act="team-open">Manage</button></div>
-    ${rows || `<p class="px-hint">Nobody yet. Add the people who will send emails.</p>`}
-    <button type="button" class="px-btn" data-act="team-add">Add a sales person</button></div>`;
-}
 function pxField(id, label, value, attrs = "", hint = "") {
   return `<label class="px-field" for="${id}"><span>${label}</span><input id="${id}" name="${id.replace(/^tm-/, "")}" value="${esc(value || "")}" autocomplete="off" ${attrs}>${hint ? `<small>${hint}</small>` : ""}</label>`;
 }

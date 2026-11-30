@@ -154,9 +154,17 @@ def drop_nameless(db, run):
     what is the lead? Just delete that lead"). Anyone we have already emailed is kept, with their history."""
     sent = {r["lead_id"] for r in run(db, "SELECT DISTINCT lead_id FROM growth_items WHERE lead_id IS NOT NULL AND state='done'").fetchall()}
     # Test data that reached the live app (the audit test's 'Dar Example' lead, 27 copies) goes too (sir, 29 Nov: start clean).
+    # The test lead goes even with its test "sent" item (sir, 30 Nov: remove it); real people we emailed are kept.
+    test = lambda r: r["company"] == "Dar Example" and str(r["email"] or "").endswith("@othergroup.com")
     ids = [r["id"] for r in run(db, "SELECT id, contact_name, company, email FROM leads").fetchall()
-           if (not full_name(r["contact_name"]) or (r["company"] == "Dar Example" and str(r["email"] or "").endswith("@othergroup.com")))
-           and r["id"] not in sent]
+           if test(r) or (not full_name(r["contact_name"]) and r["id"] not in sent)]
+    for lead_id in ids:  # Outlook queue rows of their drafts first, so the drafts can go
+        run(db, "SAVEPOINT drop_queue")
+        try:
+            run(db, "DELETE FROM outlook_queue WHERE item_id IN (SELECT id FROM growth_items WHERE lead_id=?)", (lead_id,))
+            run(db, "RELEASE SAVEPOINT drop_queue")
+        except Exception:
+            run(db, "ROLLBACK TO SAVEPOINT drop_queue")
     for table in LEAD_TABLES:
         run(db, "SAVEPOINT drop_nameless")
         try:

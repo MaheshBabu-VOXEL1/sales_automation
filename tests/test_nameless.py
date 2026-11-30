@@ -40,6 +40,15 @@ class NamelessTest(unittest.TestCase):
             self.assertEqual(left, {keep, emailed})
             self.assertFalse(server.run(db, "SELECT 1 FROM growth_items WHERE lead_id=?", (gone,)).fetchone())
 
+    def test_the_test_lead_goes_even_when_marked_emailed(self):
+        with closing(server.connect()) as db, db:
+            test = growth.add_company(db, server.run, {"service": "bim", "company": "Dar Example", "contact_name": "Ahmed Ali", "email": "ahmed@othergroup.com"}, server.log_event)["id"]
+            real = growth.add_company(db, server.run, {"service": "bim", "company": "Dar Al Handasah", "contact_name": "Omar Saleh"}, server.log_event)["id"]
+            server.run(db, "INSERT INTO growth_items (service, kind, lead_id, title, body, state, revision, created_at, updated_at) VALUES ('bim', 'outreach', ?, 'Hello', 'b', 'done', 1, '', '')", (test,))
+            self.assertEqual(growth.drop_nameless(db, server.run), 1)
+            self.assertEqual({r["id"] for r in server.run(db, "SELECT id FROM leads").fetchall()}, {real})
+            self.assertFalse(server.run(db, "SELECT 1 FROM growth_items WHERE lead_id=?", (test,)).fetchone())
+
 
 if __name__ == "__main__":
     unittest.main()
