@@ -16,7 +16,7 @@ const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["emails",
 const SUBS = { playbook: [["plays", "Plays"], ["leads", "Leads"], ["accounts", "Named accounts"], ["team", "Sales team"]], emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // LinkedIn: connect and like only, no messages (sir, 30 Nov)
   content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["list", "Clients"], ["rhythm", "Retention"]],
   visibility: [["answers", "AI answers"], ["pages", "Answer pages"], ["sources", "Sources"]],
-  events: [["upcoming", "Upcoming"], ["booked", "Booked"], ["done", "Done"]] };
+  events: [["upcoming", "Upcoming"], ["booked", "Booked"], ["done", "Done"], ["calendar", "Calendar"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
 const STAGE_NAMES = { new: "New", engaged: "Engaged", meeting: "Meeting", proposal: "Proposal", negotiation: "Negotiation", won: "Won", lost: "Lost" };
@@ -1453,20 +1453,52 @@ function pbForm(id, title, fields, submit = "Add") {
     <form class="pb-form" data-pbform="${esc(id)}">${fields.map((f) => `<label class="${f.half ? "half" : ""}"><span>${f.label}</span>${f.options
       ? `<select name="${f.name}">${f.options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select>`
       : f.area ? `<textarea name="${f.name}" rows="2" maxlength="${f.max || 600}" placeholder="${esc(f.ph || "")}"></textarea>`
-      : `<input name="${f.name}" ${f.req ? "required" : ""} maxlength="${f.max || 200}" placeholder="${esc(f.ph || "")}" autocomplete="off">`}</label>`).join("")}
+      : `<input name="${f.name}" ${f.type ? `type="${f.type}"` : ""} ${f.req ? "required" : ""} maxlength="${f.max || 200}" placeholder="${esc(f.ph || "")}" autocomplete="off">`}</label>`).join("")}
     <div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-form-close">Cancel</button><button type="submit" class="pb-btn pri">${submit}</button></div></form></section>`;
 }
 const pbRow = (attrs, ic, title, sub, pill, on) => `<div class="pb-blk"><button type="button" class="pb-it" ${attrs}><span class="pb-ic">${pbSvg(ic)}</span><span class="pb-rm"><b>${esc(title)}</b><small>${esc(sub)}</small></span>${pill ? `<span class="pb-pill${on ? " on" : ""}">${esc(pill)}</span>` : `<span class="pb-chev">›</span>`}</button></div>`;
 const pbStepCards = (groups) => groups.map(([phase, list]) => `<p class="pb-phase">${phase}</p><div class="pb-steps">${list.map(([day, title, what, who, live]) => `<div class="pb-step${live ? "" : " off"}"><span class="pb-sday">${day}</span><span class="pb-smain"><b>${title}</b><small>${what}</small><span class="pb-schips"><span class="pb-sc${/you/i.test(who) ? " you" : ""}">${who}</span><span class="pb-sc ${live ? "live" : "plan"}">${live ? "Runs today" : "Not built yet"}</span></span></span></div>`).join("")}</div>`).join("");
 
 const EV_STATE = { planned: "Planned", budget: "Budget waiting", booked: "Booked", skipped: "Not going", done: "Done" };
+function eventsCards() {
+  const evs = S.pb?.events || [], up = evs.filter((e) => !["done", "skipped"].includes(e.status)), thisMonth = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
+  return statCard("events", "upcoming", "Upcoming", up.length, "events", up[0] ? `Next: ${up[0].name}${evWhen(up[0]) ? ` · ${evWhen(up[0])}` : ""}` : "")
+    + statCard("events", "booked", "Booked", evs.filter((e) => e.status === "booked").length, "booked", "")
+    + statCard("events", "done", "Done", evs.filter((e) => e.status === "done").length, "attended", "")
+    + statCard("events", "calendar", "Calendar", evs.filter((e) => (e.starts_on || "").slice(0, 7) === thisMonth).length, "this month", "");
+}
+// An event's dates as words ("12–14 May 2027"); its own text when it has no dates.
+function evWhen(e) {
+  if (!e.starts_on) return e.when_text || "";
+  const d = (x, o) => new Date(x + "T12:00:00Z").toLocaleDateString("en-GB", { timeZone: "UTC", ...o });
+  const a = e.starts_on, b = e.ends_on || a;
+  if (a === b) return d(a, { day: "numeric", month: "short", year: "numeric" });
+  return a.slice(0, 7) === b.slice(0, 7) ? `${d(a, { day: "numeric" })}–${d(b, { day: "numeric", month: "short", year: "numeric" })}` : `${d(a, { day: "numeric", month: "short" })} – ${d(b, { day: "numeric", month: "short", year: "numeric" })}`;
+}
+// Events › Calendar (sir, 30 Nov): the month, a dot on each day with an event, then that month's events.
+function evCalendar(evs, row) {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }), ym = /^\d{4}-\d{2}$/.test(S.evMonth || "") ? S.evMonth : today.slice(0, 7);
+  const [y, m] = ym.split("-").map(Number), first = new Date(Date.UTC(y, m - 1, 1)), days = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = (first.getUTCDay() + 6) % 7;
+  const key = (n) => `${ym}-${String(n).padStart(2, "0")}`, on = (day) => evs.filter((e) => e.starts_on && e.starts_on <= day && (e.ends_on || e.starts_on) >= day);
+  const shift = (k) => { const t = new Date(Date.UTC(y, m - 1 + k, 1)); return t.toISOString().slice(0, 7); };
+  const cells = Array.from({ length: lead }, () => `<span class="ev-cell off"></span>`).concat(Array.from({ length: days }, (_, i) => {
+    const day = key(i + 1), here = on(day);
+    return `<span class="ev-cell${day === today ? " today" : ""}${here.length ? " has" : ""}" title="${esc(here.map((e) => e.name).join(", "))}"><b>${i + 1}</b>${here.length ? "<i></i>" : ""}</span>`; })).join("");
+  const month = evs.filter((e) => e.starts_on && e.starts_on.slice(0, 7) <= ym && (e.ends_on || e.starts_on).slice(0, 7) >= ym).sort((a, b) => a.starts_on.localeCompare(b.starts_on));
+  const undated = evs.filter((e) => !e.starts_on && !["done", "skipped"].includes(e.status)).length;
+  return `<div class="ev-cal"><div class="ev-cal-h"><button type="button" class="ld-step" data-act="ev-month" data-v="${shift(-1)}" aria-label="Previous month">‹</button>
+      <b>${esc(first.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }))}</b><button type="button" class="ld-step" data-act="ev-month" data-v="${shift(1)}" aria-label="Next month">›</button></div>
+    <div class="ev-grid">${["M", "T", "W", "T", "F", "S", "S"].map((d) => `<span class="ev-dow">${d}</span>`).join("")}${cells}</div></div>
+    ${month.length ? month.map(row).join("") : `<p class="pb-empty">No events this month.</p>`}
+    ${undated ? `<p class="pb-hint">${undated} upcoming ${undated === 1 ? "event has" : "events have"} no dates yet, so ${undated === 1 ? "it is" : "they are"} not on the calendar.</p>` : ""}`;
+}
 function eventsPage() {
   const evs = S.pb?.events || [], open = evs.find((e) => e.id === S.evOpen);
   if (open) {
     const tab = ["overview", "meetings", "prep"].includes(S.evTab) ? S.evTab : "overview";
     const next = { planned: [["skipped", "Not going"], ["booked", "Booked"]], budget: [["skipped", "Not going"], ["booked", "Approve and book"]], booked: [["skipped", "Cancel"], ["done", "Mark done"]], done: [["planned", "Reopen"]], skipped: [["planned", "Reopen"]] }[open.status] || [];
     let body = "";
-    if (tab === "overview") body = [["When", open.when_text], ["Where", open.where_text], ["Kind", open.kind], ["For plays", open.plays], ["Who goes", open.who], ["Cost", open.cost], ["Why", open.note], ["Result", open.result]].filter(([, v]) => v).map(([k, v]) => `<div class="pb-bl"><small>${k}</small><p>${esc(v)}</p></div>`).join("")
+    if (tab === "overview") body = [["When", evWhen(open)], ["Where", open.where_text], ["Kind", open.kind], ["For plays", open.plays], ["Who goes", open.who], ["Cost", open.cost], ["Why", open.note], ["Result", open.result]].filter(([, v]) => v).map(([k, v]) => `<div class="pb-bl"><small>${k}</small><p>${esc(v)}</p></div>`).join("")
       + `<div class="pb-btns${next.length === 1 ? " one" : ""}">${next.map(([st, label], i) => `<button type="button" class="pb-btn${i === next.length - 1 ? " pri" : ""}" data-act="ev-status" data-status="${st}" data-busy="Saving…">${label}</button>`).join("")}</div>`;
     else if (tab === "meetings") body = pbForm(`meeting:${open.id}`, "Add a meeting", [{ name: "account", label: "Company", req: true }, { name: "person", label: "Person" }, { name: "when", label: "When", half: true, ph: "Day 1 · 11:00" }, { name: "play", label: "Play", half: true, ph: "R1", max: 8 }])
       + (open.meetings.length ? open.meetings.map(([when, acc, person, play, stt, , due], i) => `<div class="pb-blk"><div class="pb-it static mrow"><span class="pb-mt">${esc(when || "—")}</span><span class="pb-rm"><b>${esc(acc)}</b><small>${esc([person, play].filter(Boolean).join(" · "))}</small>${stt === "Held" && due ? `<small class="${due === "overdue" ? "pb-late" : "pb-due"}">${due === "overdue" ? "Follow-up overdue" : `Follow up by ${esc(new Date(due).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }))}`}</small>` : ""}</span><button type="button" class="pb-pill${["Confirmed", "Held", "Followed up"].includes(stt) ? " on" : ""}" data-act="ev-meet" data-i="${i}" title="Tap to change">${esc(stt)}</button></div></div>`).join("") : `<p class="pb-empty">No meetings yet.</p>`)
@@ -1479,17 +1511,15 @@ function eventsPage() {
   }
   // Events opens like the other sections (sir, 30 Nov): Upcoming, Booked and Done as cards, then what needs your OK.
   const isDone = (e) => ["done", "skipped"].includes(e.status), sub = subOf();
-  const row = (e) => pbRow(`data-act="ev-open" data-id="${e.id}"`, "calendar", e.name, [e.when_text, e.where_text, e.plays].filter(Boolean).join(" · ") || "Details to add", EV_STATE[e.status], e.status === "booked" || e.status === "done");
+  const row = (e) => pbRow(`data-act="ev-open" data-id="${e.id}"`, "calendar", e.name, [evWhen(e), e.where_text, e.plays].filter(Boolean).join(" · ") || "Details to add", EV_STATE[e.status], e.status === "booked" || e.status === "done");
   if (!sub) {
-    const up = evs.filter((e) => !isDone(e)), booked = evs.filter((e) => e.status === "booked"), done = evs.filter((e) => e.status === "done"), budget = evs.filter((e) => e.status === "budget");
-    const cards = statCard("events", "upcoming", "Upcoming", up.length, "events", up[0] ? `Next: ${up[0].name}${up[0].when_text ? ` · ${up[0].when_text}` : ""}` : "")
-      + statCard("events", "booked", "Booked", booked.length, "booked", "")
-      + statCard("events", "done", "Done", done.length, "attended", "");
-    return masterPage(cards, `Waiting for your approval${budget.length ? ` · ${budget.length}` : ""}`, budget.length ? budget.map(row).join("") : `<p class="pb-empty">Nothing to approve.</p>`);
+    const budget = evs.filter((e) => e.status === "budget");
+    return masterPage(eventsCards(), `Waiting for your approval${budget.length ? ` · ${budget.length}` : ""}`, budget.length ? budget.map(row).join("") : `<p class="pb-empty">Nothing to approve.</p>`);
   }
+  if (sub === "calendar") return subPage("events", "", evCalendar(evs, row));
   const tab = sub === "done" ? "done" : "up", list = evs.filter((e) => sub === "done" ? isDone(e) : sub === "booked" ? e.status === "booked" : !isDone(e));
   return subPage("events", "",
-    pbForm("event", "Add an event", [{ name: "name", label: "Name", req: true, ph: "Big 5 Construct Qatar" }, { name: "when", label: "When", half: true, ph: "12–14 May" }, { name: "where", label: "Where", half: true, ph: "Doha" },
+    pbForm("event", "Add an event", [{ name: "name", label: "Name", req: true, ph: "Big 5 Construct Qatar" }, { name: "starts", label: "Starts", half: true, type: "date" }, { name: "ends", label: "Ends", half: true, type: "date" }, { name: "where", label: "Where", ph: "Doha" },
       { name: "kind", label: "Kind", half: true, options: [["Trade show", "Trade show"], ["Visit", "Plant or site visit"], ["Webinar", "Webinar"], ["Meeting", "Meeting"], ["Event", "Other"]] }, { name: "plays", label: "For plays", half: true, ph: "R1 · B1", max: 60 },
       { name: "cost", label: "Cost", ph: "Booth ₹6.8L + travel" }, { name: "note", label: "Why go", area: true }])
     + (list.length ? list.map(row).join("")
@@ -1848,37 +1878,13 @@ function lnResults(p) {
 // Horizontal bars with the number at the end.
 function ovBars(title, rows, note = "") {
   const max = Math.max(1, ...rows.map((r) => r.v));
-  return `<div class="px-card"><div class="ov-ch"><b>${esc(title)}</b></div>${rows.map((r) => `<div class="px-bar" title="${esc(`${r.label}: ${fmtN(r.v)}`)}"><span class="px-bl"><b>${esc(r.label)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>
+  return `<div class="px-card">${title ? `<div class="ov-ch"><b>${esc(title)}</b></div>` : ""}${rows.map((r) => `<div class="px-bar" title="${esc(`${r.label}: ${fmtN(r.v)}${r.unit ? " " + r.unit : ""}`)}"><span class="px-bl"><b>${esc(r.label)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>
     <span class="px-bt"><i style="width:${r.v ? Math.max(3, Math.round(100 * r.v / max)) : 0}%"></i></span><span class="px-bv">${fmtN(r.v)}</span></div>`).join("")}${note ? `<p class="px-hint">${esc(note)}</p>` : ""}</div>`;
 }
-function ovPlaybook() {
-  const funnel = {};
-  Object.values(S.pb?.learn?.plays || {}).forEach((r) => (r.funnel || []).forEach((x) => { funnel[x.label] = (funnel[x.label] || 0) + x.n; }));
-  const rows = Object.entries(funnel).map(([label, v]) => ({ label, v }));
-  return ovBars("Funnel · all plays", rows.length ? rows : [{ label: "Found", v: mergedLeads().length }]);
-}
-function ovOutreach(o) {
-  const li = S.pb?.linkedin?.items || [], phones = phoneLeads();
-  return ovBars("By channel", [{ label: "Emails sent", v: o.sent.length }, { label: "LinkedIn requests", v: li.filter((x) => ["request_sent", "connected", "talking"].includes(x.stage)).length },
-      { label: "WhatsApp messages", v: phones.filter((l) => touchOf(l.id, "whatsapp")).length }, { label: "Calls made", v: phones.filter((l) => touchOf(l.id, "call")).length }]);
-}
-function ovContent() {
-  const keep = S.perfDays; S.perfDays = 30; const rows = perfRows(); S.perfDays = keep;
-  const plats = Object.keys(PUB_NAME).map((id) => ({ label: PUB_NAME[id], ...perfSum(rows.filter((r) => r.plat === id)) })).filter((g) => g.n)
-    .map((g) => ({ label: g.label, v: g.views }));
-  return ovBars("Views by platform · 30 days", plats.length ? plats : [{ label: "No posts published", v: 0 }]);
-}
-function ovClients() {
-  const clients = S.pb?.clients || [];
-  return ovBars("Clients", [{ label: "Up to date", v: clients.filter((c) => c.channel && !c.overdue_days).length }, { label: "Update overdue", v: clients.filter((c) => c.overdue_days).length }, { label: "No contact yet", v: clients.filter((c) => !c.channel).length }]);
-}
-function ovVisibility() {
-  const qs = S.pb?.questions || [], checked = qs.filter((q) => q.checks?.Gemini), named = checked.filter((q) => q.checks.Gemini.named).length;
-  return ovBars("AI answers (Gemini)", [{ label: "Name Voxel1", v: named }, { label: "Do not name us", v: checked.length - named }, { label: "Not checked yet", v: qs.length - checked.length }]);
-}
-function ovEvents() {
-  const evs = S.pb?.events || [], n = (st) => evs.filter((e) => e.status === st).length;
-  return ovBars("Events by stage", [{ label: "Planned", v: n("planned") }, { label: "Budget to approve", v: n("budget") }, { label: "Booked", v: n("booked") }, { label: "Done", v: n("done") }]);
+// Each section's graph has one bar per card on that section's page, with the card's number (sir, 30 Nov).
+function ovFromCards(title, cardsHtml) {
+  const box = document.createElement("div"); box.innerHTML = cardsHtml;
+  return ovBars(title, [...box.querySelectorAll(".pb-card")].map((c) => ({ label: c.querySelector(".pb-card-h")?.firstChild?.textContent.trim() || "", v: Number((c.querySelector("b")?.textContent || "0").replace(/[^\d.]/g, "")) || 0, unit: c.querySelector("small")?.textContent || "" })));
 }
 // Overview (sir, 30 Nov): one card per section in the standard layout, then each section's own cards below it.
 function overviewPage() {
@@ -1897,7 +1903,7 @@ function overviewPage() {
   // Below the cards, each section's dashboard as graphs (sir, 30 Nov: "dashboard for each, not cards, like graphs").
   const part = (view, charts) => `<div class="pb-sh"><h2>${esc(SECTIONS.find(([id]) => id === view)[1])}</h2></div><div class="pbx ov-dash">${charts}</div>`;
   return `<div class="pb pb-master ov"><div class="pb-cards">${cards}</div>
-    ${part("playbook", ovPlaybook())}${part("emails", ovOutreach(o))}${part("content", ovContent())}${part("clients", ovClients())}${part("visibility", ovVisibility())}${part("events", ovEvents())}</div>`;
+    ${part("playbook", ovFromCards("", playbookCards()))}${part("emails", ovFromCards("", outreachCards(o)))}${part("content", ovFromCards("", postsCards() + perfCard(false)))}${part("clients", ovFromCards("", clientsCards()))}${part("visibility", ovFromCards("", visibilityCards(true)))}${part("events", ovFromCards("", eventsCards()))}</div>`;
 }
 function emailsPage() {
   const sub = subOf();
@@ -3878,6 +3884,7 @@ async function act(el) {
     case "pb-form": S.pbForm = d.form; render(); document.querySelector(`[data-pbform="${d.form}"] input, [data-pbform="${d.form}"] textarea`)?.focus(); return;
     case "pb-form-close": S.pbForm = null; render(); return;
     case "ev-list": S.evList = d.tab; S.pbForm = null; render(); return;
+    case "ev-month": S.evMonth = d.v; render(); return;
     case "ev-open": S.evOpen = Number(d.id); S.evTab = "overview"; S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
     case "ev-close": S.evOpen = null; S.pbForm = null; render(); return;
     case "ev-tab": S.evTab = d.tab; S.pbForm = null; render(); return;

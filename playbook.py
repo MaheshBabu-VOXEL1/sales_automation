@@ -827,6 +827,11 @@ def init_more(db, run, identity):
     run(db, f"""CREATE TABLE IF NOT EXISTS pb_client_updates (
         id {identity} PRIMARY KEY, client_id BIGINT NOT NULL, item_id BIGINT NOT NULL, stats_json TEXT NOT NULL DEFAULT '[]',
         note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
+    for col in ("starts_on", "ends_on"):  # an event's first and last day (YYYY-MM-DD), for the calendar (sir, 30 Nov)
+        if os.environ.get("DATABASE_URL"):
+            run(db, f"ALTER TABLE pb_events ADD COLUMN IF NOT EXISTS {col} TEXT NOT NULL DEFAULT ''")
+        elif col not in [c[1] for c in run(db, "PRAGMA table_info(pb_events)").fetchall()]:
+            run(db, f"ALTER TABLE pb_events ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
     for col in ("phone", "linkedin"):
         if os.environ.get("DATABASE_URL"):
             run(db, f"ALTER TABLE pb_clients ADD COLUMN IF NOT EXISTS {col} TEXT NOT NULL DEFAULT ''")
@@ -915,12 +920,29 @@ def more(db, run):
 
 
 # Events
+def _day(payload, key):
+    """An optional calendar day, YYYY-MM-DD."""
+    value = _text(payload, key, 10)
+    if value:
+        import datetime as _dt
+        try:
+            _dt.date.fromisoformat(value)
+        except ValueError:
+            raise ValueError(f"Enter the {key} date as a date.") from None
+    return value
+
+
 def add_event(db, run, payload):
     name = _text(payload, "name", 200, True)
-    run(db, """INSERT INTO pb_events (name, when_text, where_text, kind, plays, who, cost, note, status, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?)""",
+    starts, ends = _day(payload, "starts"), _day(payload, "ends")
+    if ends and not starts:
+        starts = ends
+    if starts and (not ends or ends < starts):
+        ends = starts
+    run(db, """INSERT INTO pb_events (name, when_text, where_text, kind, plays, who, cost, note, status, starts_on, ends_on, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?, ?, ?)""",
         (name, _text(payload, "when", 120), _text(payload, "where", 120), _text(payload, "kind", 60) or "Event", _text(payload, "plays", 60),
-         _text(payload, "who", 120), _text(payload, "cost", 120), _text(payload, "note", 1000), stamp(), stamp()))
+         _text(payload, "who", 120), _text(payload, "cost", 120), _text(payload, "note", 1000), starts, ends, stamp(), stamp()))
     add_note(db, run, {"kind": "said", "text": f"Event added: {name}"})
     return snapshot(db, run)
 

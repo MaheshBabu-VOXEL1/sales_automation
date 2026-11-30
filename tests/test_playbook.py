@@ -274,6 +274,16 @@ class MoreTests(unittest.TestCase):
             channel TEXT, label TEXT, due TEXT, due_time TEXT, state TEXT, revision INTEGER, created_at TEXT, updated_at TEXT)""")
         playbook.init(self.db, run, "INTEGER")
 
+    def test_event_dates_for_the_calendar(self):
+        ev = playbook.add_event(self.db, run, {"name": "Big 5 Qatar", "starts": "2027-05-12", "ends": "2027-05-14"})["events"][0]
+        self.assertEqual((ev["starts_on"], ev["ends_on"]), ("2027-05-12", "2027-05-14"))
+        one = playbook.add_event(self.db, run, {"name": "Site visit", "starts": "2027-06-03", "ends": "2027-06-01"})["events"][0]
+        self.assertEqual((one["starts_on"], one["ends_on"]), ("2027-06-03", "2027-06-03"))  # an end before the start is the same day
+        none = playbook.add_event(self.db, run, {"name": "Webinar", "when": "Some time in July"})["events"][0]
+        self.assertEqual((none["starts_on"], none["ends_on"]), ("", ""))
+        with self.assertRaises(ValueError):
+            playbook.add_event(self.db, run, {"name": "Bad", "starts": "next week"})
+
     def test_event_add_and_update(self):
         out = playbook.add_event(self.db, run, {"name": "Big 5 Construct Qatar", "when": "12-14 May", "where": "Doha"})
         ev = out["events"][0]

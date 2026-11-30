@@ -2631,3 +2631,15 @@ html body .pb-sday { white-space: normal; line-height: 1.25; padding: 5px 6px; }
 .ov-dash .ov-ch b { font-size: 14px; font-weight: 600; color: var(--x-ink); }
 .ov-dash .px-bar { padding: 4px 0; }
 .ov-dash .px-bt i { background: var(--x-blue); }
+/* Events › Calendar (sir, 30 Nov): a month grid, a blue dot on days with an event, today ringed. */
+.ev-cal { border: 1px solid var(--x-line, #ececef); border-radius: 14px; padding: 10px 12px 12px; margin: 4px 0 12px; }
+.ev-cal-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.ev-cal-h b { font-size: 15px; font-weight: 600; }
+.ev-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
+.ev-dow { font-size: 11px; color: var(--x-muted, #71717a); padding: 4px 0; }
+.ev-cell { position: relative; height: 38px; display: grid; place-items: center; border-radius: 10px; font-size: 13px; }
+.ev-cell b { font-weight: 500; }
+.ev-cell.today b { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--x-blue, #2563eb); }
+.ev-cell.has { background: var(--x-blue-soft, #eef3fe); }
+.ev-cell.has b { font-weight: 700; }
+.ev-cell i { position: absolute; bottom: 4px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--x-blue, #2563eb); }
