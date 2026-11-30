@@ -2039,6 +2039,11 @@ def cron_tick() -> dict:
 
 
 SESSION_SECRET = os.environ.get("VOXEL1_SESSION_SECRET", "")
+if not SESSION_SECRET and AUTH_USER and AUTH_PASSWORD:
+    # Without its own secret a sign-in lived only in one server copy's memory, so every deploy or new copy signed
+    # everyone out (sir, 30 Nov). The sign-in details are server-only and fixed, so a key made from them survives;
+    # changing the password still signs everyone out.
+    SESSION_SECRET = hashlib.sha256(f"voxel1-session|{AUTH_USER}|{AUTH_PASSWORD}".encode()).hexdigest()
 
 
 def _session_signature(expires: str) -> str:
