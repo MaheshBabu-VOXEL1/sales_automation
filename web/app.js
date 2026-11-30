@@ -519,22 +519,20 @@ function namedAccountsPage() {
     : `<p class="px-hint">Add the companies you want to win. The owner of each hears from you; their managers hear from Mirah or Risha through the team plays.</p>`;
   const rows = list.map((a) => { const ppl = at(a.name), th = ppl.map((l) => S.pb?.threads?.[String(l.id)]).filter(Boolean);
     const best = ["won", "negotiation", "proposal", "meeting", "engaged"].find((k) => th.some((t) => t.stage === k));
-    return `<div class="na-row"><button type="button" class="px-row px-flat" data-act="na-open" data-name="${esc(a.name)}"><span class="px-m"><b>${esc(a.name)}</b><small>${esc([a.city, ppl.length ? `${ppl.length} ${ppl.length === 1 ? "person" : "people"}` : a.state === "suggested" ? "suggested by the agent: not searched until you approve" : "nobody found yet", best && STAGE_NAMES[best]].filter(Boolean).join(" · "))}</small></span><span class="px-chev">›</span></button>
+    return `<div class="na-row">${companyRow(a.name, [a.city, ppl.length ? `${ppl.length} ${ppl.length === 1 ? "person" : "people"}` : a.state === "suggested" ? "suggested by the agent: not searched until you approve" : "nobody found yet", best && STAGE_NAMES[best]].filter(Boolean).join(" · "), "", "", `data-act="na-open" data-name="${esc(a.name)}"`)}
       ${a.state === "suggested" ? `<span class="px-acts"><button type="button" class="px-em" data-act="px-acc" data-code="${esc(a.play)}" data-op="approve" data-name="${esc(a.name)}" data-busy="…">Approve</button><button type="button" class="px-em px-del" data-act="px-acc" data-code="${esc(a.play)}" data-op="remove" data-name="${esc(a.name)}" data-busy="…">Remove</button></span>` : ""}</div>`; }).join("");
   return subPage("leads", "", `<div class="pbx"><div class="px-card">${head}</div>
-    <div class="px-phase">Named accounts · ${list.length}</div>${rows || ""}
+    <div class="px-phase">Named accounts · ${list.length}</div>${rows ? `<div class="lead-rows">${rows}</div>` : ""}
     <form class="px-addacc" id="na-form"><input id="na-name" maxlength="120" placeholder="Company name" autocomplete="off" enterkeyhint="done"><input id="na-city" maxlength="60" placeholder="City" autocomplete="off"><button type="submit" class="px-btn pri">Add</button></form>
     <p class="px-hint">A company hears from us at most once a week, across all plays.</p></div>`);
 }
 function companyView(name, people) {
   const plays = Object.fromEntries((S.pb?.plays || []).map((p) => [p.code, p])), lp = S.pb?.lead_plays || {};
   const isTop = (l) => plays[lp[String(l.id)]]?.kind === "owner";
-  const row = (l) => { const th = S.pb?.threads?.[String(l.id)], code = lp[String(l.id)];
-    return `<button type="button" class="px-row" data-act="px-lead" data-id="${l.id}" data-svc="${esc(l.service)}"><span class="px-m"><b>${esc(l.contact_name || "Contact being found")}</b><small>${esc([l.contact_title, code && `${code}${plays[code] ? " · " + plays[code].offering : ""}`].filter(Boolean).join(" · "))}</small><small>${esc(th ? th.status : "Not contacted")}</small></span><span class="px-chev">›</span></button>`; };
   const top = people.filter(isTop), team = people.filter((l) => !isTop(l));
   return `<button type="button" class="pb-back" data-act="na-close">${pbSvg("back")}Named accounts</button><h2 class="na-h">${esc(name)}</h2>
-    <div class="pbx"><div class="px-phase">Top · from you</div>${top.map(row).join("") || `<p class="px-hint">The owner play finds the owner, MD or CEO on its turn.</p>`}
-    <div class="px-phase">Team · from the sellers</div>${team.map(row).join("") || `<p class="px-hint">The team plays look this company up for their job titles.</p>`}</div>`;
+    <div class="pbx"><div class="px-phase">Top · from you</div>${leadRowsAnywhere(top) || `<p class="px-hint">The owner play finds the owner, MD or CEO on its turn.</p>`}
+    <div class="px-phase">Team · from the sellers</div>${leadRowsAnywhere(team) || `<p class="px-hint">The team plays look this company up for their job titles.</p>`}</div>`;
 }
 function leadList() {
   if (subOf() === "accounts") return namedAccountsPage();
@@ -636,6 +634,20 @@ function leadRow(l) {
   // A new lead nobody has opened yet: bold name and a green dot, like an unread chat.
   return `<div class="lr-wrap${quick ? " has-quick" : ""}"><button type="button" class="lead-row${l.new ? " is-new" : ""}" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}${l.new ? ", new" : ""}">${leadAvatar(l)}
     <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small>${reach}</span><span class="lr-tags">${S.pb?.lead_plays?.[String(l.id)] ? `<span class="pb-pill">${esc(S.pb.lead_plays[String(l.id)])}${(S.pb.lead_play_list?.[String(l.id)] || []).length > 1 ? ` +${S.pb.lead_play_list[String(l.id)].length - 1}` : ""}</span>` : ""}</span><span class="lr-go" aria-hidden="true">›</span></button>${quick}</div>`;
+}
+// The same lead row anywhere else in the app (sir, 30 Nov: one standard format for a lead, on every screen).
+// Tapping it opens the lead in Leads. Takes the full lead when the list has it, else what the caller knows.
+function leadRowAnywhere(x) {
+  const l = mergedLeads().find((m) => m.id === x.id) || { ...x, contact_name: x.contact_name || x.contact, contact_title: x.contact_title || x.title };
+  return leadRow(l).replace(`data-lopen="${l.id}"`, `data-act="px-lead" data-id="${l.id}" data-svc="${esc(l.service || x.service || "")}"`);
+}
+const leadRowsAnywhere = (list) => list.length ? `<div class="lead-rows">${list.map(leadRowAnywhere).join("")}</div>` : "";
+// A company in the same format: its logo (or initials), name, one line under it, a status on the right.
+function companyRow(name, sub, pill, acts, attrs) {
+  const logo = mergedLeads().find((l) => (l.company || "").trim().toLowerCase() === name.trim().toLowerCase() && /^https:\/\//.test(l.company_logo || ""))?.company_logo;
+  const tag = attrs ? "button" : "div";
+  return `<div class="lr-wrap"><${tag} ${attrs ? `type="button" ${attrs}` : ""} class="lead-row co-row">${leadAvatar({ company: name, company_logo: logo })}
+    <span class="lr-main"><b>${esc(name)}</b><small>${esc(sub)}</small>${acts || ""}</span><span class="lr-tags">${pill || ""}</span>${attrs ? '<span class="lr-go" aria-hidden="true">›</span>' : ""}</${tag}></div>`;
 }
 // Page numbers: first, last, and the pages around the current one.
 function leadPager(pages) {
@@ -1256,29 +1268,19 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   const k = e.target.dataset.k; pxKeepSize(); pxTakeChips(); render(); $(`px-in-${k}`)?.focus();
 });
-function pxLeadPills(l, code) {
-  const out = [];
-  if (l.waiting) out.push(`<span class="px-pill warn">Needs a contact</span>`);
-  const src = l.source === "search" ? `Search ${pxDm(l.at)}` : l.source === "post" ? "From a post" : pxSrc[l.source] || "";
-  if (src && l.source !== "match") out.push(`<span class="px-pill${l.source === "post" ? " post" : ""}">${esc(src)}</span>`);
-  if (!l.waiting && l.lead && l.has_email) out.push(`<span class="px-pill run">First email from ${esc(code)}</span>`);
-  if (!l.waiting && !l.lead) out.push(`<span class="px-pill">Later angle</span>`);
-  if (l.also.length) out.push(`<span class="px-pill">Also on ${esc(pxList(l.also))}</span>`);
-  return out.join("");
-}
 function pxLeadsTab(p, st) {
   const leads = S.pb?.play_leads?.[p.code] || [], total = st.leads + (st.waiting || 0);
   const SRC = { you: "Added by you", agent: "Suggested by the agent", lead: "From a lead", start: "Starting list" };
-  const acc = p.accounts.map((a) => `<div class="px-row"><span class="px-m"><b>${esc(a.name)}</b><small>${esc([a.city, SRC[a.source] || "", a.state === "suggested" ? "not searched until you approve" : a.stage === "In Leads" ? "in Leads" : "searched by name on its turn"].filter(Boolean).join(" · "))}</small>
-      ${a.state === "suggested" ? `<span class="px-acts"><button type="button" class="px-em" data-act="px-acc" data-code="${esc(p.code)}" data-op="approve" data-name="${esc(a.name)}" data-busy="…">Approve</button><button type="button" class="px-em px-del" data-act="px-acc" data-code="${esc(p.code)}" data-op="remove" data-name="${esc(a.name)}" data-busy="…">Remove</button></span>` : `<span class="px-acts"><button type="button" class="px-em px-del" data-act="px-acc" data-code="${esc(p.code)}" data-op="remove" data-name="${esc(a.name)}" data-busy="…">Remove</button></span>`}</span>
-      <span class="px-pill${a.stage === "In Leads" ? " ok" : a.state === "suggested" ? " run" : ""}">${esc(a.stage)}</span></div>`).join("");
+  const acc = p.accounts.map((a) => companyRow(a.name, [a.city, SRC[a.source] || "", a.state === "suggested" ? "not searched until you approve" : a.stage === "In Leads" ? "in Leads" : "searched by name on its turn"].filter(Boolean).join(" · "),
+      `<span class="px-pill${a.stage === "In Leads" ? " ok" : a.state === "suggested" ? " run" : ""}">${esc(a.stage)}</span>`,
+      `<span class="px-acts">${a.state === "suggested" ? `<button type="button" class="px-em" data-act="px-acc" data-code="${esc(p.code)}" data-op="approve" data-name="${esc(a.name)}" data-busy="…">Approve</button>` : ""}<button type="button" class="px-em px-del" data-act="px-acc" data-code="${esc(p.code)}" data-op="remove" data-name="${esc(a.name)}" data-busy="…">Remove</button></span>`)).join("");
   const addForm = `<form class="px-addacc" id="px-accform" data-code="${esc(p.code)}"><input id="px-acc-name" maxlength="120" placeholder="Company name" autocomplete="off" enterkeyhint="done"><input id="px-acc-city" maxlength="60" placeholder="City" autocomplete="off"><button type="submit" class="px-btn pri">Add</button></form>`;
-  const rows = leads.map((l) => `<button type="button" class="px-row" data-act="px-lead" data-id="${l.id}" data-svc="${esc(l.service)}"><span class="px-m"><b>${esc(l.company)}</b><small>${esc([l.contact, l.title].filter(Boolean).join(" · ") || "Contact being found")}</small><span class="px-chips">${pxLeadPills(l, p.code)}</span></span><span class="px-chev">›</span></button>`).join("");
+  const rows = leadRowsAnywhere(leads);
   const named = p.kind === "owner" || p.accounts.length
-    ? `<div class="px-phase">Named accounts · ${p.accounts.length}</div><p class="px-hint">${p.kind === "owner" ? "The companies you chose. The owner of each is looked up by name first, on this play's turn." : "Companies you chose for this play. Each is looked up by name first, on the play's turn."}</p><div>${acc}</div>${p.kind === "owner" ? addForm : ""}`
+    ? `<div class="px-phase">Named accounts · ${p.accounts.length}</div><p class="px-hint">${p.kind === "owner" ? "The companies you chose. The owner of each is looked up by name first, on this play's turn." : "Companies you chose for this play. Each is looked up by name first, on the play's turn."}</p><div class="lead-rows">${acc}</div>${p.kind === "owner" ? addForm : ""}`
     : `<p class="px-hint">This play also looks up your named accounts (Leads › Named accounts) for its job titles.</p>`;
   return `${named}
-    <div class="px-phase">Leads in this play · ${total}</div><div>${rows || `<p class="px-hint">No leads on ${esc(p.code)} yet. Its search brings them on its turn.</p>`}</div>
+    <div class="px-phase">Leads in this play · ${total}</div>${rows || `<p class="px-hint">No leads on ${esc(p.code)} yet. Its search brings them on its turn.</p>`}
     ${total > leads.length ? `<p class="px-hint">Showing ${leads.length} of ${total}. All of them are in Leads.</p>` : ""}`;
 }
 function pxPostState(x) {
@@ -1299,7 +1301,7 @@ function pxPostsTab(p) {
     ${rest.map((x) => `<div class="px-row"><span class="px-m"><b>${esc(x.title)}</b><small>${esc([x.scheduled_at ? pxDayLong(x.scheduled_at) : "", fmt(x).toLowerCase()].filter(Boolean).join(" · "))}</small></span>${pxPostState(x)}</div>`).join("")}
     ${!posts.length ? `<p class="px-hint">No posts on ${esc(p.code)} yet. Posts about its topics are placed here.</p>` : ""}
     <div class="px-phase">People who engaged</div>
-    ${leads.map((l) => `<button type="button" class="px-row" data-act="px-lead" data-id="${l.id}" data-svc="${esc(l.service)}"><span class="px-m"><b>${esc([l.contact, l.company].filter(Boolean).join(" · "))}</b><small>${esc(posts.find((x) => x.id === l.detail)?.title ? `Engaged with “${posts.find((x) => x.id === l.detail).title}”` : `Added ${pxDay(l.at)}`)}</small></span><span class="px-pill post">Now ${l.lead ? "an " + esc(p.code) + " lead" : "on " + esc(p.code)}</span></button>`).join("")}
+    ${leadRowsAnywhere(leads)}
     ${!leads.length ? `<p class="px-hint">People who comment on this play's posts on Facebook and Instagram are added to Leads › To review on their own, with what they wrote. Likes are never listed by any platform, only counted.</p>` : ""}
     <button type="button" class="pb-addline" data-act="px-engaged" data-code="${esc(p.code)}">Add someone by hand (e.g. from your own LinkedIn)</button>`;
 }

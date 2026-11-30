@@ -2607,3 +2607,9 @@ html body .pb-sday { white-space: normal; line-height: 1.25; padding: 5px 6px; }
 /* A lead who commented on our post: what they wrote (sir, 29 Nov) */
 .lead-card .lc-why { margin: 0; padding: 10px 12px; border-radius: 12px; background: #eef3fe; color: #1e3a8a; font-size: 13.5px; line-height: 1.45; }
 .lead-card .lc-why a { font-weight: 600; color: #2563eb; }
+/* Leads and companies inside a play or Named accounts use the Leads page's row (sir, 30 Nov), flush with the page. */
+.pbx .lead-rows { border-top: 0; }
+.pbx .lead-row { padding-left: 0; padding-right: 0; }
+.pbx .lead-row .px-acts { margin-top: 6px; }
+.na-row { gap: 0; }
+.na-row .px-acts { padding: 0 0 10px 52px; }
