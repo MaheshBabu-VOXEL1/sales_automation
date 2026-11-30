@@ -655,6 +655,7 @@ def prompt(context, history, text):
             "(Instagram, Facebook, a newspaper): read EVERY screenshot, and for each one add the developer or builder company (the company launching it, "
             "never the agency, the bank or a portal), the project's name and its city, and seen_in (e.g. 'an Instagram ad'). Skip a screenshot whose company "
             "you cannot read clearly and say which. Reply with the list of companies and projects you added. "
+            "For screenshots of ads or launches ALWAYS use add_named_account, never add_account: a developer launching a project is a named account, not a lead on a play. "
             "remove_account {play, company} (the name as listed, or the start of it), "
             "assign_play {play, seller} (seller by first name, or 'none'), add_seller {name, email, title}, "
             "set_seller {seller, state: warming|ready|paused, title, signature, phone, linkedin, daily_max}, "
