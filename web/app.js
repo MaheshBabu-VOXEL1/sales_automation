@@ -198,6 +198,33 @@ const SOCIAL = ["LinkedIn", "Instagram", "Facebook"];
 const draftText = (i) => S.open[i.id] && i.body ? `<div class="draft">${esc(i.body)}</div>${i.kind === "content" && SOCIAL.includes(i.channel) ? `<figure><img width="270" height="270" loading="lazy" src="/api/growth/graphics/${i.id}.svg?revision=${i.revision}" alt="Editable graphic-card draft preview"><figcaption class="note">Original graphic-card layout draft; review alongside the caption.</figcaption></figure>` : ""}` : "";
 
 /* ---------- top bar and sidebar ---------- */
+// Breadcrumbs next to the logo (sir, 30 Nov: "so that I know where I am"): section › page › the open item.
+// Every step but the last is a link back to it.
+function crumbs(sec) {
+  const name = (list, id) => (list.find(([x]) => x === id) || [])[1] || "";
+  const trail = [];
+  if (S.page === "approvals") trail.push(["Waiting for you"]);
+  else if (S.page === "outlook") trail.push(["Outlook"]);
+  else if (S.page === "addlead") trail.push(["Add a lead"]);
+  else if (S.page === "team") {
+    trail.push(["Playbook", 'data-view="playbook"'], ["Sales team", S.teamOpen ? 'data-view="playbook" data-sub="team"' : null]);
+    const p = S.teamOpen && (S.pb?.sellers || []).find((x) => x.id === S.teamOpen); if (p) trail.push([p.name]);
+  } else {
+    const sub = subOf();
+    trail.push([name(SECTIONS, sec), sub ? `data-view="${sec}"` : null]);
+    if (sub) trail.push([name(SUBS[sec], sub), `data-view="${sec}" data-sub="${sub}"`]);
+    let item = "";
+    if (sec === "playbook" && sub === "plays" && S.pbPlay) item = S.pbPlay;
+    else if (sec === "playbook" && sub === "leads" && S.leadOpen) { const l = mergedLeads().find((x) => x.id === S.leadOpen); item = l ? l.contact_name || l.company : ""; }
+    else if (sec === "playbook" && sub === "accounts" && S.companyOpen) item = S.companyOpen;
+    else if (sec === "playbook" && sub === "team" && S.teamOpen) item = (S.pb?.sellers || []).find((x) => x.id === S.teamOpen)?.name || "";
+    else if (sec === "events" && S.evOpen) item = (S.pb?.events || []).find((e) => e.id === S.evOpen)?.name || "";
+    if (item) trail.push([item]);
+  }
+  return `<span class="bc">${trail.map(([label, attrs], i) => i < trail.length - 1 && attrs
+    ? `<button type="button" class="bc-a" ${attrs}>${esc(label)}</button><span class="bc-sep" aria-hidden="true">›</span>`
+    : i < trail.length - 1 ? `<span class="bc-a">${esc(label)}</span><span class="bc-sep" aria-hidden="true">›</span>` : `<span class="bc-now">${esc(label)}</span>`).join("")}</span>`;
+}
 function topbar() {
   const goal = SERVICES.reduce((a, s) => a + settings(s.id).goal, 0);
   const won = SERVICES.reduce((a, s) => a + wonCount(s.id), 0);
@@ -213,7 +240,7 @@ function topbar() {
     + (SUBS[id] || []).map(([sid, sl]) => `<button type="button" class="sec sub" data-view="${id}" data-sub="${sid}" aria-current="${S.page === "service" && section() === id && subOf() === sid ? "page" : "false"}">${sl}${tick}</button>`).join("")).join("");
   const sec = section();
   S.feedTarget = "all";  // the menu has no offering picker; every post shows its offering
-  $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : S.page === "outlook" ? "Outlook" : S.page === "addlead" ? "Add a lead" : S.page === "team" ? "Sales team" : esc(subOf() ? (SUBS[sec].find(([id]) => id === subOf()) || [])[1] : SECTIONS.find(([id]) => id === sec)[1]);
+  $("tb-title").innerHTML = crumbs(sec);
   $("drawer").hidden = $("veil").hidden = !S.menu;
   $("tb-add").hidden = S.page !== "service";
   $("tb-add").setAttribute("aria-label", { content: "Add posts", leads: "Add a company", accounts: "Add a named account", emails: "Write an email", plan: "Add an action" }[sec] || "Add");
@@ -1378,8 +1405,6 @@ function playbookPage() {
   if (S.review) return pbReview();
   const pb = S.pb || { plays: [], feed: [] }, waiting = pbWaiting();
   const tab = S.pbTab === "wait" ? "wait" : "plays";
-  const goalRule = (pb.rules || []).find((r) => r.key === "goal_projects");
-  const goal = Number(goalRule?.value) || SERVICES.reduce((a, x) => a + settings(x.id).goal, 0), won = SERVICES.reduce((a, x) => a + wonCount(x.id), 0);
   const n = { wait: waiting.length, plays: pb.plays.length };
   const chips = (tab === "wait" ? [["wait", "To approve"]] : PB_TABS).map(([id, label]) => `<button type="button" data-act="pb-tab" data-tab="${id}" aria-pressed="${tab === id}">${label}${n[id] ? `<span>${n[id]}</span>` : ""}</button>`).join("");
   let body = "";
@@ -1396,11 +1421,6 @@ function playbookPage() {
   // No tab bar for the plays: one tab is no choice (sir, 30 Nov). The top bar already says Playbook.
   return `<div class="rf em pb-page">${tab === "wait" ? `<header class="rf-top"><nav class="own-seg" aria-label="Playbook">${chips}</nav></header>` : ""}
     <div class="pb">${revBtn}
-    ${tab !== "plays" || S.pbPlay ? "" : S.goalEdit ? `<section class="pb-goal pb-goal-edit"><form class="pb-goalf" id="pb-goalf"><span class="pb-goalq">Projects to win this quarter</span>
-        <span class="pb-gstep"><button type="button" data-act="pb-goal-step" data-d="-1" aria-label="One less" ${S.goalDraft <= 1 ? "disabled" : ""}>−</button><b id="pb-goalv" aria-live="polite">${S.goalDraft}</b><button type="button" data-act="pb-goal-step" data-d="1" aria-label="One more" ${S.goalDraft >= 99 ? "disabled" : ""}>+</button></span>
-        <span class="pb-goalbtns"><button type="button" class="pb-goalx" data-act="pb-goal">Cancel</button><button type="submit" class="pb-goalok">Save</button></span></form></section>`
-      : `<div class="pb-won"><span><b>${won}</b> won${goal ? ` of ${goal}` : ""} this quarter</span>${goal ? `<i class="pb-wonbar"><i style="width:${Math.min(100, Math.round(100 * won / goal))}%"></i></i>` : ""}
-        <button type="button" class="pb-link" data-act="pb-goal">${goal ? "Goal" : "Set a goal"}</button><button type="button" class="pb-link" data-act="pb-rules">Rules</button></div>`}
     ${add}${rules}${body}
   </div></div>`;
 }
@@ -3632,7 +3652,7 @@ async function act(el) {
   if (d.close) { $(d.close).close(); return; }
   if (d.sel) { S.page = "service"; S.sel = d.sel; S.lead = null; S.q = ""; S.lf = "active"; S.openPost = null; render(); return; }
   if (d.contentStep) { S.contentStep = d.contentStep; render(); return; }
-  if (d.view) { S.review = false; S.menu = false; S.page = "service"; S.view = d.view; S.sub = d.sub || null; S.subTab = d.tab || null; S.companyOpen = null; if (d.lf) S.lf = d.lf; if (d.view === "playbook") { S.pbPlay = null; S.pbTab = "plays"; } S.lead = null; S.leadOpen = null; S.leadTools = false; S.pbOpen = null; S.outOpen = null; window.scrollTo({ top: 0 }); render(); return; }
+  if (d.view) { S.review = false; S.menu = false; S.page = "service"; S.view = d.view; S.sub = d.sub || null; S.subTab = d.tab || null; S.companyOpen = null; S.evOpen = null; S.teamOpen = null; if (d.lf) S.lf = d.lf; if (d.view === "playbook") { S.pbPlay = null; S.pbTab = "plays"; } S.lead = null; S.leadOpen = null; S.leadTools = false; S.pbOpen = null; S.outOpen = null; window.scrollTo({ top: 0 }); render(); return; }
   if (d.goto) { const [sid, lid] = d.goto.split(":"); openLead(sid, Number(lid)); return; }
   if (d.lead) { openLead(S.sel, Number(d.lead)); return; }
   if (d.lf) { S.lf = d.lf; S.leadPage = 1; render(); return; }
@@ -3871,11 +3891,8 @@ async function act(el) {
     case "pb-review": S.review = true; S.revSkip = []; S.revTotal = pbWaiting().filter((w) => !w.c).length; window.scrollTo({ top: 0 }); render(); return;
     case "pb-review-end": S.review = false; S.revSkip = []; S.revTotal = 0; render(); return;
     case "pb-review-skip": S.revSkip = [...(S.revSkip || []), d.key]; window.scrollTo({ top: 0 }); render(); return;
-    case "pb-goal": {
-      const r = (S.pb?.rules || []).find((x) => x.key === "goal_projects");
-      S.goalEdit = !S.goalEdit; S.goalDraft = Number(r?.value) || 4; render(); return;
-    }
-    case "pb-goal-step": S.goalDraft = Math.min(99, Math.max(1, (S.goalDraft || 4) + Number(d.d))); render(); return;
+    // Rules (with the quarter's goal) open from the menu (sir, 30 Nov).
+    case "pb-rules-open": S.menu = false; S.page = "service"; S.view = "playbook"; S.sub = "plays"; S.pbPlay = null; S.pbTab = "plays"; S.pbRules = true; S.pbAdd = null; window.scrollTo({ top: 0 }); render(); return;
     case "pb-rules": S.pbRules = !S.pbRules; S.pbAdd = null; S.pbRuleEdit = null; render(); return;
     case "pb-open": S.pbOpen = S.pbOpen === d.key ? null : d.key; render(); return;
     case "pb-play": S.pbPlay = d.code; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); render(); return;
@@ -4291,12 +4308,6 @@ $("editor-form").addEventListener("submit", async (e) => {
   }
 });
 document.addEventListener("submit", async (e) => {
-  if (e.target.id === "pb-goalf") {
-    e.preventDefault();
-    const value = String(Math.min(99, Math.max(1, S.goalDraft || 4)));
-    await run(async () => { S.pb = await api("/api/playbook/rules", { method: "POST", body: JSON.stringify({ key: "goal_projects", value }) }); S.goalEdit = false; }, null).catch(() => {});
-    return;
-  }
   if (e.target.id === "pb-rulef") {
     e.preventDefault();
     const value = $("pb-rulein").value.trim(); if (!value && e.target.dataset.key !== "pauses") return;

@@ -2643,3 +2643,9 @@ html body .pb-sday { white-space: normal; line-height: 1.25; padding: 5px 6px; }
 .ev-cell.has { background: var(--x-blue-soft, #eef3fe); }
 .ev-cell.has b { font-weight: 700; }
 .ev-cell i { position: absolute; bottom: 4px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--x-blue, #2563eb); }
+/* Breadcrumbs in the top bar (sir, 30 Nov): earlier steps small and grey, tappable; where you are in the title style. */
+html body .topbar .tb-title .bc { display: flex; align-items: baseline; min-width: 0; overflow: hidden; }
+.topbar .tb-title .bc-a { flex: 0 1 auto; min-width: 0; max-width: 8.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; font: inherit; font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--x-muted, #71717a); cursor: pointer; }
+.topbar .tb-title button.bc-a:hover { color: var(--x-ink, #18181b); text-decoration: underline; }
+.topbar .tb-title .bc-sep { flex: none; margin: 0 6px; font-size: 15px; font-weight: 400; color: var(--x-faint, #a1a1aa); }
+.topbar .tb-title .bc-now { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
