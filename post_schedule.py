@@ -129,6 +129,24 @@ def replan_once(db, run):
     return len(ids)
 
 
+def next_free_slot(db, run, post_id, now=None):
+    """The first free posting slot from an hour from now (09:00, 12:00, 15:00, 18:00 IST; at most PER_DAY a day,
+    MIN_GAP from any other post), for a post whose time has passed (sir, 30 Nov: approving it said "choose a time")."""
+    import growth
+    now = now or datetime.now(timezone.utc)
+    taken = [datetime.fromisoformat(r["scheduled_at"]).astimezone(growth.IST) for r in run(db,
+             "SELECT id, scheduled_at FROM own_posts WHERE scheduled_at<>'' AND state IN ('draft','approved') AND scheduled_at>? AND id<>?",
+             (now.isoformat(timespec="seconds"), post_id))]
+    start, day = (now + EARLIEST_GAP).astimezone(growth.IST), now.astimezone(growth.IST).date()
+    for _ in range(366):
+        for hour in SLOT_HOURS:
+            t = datetime(day.year, day.month, day.day, hour, tzinfo=growth.IST)
+            if t >= start and len([x for x in taken if x.date() == day]) < PER_DAY and all(abs(x - t) >= MIN_GAP for x in taken):
+                return t.astimezone(timezone.utc).isoformat(timespec="seconds")
+        day += timedelta(days=1)
+    return None
+
+
 def compact_once(db, run, now=None):
     """Once (sir, 26 Nov: "they are still showing December, January"): every post not yet posting whose time Gemini
     picked (drafts and approved posts) moves forward, in its order, into the first free slots: 09:00, 12:00, 15:00

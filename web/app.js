@@ -2986,7 +2986,9 @@ async function ownAct(d) {
       return;
     }
     case "own-ad-stop": await run(() => api(`/api/growth/own-posts/${p.id}/ad/stop`, { method: "POST" }), "Ad stopped.").catch(() => {}); return;
-    case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }), null).then(() => window.scrollTo({ top: 0 })).catch(() => {}); return;
+    case "own-approve": await run(() => api(`/api/growth/own-posts/${p.id}/approve`, { method: "POST", body: body() }),
+      (out) => out?.moved_to ? `Its time had passed, so it posts at the next free slot: ${new Date(out.moved_to).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST.` : null)
+      .then(() => window.scrollTo({ top: 0 })).catch(() => {}); return;
     case "own-unapprove": await run(() => api(`/api/growth/own-posts/${p.id}/unapprove`, { method: "POST", body: body() }), "Moved back to To review. It won't be posted.").catch(() => {}); return;
     case "own-reject-cancel": S.ownDeleting = null; render(); return;
     case "own-sort": S.ownSort = d.sort; render(); return;
