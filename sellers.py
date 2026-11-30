@@ -215,6 +215,38 @@ def seller_for_lead(db, run, lead_id):
     return get(db, run, sid) if sid else None
 
 
+def sellers_for_leads(db, run, lead_ids):
+    """seller_for_lead for many leads at once (the email previews; sir, 30 Nov: the app got slow): the same answer,
+    in a handful of queries instead of several per lead."""
+    ids = sorted({int(x) for x in lead_ids if x is not None})
+    if not ids:
+        return {}
+    marks = ",".join("?" * len(ids))
+    first = {}
+    try:
+        for r in run(db, f"""SELECT g.lead_id, q.sender FROM outlook_queue q JOIN growth_items g ON g.id=q.item_id
+                             WHERE g.lead_id IN ({marks}) AND q.sender>? AND q.state IN ('accepted', 'sending', 'queued', 'uncertain') ORDER BY q.created_at""",
+                     (*ids, ACCOUNT_BASE)).fetchall():
+            first.setdefault(r["lead_id"], seller_of_account(r["sender"]))
+    except Exception:
+        pass
+    everyone = {r["id"]: dict(r) for r in run(db, "SELECT * FROM pb_sellers").fetchall()}
+    import play_engine
+    import playbook
+    leads = [dict(r) for r in run(db, f"SELECT * FROM leads WHERE id IN ({marks})", tuple(ids)).fetchall()]
+    lists = play_engine.lead_lists(db, run, leads, playbook._play_rows(db, run), set(playbook.choosing(db, run))) if leads else {}
+    owners = play_sellers(db, run)
+    out = {}
+    for lead in leads:
+        if lead["id"] in first:
+            out[lead["id"]] = everyone.get(first[lead["id"]])
+            continue
+        leading = next((x for x in lists.get(lead["id"], []) if x["lead"]), None)
+        sid = owners.get(leading["code"]) if leading else None
+        out[lead["id"]] = everyone.get(sid) if sid else None
+    return out
+
+
 def _count(db, run, sql, args):
     try:
         return run(db, sql, args).fetchone()["n"]

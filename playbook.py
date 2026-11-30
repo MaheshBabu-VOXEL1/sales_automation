@@ -78,6 +78,7 @@ def init(db, run, identity):
         run(db, "ALTER TABLE playbook_rules ADD COLUMN on_ INTEGER NOT NULL DEFAULT 1")
     for r in RULES:
         if not run(db, "SELECT key FROM playbook_rules WHERE key=?", (r["key"],)).fetchone():
+            _STORED.clear()
             run(db, "INSERT INTO playbook_rules (key, label, value, asked, updated_at) VALUES (?, ?, ?, '', ?)", (r["key"], r["label"], r["value"], stamp()))
     run(db, f"""CREATE TABLE IF NOT EXISTS agent_messages (
         id {identity} PRIMARY KEY, role TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL)""")
@@ -295,8 +296,20 @@ def messages(db, run, limit=60):
     return [dict(r) for r in reversed(got)]
 
 
+# The rules are read about ten times while the app opens; on the live database each read is a round trip (sir, 30 Nov:
+# "super slow"). They are kept for one second per connection, and forgotten the moment a rule is changed.
+_STORED = {}
+
+
 def _stored(db, run):
-    return {r["key"]: dict(r) for r in run(db, "SELECT key, value, on_ FROM playbook_rules").fetchall()}
+    import time as _time
+    hit = _STORED.get(id(db))
+    if hit and hit[0] is db and _time.monotonic() - hit[1] < 1.0:
+        return hit[2]
+    out = {r["key"]: dict(r) for r in run(db, "SELECT key, value, on_ FROM playbook_rules").fetchall()}
+    _STORED.clear()  # one connection at a time is enough
+    _STORED[id(db)] = (db, _time.monotonic(), out)
+    return out
 
 
 def rules(db, run):
@@ -421,10 +434,10 @@ def send_rules(db, run):
             "cap": rule_int(db, run, "send_cap", 5), "no_clients_cold": r["no_clients_cold"]["on"]}
 
 
-def signature_block(db, run, seller=None):
+def signature_block(db, run, seller=None, rule_rows=None):
     """The signature under an email, as lines; **...** marks bold (name and company). A seller's comes from their profile,
     the main mailbox's from your Signature rules; the company and what-we-do lines are shared (sir, 30 Nov)."""
-    source = rules(db, run) if db is not None else RULES  # no database: the defaults
+    source = rule_rows if rule_rows is not None else rules(db, run) if db is not None else RULES  # no database: the defaults
     r = {x["key"]: x["value"].strip() for x in source if x["area"] == "Signature"}
     if seller:
         name, title, phone = seller.get("name", ""), seller.get("title", ""), seller.get("phone", "")
@@ -477,6 +490,7 @@ def set_rule(db, run, payload):
             raise ValueError("This is a setting: change its value instead.")
         if not isinstance(payload["on"], bool):
             raise ValueError("Switch the rule on or off.")
+        _STORED.clear()
         run(db, "UPDATE playbook_rules SET on_=?, updated_at=? WHERE key=?", (int(payload["on"]), stamp(), key))
         add_note(db, run, {"kind": "said", "text": f"Rule {'switched on' if payload['on'] else 'switched off'}: {r['label']}"})
         return snapshot(db, run)
@@ -484,6 +498,7 @@ def set_rule(db, run, payload):
     if not isinstance(value, str) or len(value) > 600 or (not value.strip() and r["kind"] != "pauses"):
         raise ValueError("Write the rule (up to 600 characters).")
     value = _check_value(r, value.strip())
+    _STORED.clear()
     run(db, "UPDATE playbook_rules SET value=?, updated_at=? WHERE key=?", (value, stamp(), key))
     add_note(db, run, {"kind": "said", "text": f"Rule changed: {r['label']} → {value or '(none)'}"})
     return snapshot(db, run)

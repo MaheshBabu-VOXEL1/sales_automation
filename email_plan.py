@@ -64,7 +64,14 @@ def plans(db, run, now=None):
         queued = {}
     rows = run(db, """SELECT g.id, g.lead_id, g.body, g.state, g.updated_at, l.country FROM growth_items g LEFT JOIN leads l ON l.id=g.lead_id
                       WHERE g.kind='outreach' AND g.channel='Email' AND g.state IN ('pending', 'approved', 'done') AND g.body<>''""").fetchall()
-    seller_of, out = {}, {}
+    rows = [dict(r) for r in rows]
+    seller_of = sellers.sellers_for_leads(db, run, [r["lead_id"] for r in rows if r["lead_id"] is not None])
+    rule_rows, sig_of, out = playbook.rules(db, run), {}, {}
+    def sig(seller):
+        key = seller["id"] if seller else 0
+        if key not in sig_of:
+            sig_of[key] = playbook.signature_block(db, run, seller, rule_rows)
+        return sig_of[key]
     for r in rows:
         q = queued.get(r["id"])
         country = r["country"]
@@ -74,12 +81,8 @@ def plans(db, run, now=None):
         if q and q["state"] in ("accepted", "sending", "uncertain"):
             body, zone = q["body"], q["timezone"]  # already handed to Outlook: exactly what went
         else:
-            if r["lead_id"] not in seller_of:
-                try:
-                    seller_of[r["lead_id"]] = sellers.seller_for_lead(db, run, r["lead_id"]) if r["lead_id"] is not None else None
-                except Exception:
-                    seller_of[r["lead_id"]] = None
-            body = outlook.with_signature(db, run, r["body"], seller_of[r["lead_id"]])
+            seller = seller_of.get(r["lead_id"])
+            body = outlook.with_signature(db, run, r["body"], seller, sig(seller))
             zone = (q or {}).get("timezone") if q and q["state"] == "queued" else playbook.COUNTRY_TZ.get(str(country or "").strip().lower(), "")
         plan = {"body": body, "zone": zone, "at": "", "when": "", "status": "", "tile": None}
         if r["state"] == "done":

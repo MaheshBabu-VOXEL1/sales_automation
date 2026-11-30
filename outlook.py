@@ -234,10 +234,11 @@ def queue(api, payload):
     return {"message": "Queued for 09:00–17:00 weekdays in the recipient's timezone. Pause controls apply."}
 
 
-def with_signature(db, run, body, seller=None):
-    """The signature goes under "Kind regards," in every email, once: the seller's, or yours for the main mailbox."""
+def with_signature(db, run, body, seller=None, sig=None):
+    """The signature goes under "Kind regards," in every email, once: the seller's, or yours for the main mailbox.
+    `sig` may be given when it was already built (the previews build each seller's once)."""
     import playbook
-    sig = playbook.signature_block(db, run, seller)
+    sig = playbook.signature_block(db, run, seller) if sig is None else sig
     if sig:
         if sig in body:
             return body

@@ -1459,23 +1459,30 @@ function pbRulesView(pb) {
 // LinkedIn route (27 Nov 2026): leads with no email or phone but real potential. LinkedIn has no messaging API,
 // so each note is one tap: it opens their profile and copies the text; the step is recorded here.
 const LI_STEP = { to_connect: "To connect", request_sent: "Request sent", connected: "Connected", talking: "Talking", moved: "Moved to email", dropped: "Dropped" };
-function pbLinkedinList(only) {
+// Outreach › LinkedIn (sir, 30 Nov: "shit design", "super slow"): each person in the standard lead row (photo, name,
+// title · company, how to reach them); a tap shows that person's one or two actions under the row; an action updates
+// the list in place instead of reloading the whole app.
+const LI_EMPTY = { to_connect: "Nobody to connect with today. Approved leads with a LinkedIn profile, and leads with no email or phone but a profile, appear here each day.",
+  request_sent: "No requests waiting for an answer. When you send one from To connect, it waits here until they accept.",
+  talking: "Nobody connected yet. When a request is accepted, they come here so you can like their posts." };
+function pbLinkedinList(only, tab = "to_connect") {
   const li = S.pb?.linkedin || { items: [], waiting: 0, cap: 0 }, list = only || li.items.filter((x) => !["moved", "dropped"].includes(x.stage));
-  const why = (x) => (x.why || "").split(", ").filter((w) => w && w !== x.contact_title).join(" · ");
-  const row = (x) => {
-    const open = S.liOpen === x.lead_id, play = S.pb?.lead_plays?.[String(x.lead_id)], step = x.stage;
-    const link = (stage, label) => `<button type="button" class="pb-link" data-act="li-step" data-id="${x.lead_id}" data-step="${stage}" data-busy="…">${label}</button>`;
-    const main = (attrs, label) => `<button type="button" class="pb-btn pri pb-act" ${attrs} data-busy="…">${label}</button>`;
-    let body = "";
-    if (open && step === "to_connect") body = `<div class="pb-actrow">${link("skipped", "Skip")}${main(`data-act="li-open" data-id="${x.lead_id}"`, "Connect")}</div><p class="pb-hint">Opens their profile. Tap Connect there and send it without a note.</p>`;
-    else if (open && step === "request_sent") body = `<div class="pb-actrow">${link("dropped", "No answer")}${main(`data-act="li-step" data-id="${x.lead_id}" data-step="connected"`, "Accepted")}</div>`;
-    else if (open) body = `<div class="pb-actrow">${link("dropped", "Remove")}${main(`data-act="li-like" data-id="${x.lead_id}"`, "Like their posts")}</div><p class="pb-hint">Opens their recent posts. Like one or two; no messages from here.</p>`;
-    const sub = [x.contact_title, x.country].filter(Boolean).join(" · "), w = why(x);
-    return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="li-row" data-id="${x.lead_id}" aria-expanded="${open}"><span class="pb-ic">${pbSvg("lead")}</span><span class="pb-rm"><b>${esc(x.contact_name || "Someone")} · ${esc(x.company)}</b><small>${esc(sub)}${w ? ` · ${esc(w)}` : ""}</small></span>${play ? `<span class="pb-pill">${esc(play)}</span>` : `<span class="pb-chev">›</span>`}</button>${body ? `<div class="pb-body">${body}</div>` : ""}</div>`;
-  };
   if (li.error) return `<p class="pb-empty">The LinkedIn list couldn't be loaded. ${esc(li.error)}</p>`;
-  return `<p class="pb-hint" style="margin:4px 0 6px">From your own LinkedIn: connect, then like their posts. No messages. Up to ${li.cap} new requests a day${li.waiting ? `; ${li.waiting} more wait for the next days` : ""}. </p>`
-    + (list.length ? list.map(row).join("") : `<p class="pb-empty">No one here right now.</p>`);
+  const act = (attrs, label, pri) => `<button type="button" class="${pri ? "pb-btn pri" : "pb-btn"} li-btn" ${attrs} data-busy="…">${label}</button>`;
+  const row = (x) => {
+    const open = S.liOpen === x.lead_id, step = x.stage, id = x.lead_id;
+    const base = mergedLeads().find((l) => l.id === id) || { id, service: x.service, company: x.company, contact_name: x.contact_name, contact_title: x.contact_title, contact_linkedin: x.contact_linkedin, country: x.country };
+    const line = leadRow(base).replace(`data-lopen="${id}"`, `data-act="li-row" data-id="${id}" aria-expanded="${open}"`);
+    const why = (x.why || "").split(", ").filter((w) => w && w !== x.contact_title)[0] || "";
+    const actions = !open ? "" : step === "to_connect"
+      ? `<div class="li-acts">${act(`data-act="li-step" data-id="${id}" data-step="skipped"`, "Skip")}${act(`data-act="li-open" data-id="${id}"`, "Connect", true)}</div><p class="li-tip">Opens their profile. Tap Connect there and send it without a note.${why ? ` Why them: ${esc(why)}.` : ""}</p>`
+      : step === "request_sent"
+        ? `<div class="li-acts">${act(`data-act="li-step" data-id="${id}" data-step="dropped"`, "No answer")}${act(`data-act="li-step" data-id="${id}" data-step="connected"`, "They accepted", true)}</div>`
+        : `<div class="li-acts">${act(`data-act="li-step" data-id="${id}" data-step="dropped"`, "Remove")}${act(`data-act="li-like" data-id="${id}"`, "Like their posts", true)}</div><p class="li-tip">Opens their recent posts. Like one or two; no messages from here.</p>`;
+    return `<div class="li-item${open ? " open" : ""}">${line}${actions}</div>`;
+  };
+  const head = tab === "to_connect" ? `<p class="li-head">${li.cap ? `${list.length} today · up to ${li.cap} a day${li.waiting ? ` · ${li.waiting} more on the next days` : ""}` : ""}</p>` : "";
+  return head + (list.length ? `<div class="lead-rows li-rows">${list.map(row).join("")}</div>` : `<p class="pb-empty">${esc(LI_EMPTY[tab] || LI_EMPTY.to_connect)}</p>`);
 }
 // ---------- Clients, Visibility, Events (27 Nov 2026) ----------
 const pbClientOf = (itemId) => { const cid = S.pb?.client_updates?.[String(itemId)]; return cid ? (S.pb.clients || []).find((c) => c.id === cid) : null; };
@@ -1997,7 +2004,7 @@ function emailsPage() {
     const stages = [["to_connect", "To connect"], ["request_sent", "Requested"], ["talking", "Connected"]];
     const inStage = (st) => li.filter((x) => st === "talking" ? ["connected", "talking"].includes(x.stage) : x.stage === st);
     const [t, tabs] = subTabs(stages.map(([id, label]) => [id, label, inStage(id).length]), "to_connect");
-    return subPage("emails", tabs, pbLinkedinList(inStage(t)));
+    return subPage("emails", tabs, pbLinkedinList(inStage(t), t));
   }
   if (sub === "whatsapp") {
     const [t, tabs] = subTabs([["todo", "To message", waTodo.length], ["done", "Messaged"]], "todo");
@@ -3978,13 +3985,15 @@ async function act(el) {
     }
     case "ph-row": S.phOpen = S.phOpen === d.key ? null : d.key; render(); return;
     case "li-row": S.liOpen = S.liOpen === Number(d.id) ? null : Number(d.id); render(); return;
-    case "li-step": await run(async () => { S.pb = await api(`/api/playbook/linkedin/${d.id}`, { method: "POST", body: JSON.stringify({ stage: d.step }) }); }, null).catch(() => {}); return;
+    case "li-step": try { S.pb = await api(`/api/playbook/linkedin/${d.id}`, { method: "POST", body: JSON.stringify({ stage: d.step }) }); S.liOpen = null; render(); }
+      catch (error) { notice(error.message, true); } return;
     case "li-like": { const x = (S.pb?.linkedin?.items || []).find((y) => String(y.lead_id) === d.id), url = safeUrl(x?.contact_linkedin || "");
       if (url) window.open(url.replace(/\/+$/, "") + "/recent-activity/all/", "_blank", "noopener"); return; }
     case "li-open": case "li-msg": {
       const x = (S.pb?.linkedin?.items || []).find((y) => String(y.lead_id) === d.id); if (!x) return;
       const url = safeUrl(x.contact_linkedin || x.company_linkedin || ""); if (url) window.open(url, "_blank", "noopener");
-      await run(async () => { S.pb = await api(`/api/playbook/linkedin/${d.id}`, { method: "POST", body: JSON.stringify({ stage: d.act === "li-open" ? "request_sent" : "talking" }) }); }, null).catch(() => {});
+      try { S.pb = await api(`/api/playbook/linkedin/${d.id}`, { method: "POST", body: JSON.stringify({ stage: d.act === "li-open" ? "request_sent" : "talking" }) }); S.liOpen = null; render(); }
+      catch (error) { notice(error.message, true); }  // updated in place, no full reload
       return;
     }
     case "cl-send": {

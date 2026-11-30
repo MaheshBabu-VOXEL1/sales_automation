@@ -2719,3 +2719,13 @@ html body .pbx .px-tabs { position: sticky; top: var(--tb-h, 61px); z-index: 54;
 .pb-mh-btns { display: flex; gap: 8px; margin-top: 10px; }
 .pb-mh-btns .pb-btn { flex: 1; }
 .pb-michelp .pb-hint { margin: 8px 0 0; font-size: 12.5px; }
+/* Outreach › LinkedIn (sir, 30 Nov): the standard lead rows; a tapped person shows their actions under the row. */
+.li-head { margin: 10px 16px 4px; font-size: 13px; color: var(--v-muted, #71717a); }
+.li-rows { border-top: 0; }
+.li-item.open { background: var(--x-blue-soft, #eef3fe); }
+.li-item.open .lead-row { background: transparent; border-bottom: 0; }
+.li-acts { display: flex; gap: 8px; padding: 0 16px 4px 68px; }
+.li-acts .li-btn { flex: 1; height: 40px; }
+.li-tip { margin: 6px 0 0; padding: 0 16px 12px 68px; font-size: 12.5px; line-height: 18px; color: var(--v-muted, #71717a); border-bottom: 1px solid var(--line); }
+.li-item.open:not(:has(.li-tip)) .li-acts { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+@media (max-width: 520px) { .li-acts, .li-tip { padding-left: 64px; padding-right: 12px; } }
