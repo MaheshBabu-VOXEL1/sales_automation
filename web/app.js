@@ -1737,7 +1737,8 @@ async function pbListen() {
   pbMicUi(true);
   S.pbRecTick = setInterval(() => {
     const secs = Math.round((Date.now() - S.pbRecSince) / 1000);
-    if (secs >= 120) { pbStopRecording(true); return; }  // two minutes at most
+    // 90 seconds at most: a longer one, as a 16 kHz WAV, is over the 4.5 MB a Vercel request can carry and never arrives.
+    if (secs >= 90) { pbStopRecording(true); return; }
     $("pb-in").placeholder = `Recording ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}… tap send when you're done`;
   }, 500);
 }

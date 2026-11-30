@@ -697,7 +697,7 @@ def transcribe(db, run, payload, ask=None):
     except Exception:
         raise ValueError("The recording could not be read. Try again.")
     if not raw or len(raw) > VOICE_BYTES:
-        raise ValueError("The recording is too long. Keep it under two minutes.")
+        raise ValueError("The recording is too long. Keep it under 90 seconds.")
     if not os.environ.get("GEMINI_API_KEY"):
         raise ValueError("Voice needs the Gemini key on the server.")
     instruction = ("Write out exactly what the speaker says in this recording, in English, as one plain message. "
