@@ -14,7 +14,7 @@ const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["emails",
 // Each master page has sub-pages (sir, 27 Nov 2026: a master page to approve everything and see status, then one page per channel or format).
 // Playbook holds Plays, Leads and Named accounts (sir, 30 Nov); the old "leads" and "accounts" views open these pages.
 const SUBS = { playbook: [["plays", "Plays"], ["leads", "Leads"], ["accounts", "Named accounts"], ["team", "Sales team"]], emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // LinkedIn: connect and like only, no messages (sir, 30 Nov)
-  content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["list", "Clients"], ["rhythm", "Retention"]],
+  content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"], ["ideas", "Ideas"]], clients: [["updates", "Weekly updates"], ["list", "Clients"], ["rhythm", "Retention"]],
   visibility: [["answers", "AI answers"], ["pages", "Answer pages"], ["sources", "Sources"]],
   events: [["upcoming", "Upcoming"], ["booked", "Booked"], ["done", "Done"], ["calendar", "Calendar"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
@@ -2060,11 +2060,21 @@ function contentPage() {
   // Social posts and Ads: the same template, To review · Approved · Published · Rejected (sir, 30 Nov).
   if (subOf() === "posts" || subOf() === "ads") return feed();
   if (subOf() === "performance") return performancePage();
+  if (subOf() === "ideas") return ideasPage();
   // Content opens like Outreach (sir, 30 Nov): its pages as cards in one row, then what is waiting for your approval.
   // Each card opens its page: Social posts and Ads with the standard tabs, Performance with the dashboard.
   const drafts = (S.growth.own_posts || []).filter((p) => p.state === "draft").map((p) => ({ key: `p${p.id}`, p }));
-  return masterPage(postsCards() + perfCard(false), `Waiting for your approval${drafts.length ? ` · ${drafts.length}` : ""}`,
+  return masterPage(postsCards() + perfCard(false) + ideasCard(), `Waiting for your approval${drafts.length ? ` · ${drafts.length}` : ""}`,
     drafts.length ? drafts.map((w, k) => pbWaitRow(w, (drafts[k + 1] || drafts[k - 1] || {}).key)).join("") : `<p class="pb-empty">No posts to approve.</p>`);
+}
+// Content › Ideas (sir, 30 Nov): post and content ideas, mostly from screenshots shared with the agent.
+const ideasCard = () => statCard("content", "ideas", "Ideas", (S.pb?.ideas || []).length, "post ideas", "");
+function ideasPage() {
+  const list = S.pb?.ideas || [], day = (x) => pxDm(x.created_at);
+  const rows = list.map((x) => `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${pbSvg("post")}</span><span class="pb-rm"><b>${esc(x.text)}</b><small>${esc([day(x), x.play].filter(Boolean).join(" · "))}</small></span>
+    <button type="button" class="pb-link" data-act="idea-remove" data-id="${x.id}" data-busy="…">Remove</button></div></div>`).join("");
+  return subPage("content", "", (rows || `<p class="pb-empty">No ideas yet. Share a screenshot of a post you like with the agent, or tell it an idea; it is kept here.</p>`)
+    + `<button type="button" class="pb-addline" data-act="idea-add">+ Tell the agent an idea</button>`);
 }
 function postsCards() {
   const posts = S.growth.own_posts || [], drafts = posts.filter((p) => p.state === "draft"), adPosts = posts.filter((p) => p.ad?.on);
@@ -3891,6 +3901,8 @@ async function act(el) {
     case "pb-form-close": S.pbForm = null; render(); return;
     case "ev-list": S.evList = d.tab; S.pbForm = null; render(); return;
     case "ev-month": S.evMonth = d.v; render(); return;
+    case "idea-remove": await run(async () => { S.pb = await api(`/api/playbook/notes/${d.id}/remove`, { method: "POST", body: "{}" }); }, null).catch(() => {}); return;
+    case "idea-add": S.pbChat = true; pbDock(); $("pb-in").value = "Post idea: "; $("pb-in").focus(); return;
     case "ev-open": S.evOpen = Number(d.id); S.evTab = "overview"; S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
     case "ev-tab": S.evTab = d.tab; S.pbForm = null; render(); return;
     case "ev-status": case "ev-meet": case "ev-prep": {
@@ -4005,6 +4017,7 @@ async function act(el) {
       // The + on every page: add posts (Content), add a company by hand (Leads), write an email (Emails).
       S.menu = false;
       const sec = section();
+      if (sec === "content" && subOf() === "ideas") { S.pbChat = true; pbDock(); $("pb-in").value = "Post idea: "; $("pb-in").focus(); return; }
       if (sec === "content" && subOf() !== "ads") { $("own-files").click(); return; }
       if (["clients", "visibility", "events"].includes(sec)) {
         S.pbForm = { clients: "client", visibility: subOf() === "pages" ? "page" : "question", events: "event" }[sec];

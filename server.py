@@ -1493,6 +1493,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(200, (playbook.set_rule if parts[2] == "rules" else playbook.add_note)(db, run, payload))
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
+        if parts[:3] == ["api", "playbook", "notes"] and len(parts) == 5 and parts[4] == "remove" and parts[3].isdigit():
+            with connect() as db:
+                return self.respond(200, playbook.remove_note(db, run, parts[3]))
         if parts == ["api", "playbook", "transcribe"]:
             # A voice message, recorded quietly in the app: Gemini writes out what was said.
             try:

@@ -89,6 +89,24 @@ class PlaybookTests(unittest.TestCase):
         facts = ai_draft.lead_facts({"company": "Aparna Constructions", "contact_name": "Anil S", "recent_news": "Launch: Aparna Zenon"}, "bim", "", [])
         self.assertEqual(facts["recent_news"], "Launch: Aparna Zenon")
 
+    def test_screenshots_of_emails_posts_and_ideas_each_go_where_they_belong(self):
+        # Sir, 30 Nov: "I should be able to share screenshots for emails, for posts, for ideas also."
+        import base64
+        shot = lambda n: {"name": n, "type": "image/jpeg", "data": base64.b64encode(b"jpg").decode()}
+        answer = {"reply": "Done for all three.", "actions": [
+            {"type": "set_email_model", "subject": "Cutting steel waste on your towers", "body": "Dear Name,\n\nShort text.\n\nKind regards,"},
+            {"type": "note", "kind": "idea", "text": "Carousel: before/after bar bending schedule, hook '3% steel saved'"},
+            {"type": "note", "kind": "said", "text": "Mention VITALS only after the first reply"}]}
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+            out = playbook.chat(self.db, run, {"text": "use these", "files": [shot("email.jpg"), shot("post.jpg"), shot("idea.jpg")]}, {}, ask=lambda p, files=(): answer)
+        self.assertEqual(playbook.email_model(self.db, run)["subject"], "Cutting steel waste on your towers")
+        self.assertIn("new first emails now follow 'Cutting steel waste on your towers'", out["messages"][-1]["text"])
+        self.assertEqual([i["text"][:8] for i in out["ideas"]], ["Carousel"])
+        self.assertIn("Post idea", [f["detail"] for f in out["feed"]])
+        gone = playbook.remove_note(self.db, run, out["ideas"][0]["id"])
+        self.assertEqual(gone["ideas"], [])
+        self.assertTrue(playbook.set_email_model(self.db, run, "", "text").startswith("could not"))
+
     def test_chat_rejects_empty_or_long_messages(self):
         for text in ("", "   ", "x" * 1001, None):
             with self.assertRaises(ValueError):

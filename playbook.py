@@ -34,7 +34,7 @@ SEED = [
     ("C1", "Academy", "HR teams hiring BIM staff", "Free assessment of 10 candidates", "Email · Meta ads", []),
     ("C2", "Academy", "Engineering colleges", "Free certification track for one batch", "Email · campus visit", []),
 ]
-NOTE_KINDS = ("heard", "said")
+NOTE_KINDS = ("heard", "said", "idea")  # idea: a post or content idea, often from a screenshot (sir, 30 Nov)
 # Rules every play follows. Each is used by something real (a writer's instructions or a check); see rules_library.
 from rules_library import AREAS as RULE_AREAS, LIBRARY as RULE_LIBRARY, COUNTRY_ZONES, DAYS
 RULES = [dict(zip(("key", "area", "label", "value", "kind", "used_by", "why", "url"), r)) for r in RULE_LIBRARY]
@@ -285,7 +285,7 @@ def feed(db, run, limit=40):
         pass  # the web watch table is created at server start
     for r in run(db, "SELECT kind, text, play, created_at FROM playbook_notes ORDER BY created_at DESC LIMIT 30").fetchall():
         rows.append({"at": _when(r["created_at"]), "kind": r["kind"], "icon": r["kind"], "what": r["text"],
-                     "detail": ("Heard · not confirmed" if r["kind"] == "heard" else "You said") + (f" · {r['play']}" if r["play"] else ""), "service": ""})
+                     "detail": ("Heard · not confirmed" if r["kind"] == "heard" else "Post idea" if r["kind"] == "idea" else "You said") + (f" · {r['play']}" if r["play"] else ""), "service": ""})
     rows.sort(key=lambda x: x["at"], reverse=True)
     return rows[:limit]
 
@@ -475,6 +475,26 @@ def set_rule(db, run, payload):
     return snapshot(db, run)
 
 
+def ideas(db, run):
+    """Post and content ideas, newest first (Content › Ideas)."""
+    return [dict(r) for r in run(db, "SELECT id, text, play, created_at FROM playbook_notes WHERE kind='idea' ORDER BY id DESC LIMIT 100").fetchall()]
+
+
+def remove_note(db, run, note_id):
+    run(db, "DELETE FROM playbook_notes WHERE id=?", (int(note_id),))
+    return snapshot(db, run)
+
+
+def set_email_model(db, run, subject, body):
+    """An email the owner shared (often a screenshot) becomes the model for first emails; waiting drafts are left as they are."""
+    subject, body = str(subject or "").strip()[:200], str(body or "").strip()[:3000]
+    if not subject or not body:
+        return "could not use the email as the model: its subject or text could not be read"
+    run(db, """INSERT INTO pb_email_model (id, item_id, subject, body, at) VALUES (1, 0, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET item_id=0, subject=excluded.subject, body=excluded.body, at=excluded.at""", (subject, body, stamp()))
+    return f"new first emails now follow '{subject}' (the drafts already waiting are unchanged; ask me to rewrite them)"
+
+
 def add_note(db, run, payload):
     kind, text, play = payload.get("kind"), payload.get("text"), str(payload.get("play") or "").upper()
     if kind not in NOTE_KINDS or not isinstance(text, str) or not text.strip() or len(text) > TEXT_MAX:
@@ -491,7 +511,7 @@ def snapshot(db, run):
     except Exception:
         logging.exception("Play results unavailable")
         learned = {}
-    return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS, "learn": learned,
+    return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "ideas": ideas(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS, "learn": learned,
             "steps": [{"phase": ph, "steps": [dict(zip(("day", "title", "what", "who", "where", "view"), st)) for st in steps]} for ph, steps in STEPS],
             **links, "touches": touches(db, run), "choosing": choosing(db, run), **_engine(db, run),
             "agent_ready": bool(os.environ.get("GEMINI_API_KEY")), "named_accounts": named_accounts(db, run), "owner_play": owner_play(db, run)}
@@ -590,6 +610,8 @@ def _apply(db, run, actions, codes):
                     done.append(f"seller {who['name']} updated")
             except (ValueError, LookupError, TypeError) as exc:
                 done.append(f"could not {kind.replace('_', ' ')}: {exc}")
+        elif kind == "set_email_model":
+            done.append(set_email_model(db, run, a.get("subject"), a.get("body")))
         elif kind == "rewrite_drafts":
             done.append(queue_rewrites(db, run, code if code in codes else ""))
         elif kind == "remove_account" and code in codes and isinstance(a.get("company"), str) and a["company"].strip():
@@ -668,7 +690,17 @@ def prompt(context, history, text):
             "(Instagram, Facebook, a newspaper): read EVERY screenshot, and for each one add the developer or builder company (the company launching it, "
             "never the agency, the bank or a portal), the project's name and its city, and seen_in (e.g. 'an Instagram ad'). Skip a screenshot whose company "
             "you cannot read clearly and say which. Reply with the list of companies and projects you added. "
-            "For screenshots of ads or launches ALWAYS use add_named_account, never add_account: a developer launching a project is a named account, not a lead on a play. "
+            "SCREENSHOTS AND FILES (sir, 30 Nov): first decide what EACH attachment is, then act on each one: "
+            "(1) an ad, post or news item announcing a project launch: add_named_account (never add_account; the developer is a named account, not a lead on a play); "
+            "(2) an email the owner likes or wrote and wants ours to follow: set_email_model {subject, body} with its exact subject and text "
+            "(only rewrite the waiting drafts with rewrite_drafts if he asks); "
+            "(3) a social post he likes, a competitor's post or a creative: note {kind: 'idea', text: the topic, the hook, the format (single image, carousel, video) and why it works, play (optional)}; "
+            "(4) an idea, a plan or an instruction: note {kind: 'idea'} if it is about posts or content, otherwise note {kind: 'said'}; "
+            "(5) market talk (a chat, a rumour, news about a company): note {kind: 'heard'}; "
+            "(6) a reply from a lead or anything else: say what it shows and what you suggest. "
+            "Follow what the owner's message asks for when it says (e.g. 'use this as the email', 'post idea'). When it is not clear what he wants, "
+            "take no action and ask one short question naming the choices (named account, email model, post idea, note). "
+            "Reply with what you did for each attachment, in order. "
             "remove_account {play, company} (the name as listed, or the start of it), "
             "assign_play {play, seller} (seller by first name, or 'none'), add_seller {name, email, title}, "
             "set_seller {seller, state: warming|ready|paused, title, signature, phone, linkedin, daily_max}, "
