@@ -166,7 +166,8 @@ function itemButtons(i) {
   if (i.kind === "content" && contentRhythmPost(i.id)) return `<div class="actions"><button class="btn pri" data-item="open-content" data-id="${i.id}">Review in Content</button></div>`;
   const b = [];
   const id = i.id;
-  if (i.kind !== "task" && i.body) b.push(`<button class="btn" data-item="toggle" data-id="${id}">${S.open[id] ? "Hide text" : "View text"}</button>`);
+  // An opened email already shows its full text (sir, 30 Nov: "useless button"); only other drafts keep the toggle.
+  if (i.kind !== "task" && i.kind !== "outreach" && i.body) b.push(`<button class="btn" data-item="toggle" data-id="${id}">${S.open[id] ? "Hide text" : "View text"}</button>`);
   if (i.state === "pending") {
     if (i.kind === "task") b.push(`<button class="btn pri" data-item="complete" data-id="${id}">Mark done</button>`);
     else if (i.kind === "content" && !i.body.trim()) b.push(`<span class="note">Plan only; add a caption in Content</span>`);
@@ -174,6 +175,16 @@ function itemButtons(i) {
     else b.push(`<button class="btn pri" data-item="approve" data-id="${id}">${i.kind === "brief" ? "Mark reviewed" : "Approve"}</button>`);
     b.push(`<button class="btn" data-item="edit" data-id="${id}">Edit</button>`);
     b.push(`<button class="btn" data-item="reject" data-id="${id}">${i.kind === "task" ? "Skip" : "Reject"}</button>`);
+  } else if (i.state === "approved" && i.kind === "outreach" && i.channel === "Email") {
+    // An approved email goes out from the app (sir, 30 Nov: no Copy, Download or "Record as sent", which is how a test
+    // email once showed as Sent). Only where it stands, and Reopen to pull it back.
+    const queued = S.growth.outlook?.queue.find((q) => q.item_id === id && q.state !== "cancelled");
+    const auto = (S.pb?.rules || []).find((r) => r.key === "auto_send")?.on;
+    const words = { queued: "In the Outlook queue: waits for its send time", sending: "Sending now", uncertain: "Outlook gave no clear answer: check Sent Items", accepted: "Sent" };
+    if (queued) b.push(`<span class="note">${esc(words[queued.state] || "Outlook: " + queued.state)}</span>`);
+    else if (auto) b.push(`<span class="note">Goes out on its own at its send time</span>`);
+    else b.push(`<button class="btn pri" data-item="outlook-send" data-id="${id}">Send with Outlook</button>`);
+    b.push(`<button class="btn" data-item="reopen" data-id="${id}">Reopen</button>`);
   } else if (i.state === "approved") {
     b.push(`<button class="btn" data-item="copy" data-id="${id}">Copy text</button>`);
     b.push(`<button class="btn" data-item="download" data-id="${id}">Download</button>`);
