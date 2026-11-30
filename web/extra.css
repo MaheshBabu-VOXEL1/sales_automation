@@ -2679,3 +2679,10 @@ aside.drawer > .drawer-head, aside.drawer > .secnav, aside.drawer > .drawer-link
 .pb-dock.open .pb-msgs { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 20px); mask-image: linear-gradient(to bottom, transparent 0, #000 20px); padding-top: 14px; }
 /* When an email really goes out, above its text (sir, 30 Nov). */
 .em-plan { margin: 8px 0 0; font-size: 12.5px; font-weight: 600; color: var(--v-navy, #2563eb); }
+/* Scrolling (sir, 30 Nov: "I don't want the entire top bar to scroll away"): on a phone too, the top bar stays put, and
+   each page's tab row stays just under it (To approve / Going out / Sent, the Leads tabs, a play's tabs); the rest scrolls. */
+@media (max-width: 699px) {
+  html body .topbar { position: sticky !important; top: 0; z-index: 60; }
+}
+html body .rf-top, html body header.std-top { position: sticky !important; top: var(--tb-h, 61px); z-index: 55; background: #fff; }
+html body .pbx .px-tabs { position: sticky; top: var(--tb-h, 61px); z-index: 54; background: #fff; }
