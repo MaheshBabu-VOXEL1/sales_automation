@@ -2609,7 +2609,7 @@ html body .pb-sday { white-space: normal; line-height: 1.25; padding: 5px 6px; }
 .lead-card .lc-why a { font-weight: 600; color: #2563eb; }
 /* Leads and companies inside a play or Named accounts use the Leads page's row (sir, 30 Nov), flush with the page. */
 .pbx .lead-rows { border-top: 0; }
-.pbx .lead-row { padding-left: 0; padding-right: 0; }
+.pbx .lead-row, .pbx button.lead-row { padding: 8px 0; }
 .pbx .lead-row .px-acts { margin-top: 6px; }
 .na-row { gap: 0; }
 .na-row .px-acts { padding: 0 0 10px 52px; }
