@@ -212,7 +212,7 @@ class RulesAndNotesTests(PlaybookTests):
         self.assertIn("One easy question", playbook.writer_rules(self.db, run, "Email writer"))
         self.assertNotIn("Format mix", playbook.writer_rules(self.db, run, "Email writer"))
         self.assertIn("Format mix", playbook.writer_rules(self.db, run, "Post writer"))
-        for key in ("one_ask", "send_hours", "workweek", "posts_per_day", "footer"):
+        for key in ("one_ask", "send_hours", "workweek", "posts_per_day", "sig_company"):
             with self.assertRaises(ValueError):
                 playbook.set_rule(self.db, run, {"key": key, "on": False})
         playbook.set_rule(self.db, run, {"key": "weekly_check", "on": False})

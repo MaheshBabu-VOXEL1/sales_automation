@@ -39,6 +39,14 @@ def _label(at_utc, zone):
     return f"{day(local)}, {time(local)} {CITY.get(zone, zone)} time ({day(ist) + ', ' if day(ist) != day(local) else ''}{time(ist)} IST)"
 
 
+def _parts(at_utc, zone):
+    """The pieces the date tile shows: weekday, day, month, their time and city, and the time in India."""
+    local, ist = at_utc.astimezone(ZoneInfo(zone)), at_utc.astimezone(IST)
+    clock = lambda d: d.strftime("%I:%M %p").lstrip("0")
+    return {"weekday": local.strftime("%a"), "day": str(local.day), "month": local.strftime("%b"), "time": clock(local),
+            "city": "" if zone == "Asia/Kolkata" else CITY.get(zone, zone), "ist": "" if zone == "Asia/Kolkata" else clock(ist) + (" " + ist.strftime("%a") if ist.date() != local.date() else "")}
+
+
 def plans(db, run, now=None):
     """{item_id: {"body": the email as it will be sent, "when": words, "at": UTC ISO or "", "zone": tz}} for every email to
     a lead or client that is waiting, approved, queued or sent."""
@@ -73,14 +81,17 @@ def plans(db, run, now=None):
                     seller_of[r["lead_id"]] = None
             body = outlook.with_signature(db, run, r["body"], seller_of[r["lead_id"]])
             zone = playbook.COUNTRY_TZ.get(str(country or "").strip().lower(), "")
-        plan = {"body": body, "zone": zone, "at": "", "when": ""}
+        plan = {"body": body, "zone": zone, "at": "", "when": "", "status": "", "tile": None}
         if r["state"] == "done":
             sent = (q or {}).get("attempted_at") or r["updated_at"]
+            plan["status"] = "Sent"
             try:
-                plan["when"] = "Sent " + _label(datetime.fromisoformat(str(sent).replace("Z", "+00:00")).astimezone(timezone.utc), zone or "Asia/Kolkata")
+                sent_at = datetime.fromisoformat(str(sent).replace("Z", "+00:00")).astimezone(timezone.utc)
+                plan["when"], plan["tile"] = "Sent " + _label(sent_at, zone or "Asia/Kolkata"), _parts(sent_at, zone or "Asia/Kolkata")
             except ValueError:
                 plan["when"] = "Sent"
         elif not zone:
+            plan["status"] = "No send time"
             plan["when"] = "Send time unknown: add the lead's country, so it goes out in their working hours"
         elif sr is None:
             plan["when"] = ""
@@ -88,7 +99,8 @@ def plans(db, run, now=None):
             slot = next_slot(sr, zone, now)
             if slot:
                 plan["at"] = slot.isoformat()
-                first = "Goes out" if r["state"] == "approved" else "Once approved, goes out"
-                plan["when"] = f"{first} from {_label(slot, zone)}"
+                plan["status"] = "Scheduled" if r["state"] == "approved" else "Sends once you approve"
+                plan["when"] = f"{plan['status']}: {_label(slot, zone)}"
+                plan["tile"] = _parts(slot, zone)
         out[r["id"]] = plan
     return out

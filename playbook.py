@@ -418,7 +418,21 @@ def send_rules(db, run):
     hours, hours_by_zone = parse_hours(r["send_hours"]["value"])
     default, by_zone = parse_workweek(r["workweek"]["value"])
     return {"hours": hours, "hours_by_zone": hours_by_zone, "default_days": default, "days": by_zone, "pauses": parse_pauses(r["pauses"]["value"]),
-            "cap": rule_int(db, run, "send_cap", 5), "footer": r["footer"]["value"].strip(), "no_clients_cold": r["no_clients_cold"]["on"]}
+            "cap": rule_int(db, run, "send_cap", 5), "no_clients_cold": r["no_clients_cold"]["on"]}
+
+
+def signature_block(db, run, seller=None):
+    """The signature under an email, as lines; **...** marks bold (name and company). A seller's comes from their profile,
+    the main mailbox's from your Signature rules; the company and what-we-do lines are shared (sir, 30 Nov)."""
+    source = rules(db, run) if db is not None else RULES  # no database: the defaults
+    r = {x["key"]: x["value"].strip() for x in source if x["area"] == "Signature"}
+    if seller:
+        name, title, phone = seller.get("name", ""), seller.get("title", ""), seller.get("phone", "")
+    else:
+        name, title, phone = r.get("owner_name", ""), r.get("owner_title", ""), r.get("owner_phone", "")
+    lines = [f"**{name.strip()}**" if name.strip() else "", title.strip(),
+             f"**{r.get('sig_company', '')}**" if r.get("sig_company") else "", r.get("sig_line", ""), phone.strip()]
+    return "\n".join(x for x in lines if x)
 
 
 def can_send_now(sr, zone, local):
@@ -511,7 +525,7 @@ def snapshot(db, run):
     except Exception:
         logging.exception("Play results unavailable")
         learned = {}
-    return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "ideas": ideas(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS, "learn": learned,
+    return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "ideas": ideas(db, run), "owner_signature": signature_block(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS, "learn": learned,
             "steps": [{"phase": ph, "steps": [dict(zip(("day", "title", "what", "who", "where", "view"), st)) for st in steps]} for ph, steps in STEPS],
             **links, "touches": touches(db, run), "choosing": choosing(db, run), **_engine(db, run),
             "agent_ready": bool(os.environ.get("GEMINI_API_KEY")), "named_accounts": named_accounts(db, run), "owner_play": owner_play(db, run)}

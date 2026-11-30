@@ -235,10 +235,10 @@ def queue(api, payload):
 
 
 def with_signature(db, run, body, seller=None):
-    """The signature from Rules goes under every email (who it is from), once; a seller's email carries theirs."""
-    if seller:
-        import sellers
-        sig = sellers.signature(seller)
+    """The signature goes under "Kind regards," in every email, once: the seller's, or yours for the main mailbox."""
+    import playbook
+    sig = playbook.signature_block(db, run, seller)
+    if sig:
         if sig in body:
             return body
         # The signature goes under "Kind regards," and above the opt-out line, with the seller's name once
@@ -248,18 +248,26 @@ def with_signature(db, run, body, seller=None):
         closes = [i for i, x in enumerate(lines) if x.strip().lower().rstrip(",") in ("kind regards", "best regards", "regards")]
         if closes:
             lines = lines[:closes[-1] + 1]  # whatever the writer put under "Kind regards," is replaced by the real signature
-        if lines and lines[-1].strip().rstrip(",") in (seller["name"], seller["name"].split()[0], "The Voxel1 team"):
+        names = {"The Voxel1 team"} | ({seller["name"], seller["name"].split()[0]} if seller and seller.get("name") else set())
+        if lines and lines[-1].strip().rstrip(",") in names:
             lines.pop()
         head = "\n".join(lines).rstrip()
         joined = head + ("\n" if head.endswith(",") else "\n\n") + sig
         return joined + ("\n\n" + mark + tail if mark else "")
-    try:
-        import playbook
-        on, footer = playbook.rule(db, run, "footer")
-        footer = footer.strip() if on else ""
-    except Exception:
-        footer = ""
-    return body if not footer or footer in body else f"{body.rstrip()}\n\n{footer}"
+    return body
+
+
+def to_html(text):
+    """The email as simple HTML (sir, 30 Nov: the name and company in bold): paragraphs and line breaks as written, **...**
+    in bold, nothing else: no images, colours, fonts or links, so it still reads and lands like a plain email."""
+    import html
+    import re as _re
+    paras = [p for p in str(text or "").replace("\r", "").split("\n\n")]
+    out = []
+    for p in paras:
+        safe = html.escape(p).replace("\n", "<br>")
+        out.append("<p>" + _re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", safe) + "</p>")
+    return "<html><body>" + "".join(out) + "</body></html>"
 
 
 def sending_rules(api):
@@ -288,7 +296,7 @@ def paused_play(api, job):
 
 def send(token, recipient, subject, body):
     code, _ = http("https://graph.microsoft.com/v1.0/me/sendMail", token=token, data={"message": {
-        "subject": subject, "body": {"contentType": "Text", "content": body},
+        "subject": subject, "body": {"contentType": "HTML", "content": to_html(body)},
         "toRecipients": [{"emailAddress": {"address": recipient}}]}, "saveToSentItems": True})
     if code != 202:
         raise RuntimeError("Microsoft did not acknowledge the send. Check Sent Items before retrying.")
@@ -305,9 +313,9 @@ def send_threaded(token, recipient, subject, body, reply_to=""):
     if reply_to:
         _, draft = http(f"{GRAPH}/{urllib.parse.quote(reply_to)}/createReply", token=token, data={}, extra=IMMUTABLE)
         http(f"{GRAPH}/{urllib.parse.quote(draft['id'])}", token=token, method="PATCH", extra=IMMUTABLE,
-             data={"body": {"contentType": "Text", "content": body}, "toRecipients": [{"emailAddress": {"address": recipient}}]})
+             data={"body": {"contentType": "HTML", "content": to_html(body)}, "toRecipients": [{"emailAddress": {"address": recipient}}]})
     else:
-        _, draft = http(GRAPH, token=token, extra=IMMUTABLE, data={"subject": subject, "body": {"contentType": "Text", "content": body},
+        _, draft = http(GRAPH, token=token, extra=IMMUTABLE, data={"subject": subject, "body": {"contentType": "HTML", "content": to_html(body)},
                                                                     "toRecipients": [{"emailAddress": {"address": recipient}}]})
     code, _ = http(f"{GRAPH}/{urllib.parse.quote(draft['id'])}/send", token=token, data={}, extra=IMMUTABLE)
     if code != 202:

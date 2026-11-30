@@ -72,7 +72,7 @@ class OutlookTest(unittest.TestCase):
             outlook.tick(server, self.instant)
             outlook.tick(server, self.instant)
             # The signature from Rules goes under every email (who it is from).
-            send.assert_called_once_with("access-secret", lead["email"], item["title"], item["body"] + "\n\nVoxel1 · voxel1.com")
+            send.assert_called_once_with("access-secret", lead["email"], item["title"], item["body"] + "\n\n**Voxel1 Construction Technologies**\nBIM · XIM · Vitals · Rebar Studio")
         self.assertEqual(self.sql("SELECT state FROM outlook_queue")[0]["state"], "accepted")
         self.assertEqual(self.sql("SELECT state FROM growth_items")[0]["state"], "done")
 
@@ -244,13 +244,18 @@ class SignatureTest(unittest.TestCase):
 
     def test_signature_goes_above_the_opt_out_line(self):
         import outlook
-        seller = {"name": "Mirah S", "signature": "Mirah S\nVoxel1\n+91 81438 84043\nmirah.s@voxel1.ai\nwww.voxel1.com"}
+        # Sir, 30 Nov: name in bold, title, the company in bold, what we do, phone; no title, no title line.
+        seller = {"name": "Mirah S", "title": "", "phone": "+91 81438 84043"}
         body = "Dear Mr. Ravi,\n\nWould a free review be of interest?\n\nKind regards,\nMirah\n\nIf you would rather not hear from us, reply and we will not contact you again."
         out = outlook.with_signature(None, None, body, seller)
-        self.assertIn("Kind regards,\nMirah S\nVoxel1\n+91 81438 84043\nmirah.s@voxel1.ai\nwww.voxel1.com\n\nIf you would rather not hear from us", out)
+        self.assertIn("Kind regards,\n**Mirah S**\n**Voxel1 Construction Technologies**\nBIM · XIM · Vitals · Rebar Studio\n+91 81438 84043\n\nIf you would rather not hear from us", out)
         self.assertEqual(out.count("Mirah"), 1)  # the name once
         self.assertEqual(outlook.with_signature(None, None, out, seller), out)
         # A writer that signs "Mirah S / Voxel1" itself still gets the signature once.
         out = outlook.with_signature(None, None, body.replace("Kind regards,\nMirah", "Kind regards,\nMirah S\nVoxel1"), seller)
-        self.assertIn("Kind regards,\nMirah S\nVoxel1\n+91", out)
+        self.assertIn("Kind regards,\n**Mirah S**\n**Voxel1", out)
         self.assertEqual(out.count("Mirah"), 1)
+        html = outlook.to_html(out)
+        self.assertIn("<b>Mirah S</b><br><b>Voxel1 Construction Technologies</b><br>BIM · XIM · Vitals · Rebar Studio", html)  # the bold shows
+        self.assertNotIn("<img", html); self.assertNotIn("<a ", html); self.assertNotIn("style=", html)  # nothing else
+        self.assertIn("<p>Dear Mr. Ravi,</p>", html)

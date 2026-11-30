@@ -111,12 +111,10 @@ def cap_today(seller, today=None):
     return seller["daily_max"]
 
 
-def signature(seller):
-    if seller.get("signature", "").strip():
-        return seller["signature"].strip()
-    lines = [seller["name"], ", ".join(x for x in (seller.get("title", "").strip(), "Voxel1") if x)]
-    lines += [x for x in (seller.get("phone", "").strip(), seller.get("linkedin", "").strip()) if x]
-    return "\n".join(lines)
+def _signature(db, run, seller):
+    """The signature under this seller's emails, built from their profile (playbook.signature_block; sir, 30 Nov)."""
+    import playbook
+    return playbook.signature_block(db, run, seller)
 
 
 def play_sellers(db, run):
@@ -250,7 +248,7 @@ def overview(db, run):
             else:
                 counts[x["kind"] if x["kind"] in counts else "other"] += 1
         out.append({"id": s["id"], "name": s["name"], "email": s["email"], "title": s["title"], "phone": s["phone"], "linkedin": s["linkedin"],
-                    "signature": signature(s), "state": s["state"], "note": s["note"], "ready_at": s["ready_at"], "daily_max": s["daily_max"],
+                    "signature": _signature(db, run, s), "state": s["state"], "note": s["note"], "ready_at": s["ready_at"], "daily_max": s["daily_max"],
                     "connected": bool(acct), "tested": bool(acct and acct["tested"]), "cap_today": cap_today(s), "sent_today": sent_today(db, run, s["id"]),
                     "sent_7d": sent7, "replies_7d": counts, "bounces_7d": bounces, "plays": sorted(c for c, sid in plays.items() if sid == s["id"])})
     return out

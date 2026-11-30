@@ -1081,9 +1081,19 @@ const emInitials = (name) => (name || "?").replace(/\*+/g, "").split(/\s+/).filt
 const emPlan = (i) => S.emailPlans?.[i.id] || null;
 const emBody = (i) => (emPlan(i)?.body || i.body || "").trim();
 const emSendWhen = (i) => emPlan(i)?.when || emWhen(i);
-const emShortWhen = (i) => { const at = emPlan(i)?.at; if (!at) return [emWhen(i).split(" · ")[0], emWhen(i).split(" · ")[1] || ""];
-  const d = new Date(at), o = { timeZone: "Asia/Kolkata" };
-  return [d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...o }), d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...o }) + " IST"]; };
+// The email as it reads in the inbox: paragraphs as written, **...** in bold (the name and company in the signature).
+const emBodyHtml = (i) => esc(emBody(i)).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+// When it goes out, as a date (sir, 30 Nov: "put it in a way that it is considered as a date"): a calendar tile, the time
+// in their city and in India, and whether it is scheduled or waits for your approval.
+function emSchedule(i) {
+  const p = emPlan(i), t = p?.tile;
+  const cls = { Scheduled: "on", Sent: "done", "Sends once you approve": "wait" }[p?.status] || "wait";
+  if (!t) return `<div class="em-sched"><div class="em-sched-t"><span class="em-status ${cls}">${esc(p?.status || "Not scheduled")}</span><small>${esc(p?.when || emWhen(i))}</small></div></div>`;
+  return `<div class="em-sched"><div class="em-tile" aria-hidden="true"><small>${esc(t.weekday)}</small><b>${esc(t.day)}</b><small>${esc(t.month)}</small></div>
+    <div class="em-sched-t"><span class="em-status ${cls}">${esc(p.status)}</span><b>${esc(t.time)}${t.city ? ` ${esc(t.city)} time` : " IST"}</b>${t.ist ? `<small>${esc(t.ist)} in India</small>` : ""}</div></div>`;
+}
+const emShortWhen = (i) => { const t = emPlan(i)?.tile; if (!t) return [emWhen(i).split(" · ")[0], emWhen(i).split(" · ")[1] || ""];
+  return [`${t.weekday} ${t.day} ${t.month}`, `${t.time}${t.city ? " " + t.city : " IST"}`]; };
 const emWhen = (i) => { if (!i.due) return "No time set"; const d = new Date(`${i.due}T${i.due_time || "10:00"}:00+05:30`);
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   return `${i.due === today ? "Today" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}`; };
@@ -1125,8 +1135,8 @@ function pbWaitRow(w, next) {
   }
   if (w.i) {
     const i = w.i, l = i.lead_id ? lead(i.lead_id) : null, cl = pbClientOf(i.id), name = l?.contact_name || l?.company || (cl ? `${cl.contact || cl.name}${cl.contact ? ", " + cl.name : ""}` : "No lead linked");
-    ic = PB_ICON.mail; title = i.title; sub = `${cl ? `Client update${i.channel !== "Email" ? " by " + i.channel : ""}` : i.channel} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${S.pb?.lead_plays?.[String(i.lead_id)] || svc(i.service)?.code || ""}`;
-    if (open) body = `<div class="pb-body">${emWho(i)}<p class="em-plan">${esc(emSendWhen(i))}</p><div class="em-text">${esc(emBody(i))}</div>
+    ic = PB_ICON.mail; title = i.title; sub = `${cl ? `Client update${i.channel !== "Email" ? " by " + i.channel : ""}` : i.channel} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${emShortWhen(i).join(", ")}`;  // when it goes out, not the play code
+    if (open) body = `<div class="pb-body">${emWho(i)}${emSchedule(i)}<div class="em-text">${emBodyHtml(i)}</div>
       <div class="pb-btns"><button type="button" class="pb-btn" data-item="reject" data-id="${i.id}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-item="approve" data-id="${i.id}" ${nx} data-busy="Approving…">Approve</button></div>
       <button type="button" class="pb-link" style="margin-top:10px" data-item="edit" data-id="${i.id}">Edit the wording</button></div>`;
   } else {
@@ -1366,10 +1376,10 @@ function pbReview() {
   const w = list[0];
   let kind, body, approve, reject;
   if (w.i) {
-    const i = w.i, cl = pbClientOf(i.id), l = i.lead_id ? lead(i.lead_id) : null, play = S.pb?.lead_plays?.[String(i.lead_id)];
+    const i = w.i, cl = pbClientOf(i.id), l = i.lead_id ? lead(i.lead_id) : null;
     const first = i.label === "First contact" && S.pb?.first_drafts?.[String(i.lead_id)]?.item_id === i.id;
-    kind = cl ? `Client update · ${i.channel}` : `${esc(i.channel)}${play ? " · " + play : ""}${first ? " · first email after you approved the lead" : ""}`;
-    body = `${emWho(i)}<h2 class="pb-revsubj">${esc(i.title)}</h2><p class="em-plan">${esc(emSendWhen(i))}</p><div class="em-text">${esc(emBody(i))}</div><button type="button" class="pb-link" style="margin-top:10px" data-item="edit" data-id="${i.id}">Edit the wording</button>`;
+    kind = cl ? `Client update · ${i.channel}` : `${esc(i.channel)}${first ? " · first email after you approved the lead" : ""}`;
+    body = `${emWho(i)}<h2 class="pb-revsubj">${esc(i.title)}</h2>${emSchedule(i)}<div class="em-text">${emBodyHtml(i)}</div><button type="button" class="pb-link" style="margin-top:10px" data-item="edit" data-id="${i.id}">Edit the wording</button>`;
     approve = `data-item="approve" data-id="${i.id}"`; reject = `data-item="reject" data-id="${i.id}"`;
   } else {
     const p = w.p;
@@ -1850,9 +1860,8 @@ function phoneList() {
 function outRow(i) {
   const open = S.outOpen === i.id, l = i.lead_id ? lead(i.lead_id) : null, name = l?.contact_name || l?.company || "No lead linked";
   const when = i.state === "done" ? (i.updated_at ? new Date(i.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "Sent") : emSendWhen(i);
-  const play = S.pb?.lead_plays?.[String(i.lead_id)] || svc(i.service)?.code || "";
-  return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="out-open" data-id="${i.id}" aria-expanded="${open}"><span class="pb-ic">${PB_ICON.mail}</span><span class="pb-rm"><b>${esc(i.title)}</b><small>To ${esc(name)}${l?.contact_name && l?.company ? `, ${esc(l.company)}` : ""} · ${esc(when)}${play ? ` · ${esc(play)}` : ""}</small></span><span class="pb-chev">›</span></button>
-    ${open ? `<div class="pb-body">${emWho(i)}<div class="em-text">${esc(emBody(i))}</div>${i.state === "approved" ? itemButtons(i) : ""}</div>` : ""}</div>`;
+  return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="out-open" data-id="${i.id}" aria-expanded="${open}"><span class="pb-ic">${PB_ICON.mail}</span><span class="pb-rm"><b>${esc(i.title)}</b><small>To ${esc(name)}${l?.contact_name && l?.company ? `, ${esc(l.company)}` : ""} · ${esc(when)}</small></span><span class="pb-chev">›</span></button>
+    ${open ? `<div class="pb-body">${emWho(i)}<div class="em-text">${emBodyHtml(i)}</div>${i.state === "approved" ? itemButtons(i) : ""}</div>` : ""}</div>`;
 }
 const subTabs = (list, def) => { const t = list.some(([id]) => id === S.subTab) ? S.subTab : def; return [t, `<nav class="own-seg" aria-label="Show">${list.map(([id, label, n]) => `<button type="button" data-act="sub-tab" data-tab="${id}" aria-pressed="${t === id}">${label}${n ? `<span>${n}</span>` : ""}</button>`).join("")}</nav>`]; };
 const subPage = (view, tabsHtml, body) => `<div class="rf em pb-page">${tabsHtml ? `<header class="rf-top">${tabsHtml}</header>` : ""}<div class="pb">${body}</div></div>`;
@@ -2104,23 +2113,21 @@ function postsCards() {
 }
 
 function emWho(i) {
-  const l = i.lead_id ? lead(i.lead_id) : null, s = svc(i.service);
+  const l = i.lead_id ? lead(i.lead_id) : null;
   const name = l?.contact_name || l?.company || pbClientOf(i.id)?.contact || pbClientOf(i.id)?.name || "No lead linked";
   const cl = !l ? pbClientOf(i.id) : null;
   const sub = (cl ? [cl.name, cl.project, cl.email] : [l?.contact_title, l?.contact_name ? l?.company : "", l?.email]).filter(Boolean).map(esc).join(" · ");
-  const play = S.pb?.lead_plays?.[String(i.lead_id)];
-  return `<div class="em-to"><span class="em-av">${esc(emInitials(name))}</span><span><b>${esc(name)}</b><small>${sub || "No email address"}</small></span><span class="em-tag">${esc(play || s.code)}</span></div>`;
+  return `<div class="em-to"><span class="em-av">${esc(emInitials(name))}</span><span><b>${esc(name)}</b><small>${sub || "No email address"}</small></span></div>`;
 }
 function emReview(list) {
   let at = list.findIndex((i) => i.id === S.emCur);
   if (at < 0) at = 0;
   const i = list[at]; S.emCur = i.id;
   const text = emBody(i), full = S.emFull === i.id, long = text.length > 260 || text.split("\n").length > 6;
-  return `<article class="em-card">${emWho(i)}
+  return `<article class="em-card">${emWho(i)}${emSchedule(i)}
       <h2 class="em-subj">${esc(i.title)}</h2>
-      <div class="em-text${full || !long ? "" : " short"}">${text ? esc(text) : "<i>No text yet.</i>"}</div>
+      <div class="em-text${full || !long ? "" : " short"}">${text ? emBodyHtml(i) : "<i>No text yet.</i>"}</div>
       ${long ? `<button type="button" class="own-readmore" data-act="em-more" data-id="${i.id}">${full ? "Show less" : "Read more"}</button>` : ""}
-      <div class="em-when"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M16 3v3M8 3v3M3 10h18"/></svg><span><b>${esc(emSendWhen(i))}</b><small>${esc(i.label || "Email")} · plain-text email, sent in their working hours</small></span></div>
     </article>
     <div class="own-dock" role="toolbar" aria-label="Decide on this email"><div class="own-dock-btns">
       <button type="button" class="own-dock-btn reject" data-item="reject" data-id="${i.id}" data-busy="Rejecting…"><span>Reject</span></button>
@@ -2134,7 +2141,7 @@ function emRow(i) {
   const right = i.state === "done" ? `<b>${esc(i.updated_at ? new Date(i.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "Sent")}</b>` : `<b>${esc(emShortWhen(i)[0])}</b><small>${esc(emShortWhen(i)[1])}</small>`;
   return `<div class="em-item${open ? " open" : ""}"><button type="button" class="em-row" data-act="em-open" data-id="${i.id}" aria-expanded="${open}">
       <span class="em-av">${esc(emInitials(name))}</span><span class="em-mid"><b>${esc(name)}${l?.contact_name && l?.company ? " · " + esc(l.company) : ""}</b><small>${esc(i.title)}</small></span><span class="em-r">${right}</span></button>
-    ${open ? `<div class="em-open">${emWho(i)}<p class="em-plan">${esc(emSendWhen(i))}</p><div class="em-text">${esc(emBody(i))}</div>${itemButtons(i)}</div>` : ""}</div>`;
+    ${open ? `<div class="em-open">${emWho(i)}${emSchedule(i)}<div class="em-text">${emBodyHtml(i)}</div>${itemButtons(i)}</div>` : ""}</div>`;
 }
 function emails(s) {
   const all = items(s.id, "outreach").sort(byDue);
@@ -3151,6 +3158,16 @@ function pxPersonFields(s = {}) {
     + pxField("tm-phone", "Phone or WhatsApp", s.phone, 'type="tel" maxlength="40" inputmode="tel" placeholder="+91 98480 12345"')
     + pxField("tm-linkedin", "LinkedIn profile", s.linkedin, 'maxlength="300" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://www.linkedin.com/in/…"');
 }
+// Email signatures, in one place (sir, 30 Nov): each one as it reads under an email, and where to change it.
+const sigHtml = (text) => text ? esc(text).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>") : "<i>Not set</i>";
+function signaturesCard(team) {
+  const row = (who, text, edit) => `<div class="sig-row"><div class="sig-h"><small>${esc(who)}</small>${edit}</div><p class="sig-prev">${sigHtml(text)}</p></div>`;
+  return `<div class="px-card sig-card"><div class="px-phase" style="margin:0">Email signatures</div>
+    <p class="px-hint">Under "Kind regards," in every email: the name and company in bold, then the title, what we do and the phone.</p>
+    ${row("Your mailbox (your named accounts)", S.pb?.owner_signature || "", `<button type="button" class="px-em" data-act="pb-rules-open" data-area="Signature">Edit</button>`)}
+    ${team.map((s) => row(s.name, s.signature, `<button type="button" class="px-em" data-act="team-person" data-id="${s.id}">Edit</button>`)).join("")}
+    <p class="px-hint">The company name and the line under it are shared by everyone: <button type="button" class="linkish" data-act="pb-rules-open" data-area="Signature">change them</button>.</p></div>`;
+}
 function teamPage() {
   const team = S.pb?.sellers || [], plays = S.pb?.plays || [], owned = S.pb?.play_sellers || {};
   if (S.teamOpen) { const s = team.find((x) => x.id === S.teamOpen); if (s) return pbShell("Sales team", "", personPage(s, plays, owned, team)); S.teamOpen = null; }
@@ -3167,6 +3184,7 @@ function teamPage() {
     <h2 class="px-ptitle">Sales team</h2>
     <p class="px-hint">Each person sends from their own mailbox, signed in their name. A lead's emails always go from the person who runs its play.</p>
     ${cards || `<p class="px-hint">Nobody on the team yet.</p>`}
+    ${signaturesCard(team)}
     ${nobody.length ? `<p class="px-hint px-warnline">${nobody.length} live ${nobody.length === 1 ? "play has" : "plays have"} nobody: ${esc(nobody.join(", "))}. ${nobody.length === 1 ? "Its" : "Their"} emails go from the main mailbox.</p>` : ""}
     ${add}</div>`);
 }
@@ -3912,7 +3930,7 @@ async function act(el) {
     case "pb-review-end": S.review = false; S.revSkip = []; S.revTotal = 0; render(); return;
     case "pb-review-skip": S.revSkip = [...(S.revSkip || []), d.key]; window.scrollTo({ top: 0 }); render(); return;
     // Rules (with the quarter's goal) open from the menu (sir, 30 Nov).
-    case "pb-rules-open": S.menu = false; S.page = "service"; S.view = "playbook"; S.sub = "plays"; S.pbPlay = null; S.pbTab = "plays"; S.pbRules = true; S.pbAdd = null; window.scrollTo({ top: 0 }); render(); return;
+    case "pb-rules-open": S.menu = false; S.page = "service"; S.view = "playbook"; S.sub = "plays"; S.pbPlay = null; S.pbTab = "plays"; S.pbRules = true; S.pbAdd = null; S.pbRuleArea = d.area || S.pbRuleArea || null; window.scrollTo({ top: 0 }); render(); return;
     case "pb-rules": S.pbRules = !S.pbRules; S.pbAdd = null; S.pbRuleEdit = null; render(); return;
     case "pb-open": S.pbOpen = S.pbOpen === d.key ? null : d.key; render(); return;
     case "pb-play": S.pbPlay = d.code; S.pbPtab = "results"; window.scrollTo({ top: 0 }); render(); return;

@@ -141,7 +141,9 @@ class QuickApprovalsTest(unittest.TestCase):
         self.assertGreaterEqual(at, monday_9pm_ist)
         self.assertTrue(playbook.can_send_now(sr, "Asia/Riyadh", at.astimezone(ZoneInfo("Asia/Riyadh"))))  # the sender would send then
         self.assertFalse(playbook.can_send_now(sr, "Asia/Riyadh", (at - timedelta(hours=1)).astimezone(ZoneInfo("Asia/Riyadh"))) and at - timedelta(hours=1) >= monday_9pm_ist)
-        self.assertTrue(plan["when"].startswith("Once approved, goes out from "))
+        self.assertEqual(plan["status"], "Sends once you approve")
+        self.assertEqual({k: plan["tile"][k] for k in ("weekday", "day", "month", "time", "city")}, {"weekday": "Tue", "day": "1", "month": "Dec", "time": "9:00 AM", "city": "Riyadh"})
+        self.assertEqual(plan["tile"]["ist"], "11:30 AM")
         self.assertIn("Riyadh time", plan["when"])
         nowhere = self.draft("Atlantis", approve=False)
         with closing(server.connect()) as db:

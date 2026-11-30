@@ -9,7 +9,7 @@ used_by: who applies it. Writers get the text in their instructions; the rest ar
 Research behind the rules (27 Nov 2026): see `why` and `url`.
 """
 
-AREAS = ["Goal", "Approvals", "Leads", "Emails", "Sending", "Posts", "Clients", "Visibility", "Events", "Web watch"]
+AREAS = ["Goal", "Approvals", "Leads", "Emails", "Signature", "Sending", "Posts", "Clients", "Visibility", "Events", "Web watch"]
 
 # key, area, label, default value, kind, used_by, why, url
 LIBRARY = [
@@ -43,7 +43,13 @@ LIBRARY = [
      "Saudi Arabia and Qatar work Sunday–Thursday; the UAE moved to Monday–Friday in 2022.", "https://www.thenationalnews.com/uae/government/2021/12/07/breaking-uae-makes-major-changes-to-working-week"),
     ("pauses", "Sending", "Pause dates", "", "pauses", "Sending", "For Ramadan, Eid or Diwali weeks. One line each, e.g. 2027-02-08 to 2027-03-09: Saudi Arabia, UAE, Qatar", "https://mohre.gov.ae/en/media-center/news/12/2/2026/reduction-of-working-hours-for-private-sector-employees-by-two-hours-daily-during-the-holy-month-of"),
     ("send_cap", "Sending", "Emails per offering a day", "5", "number", "Sending", "Keeps volume low and personal; protects the sending domain.", ""),
-    ("footer", "Sending", "Signature", "Voxel1 · voxel1.com", "text", "Sending", "Every email says who it is from (anti-spam rules everywhere).", "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/"),
+    # The signature under every email (sir, 30 Nov): the sender's name in bold, their title, the company in bold, what we
+    # do, their phone. Sellers' names, titles and phones are in their Sales team profiles; yours and the shared lines are here.
+    ("sig_company", "Signature", "Company (bold)", "Voxel1 Construction Technologies", "text", "Email signature", "Every email says who it is from (anti-spam rules everywhere).", "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/"),
+    ("sig_line", "Signature", "What we do", "BIM · XIM · Vitals · Rebar Studio", "text", "Email signature", "One line under the company name.", ""),
+    ("owner_name", "Signature", "Your name (bold)", "", "text", "Email signature", "For emails from your own mailbox (your named accounts).", ""),
+    ("owner_title", "Signature", "Your title", "", "text", "Email signature", "Left out when empty.", ""),
+    ("owner_phone", "Signature", "Your phone", "", "text", "Email signature", "Left out when empty.", ""),
     ("not_interested", "Sending", "Not interested", "Anyone marked not interested is never emailed again", "fixed", "Sending", "Respect every opt-out.", ""),
 
     ("posts_per_day", "Posts", "Posts a day", "4", "number", "Post schedule", "Your setting; posts at least 2 hours apart, offerings mixed.", ""),
