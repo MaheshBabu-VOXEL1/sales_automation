@@ -10,9 +10,9 @@ const SERVICES = [
   { id: "training", name: "Academy", code: "ACA" },
 ];
 // Top menu, in the order work flows: find leads, email them, publish content.
-const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["leads", "Leads"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AI & search visibility"], ["events", "Events"]];
+const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["leads", "Leads"], ["accounts", "Named accounts"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AI & search visibility"], ["events", "Events"]];
 // Each master page has sub-pages (sir, 27 Nov 2026: a master page to approve everything and see status, then one page per channel or format).
-const SUBS = { leads: [["accounts", "Named accounts"]], emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],
+const SUBS = { emails: [["email", "Email"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // no LinkedIn for now (sir, 30 Nov: Kunal Arora works LinkedIn)
   content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["rhythm", "How we keep clients"]],
   visibility: [["answers", "AI answers"], ["pages", "Answer pages"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
@@ -214,7 +214,7 @@ function topbar() {
   $("tb-title").innerHTML = S.page === "approvals" ? "Waiting for you" : S.page === "outlook" ? "Outlook" : S.page === "addlead" ? "Add a lead" : S.page === "team" ? "Sales team" : esc(subOf() ? (SUBS[sec].find(([id]) => id === subOf()) || [])[1] : SECTIONS.find(([id]) => id === sec)[1]);
   $("drawer").hidden = $("veil").hidden = !S.menu;
   $("tb-add").hidden = S.page !== "service";
-  $("tb-add").setAttribute("aria-label", { content: "Add posts", leads: "Add a company", emails: "Write an email", plan: "Add an action" }[sec] || "Add");
+  $("tb-add").setAttribute("aria-label", { content: "Add posts", leads: "Add a company", accounts: "Add a named account", emails: "Write an email", plan: "Add an action" }[sec] || "Add");
   $("hamb").setAttribute("aria-expanded", String(Boolean(S.menu)));
   $("approvals").className = "apbtn" + (need ? " warn" : "") + (S.page === "approvals" ? " on" : "");
   $("approvals").setAttribute("aria-pressed", String(S.page === "approvals"));
@@ -513,7 +513,7 @@ function leadDayBar(days, n) {
 function namedAccountsPage() {
   const list = S.pb?.named_accounts || [], all = mergedLeads(), owner = (S.pb?.plays || []).find((p) => p.code === S.pb?.owner_play);
   const at = (name) => all.filter((l) => (l.company || "").trim().toLowerCase() === name.trim().toLowerCase());
-  if (S.companyOpen) return subPage("leads", "", companyView(S.companyOpen, at(S.companyOpen)));
+  if (S.companyOpen) return `<div class="rf em pb-page"><div class="pb">${companyView(S.companyOpen, at(S.companyOpen))}</div></div>`;
   const STATUS = { live: "running", draft: "a draft: start it to search", paused: "paused" };
   const head = owner ? `<button type="button" class="px-row px-flat" data-act="pb-open-play" data-code="${esc(owner.code)}"><span class="px-code sm main">${esc(owner.code)}</span><span class="px-m"><b>Owner play · ${esc(STATUS[owner.status] || owner.status)}</b><small>Finds the owner, MD or CEO of each company; emails go from your mailbox</small></span><span class="px-chev">›</span></button>`
     : `<p class="px-hint">Add the companies you want to win. The owner of each hears from you; their managers hear from Mirah or Risha through the team plays.</p>`;
@@ -521,10 +521,10 @@ function namedAccountsPage() {
     const best = ["won", "negotiation", "proposal", "meeting", "engaged"].find((k) => th.some((t) => t.stage === k));
     return `<div class="na-row">${companyRow(a.name, [a.city, ppl.length ? `${ppl.length} ${ppl.length === 1 ? "person" : "people"}` : a.state === "suggested" ? "suggested by the agent: not searched until you approve" : "nobody found yet", best && STAGE_NAMES[best]].filter(Boolean).join(" · "), "", "", `data-act="na-open" data-name="${esc(a.name)}"`)}
       ${a.state === "suggested" ? `<span class="px-acts"><button type="button" class="px-em" data-act="px-acc" data-code="${esc(a.play)}" data-op="approve" data-name="${esc(a.name)}" data-busy="…">Approve</button><button type="button" class="px-em px-del" data-act="px-acc" data-code="${esc(a.play)}" data-op="remove" data-name="${esc(a.name)}" data-busy="…">Remove</button></span>` : ""}</div>`; }).join("");
-  return subPage("leads", "", `<div class="pbx"><div class="px-card">${head}</div>
+  return `<div class="rf em pb-page"><div class="pb"><div class="pbx"><div class="px-card">${head}</div>
     <div class="px-phase">Named accounts · ${list.length}</div>${rows ? `<div class="lead-rows">${rows}</div>` : ""}
     <form class="px-addacc" id="na-form"><input id="na-name" maxlength="120" placeholder="Company name" autocomplete="off" enterkeyhint="done"><input id="na-city" maxlength="60" placeholder="City" autocomplete="off"><button type="submit" class="px-btn pri">Add</button></form>
-    <p class="px-hint">A company hears from us at most once a week, across all plays.</p></div>`);
+    <p class="px-hint">A company hears from us at most once a week, across all plays.</p></div></div></div>`;
 }
 function companyView(name, people) {
   const plays = Object.fromEntries((S.pb?.plays || []).map((p) => [p.code, p])), lp = S.pb?.lead_plays || {};
@@ -535,7 +535,6 @@ function companyView(name, people) {
     <div class="px-phase">Team · from the sellers</div>${leadRowsAnywhere(team) || `<p class="px-hint">The team plays look this company up for their job titles.</p>`}</div>`;
 }
 function leadList() {
-  if (subOf() === "accounts") return namedAccountsPage();
   const all = mergedLeads();
   // Filters by what we know about a lead (sir, 26 Nov: every lead can buy every offering, so no offering filter).
   const SIZES = [["s", "1–50", 1, 50], ["m", "51–200", 51, 200], ["l", "201–1k", 201, 1000], ["xl", "1k+", 1001, Infinity]];
@@ -1278,7 +1277,7 @@ function pxLeadsTab(p, st) {
   const rows = leadRowsAnywhere(leads);
   const named = p.kind === "owner" || p.accounts.length
     ? `<div class="px-phase">Named accounts · ${p.accounts.length}</div><p class="px-hint">${p.kind === "owner" ? "The companies you chose. The owner of each is looked up by name first, on this play's turn." : "Companies you chose for this play. Each is looked up by name first, on the play's turn."}</p><div class="lead-rows">${acc}</div>${p.kind === "owner" ? addForm : ""}`
-    : `<p class="px-hint">This play also looks up your named accounts (Leads › Named accounts) for its job titles.</p>`;
+    : `<p class="px-hint">This play also looks up your named accounts (Named accounts in the menu) for its job titles.</p>`;
   return `${named}
     <div class="px-phase">Leads in this play · ${total}</div>${rows || `<p class="px-hint">No leads on ${esc(p.code)} yet. Its search brings them on its turn.</p>`}
     ${total > leads.length ? `<p class="px-hint">Showing ${leads.length} of ${total}. All of them are in Leads.</p>` : ""}`;
@@ -1600,7 +1599,7 @@ function agentOpen(o) {
   const go = (view, sub = null, extra = {}) => Object.assign(S, { page: "service", view, sub, subTab: null, lead: null, leadOpen: null, companyOpen: null, menu: false, review: false, pbPlay: null }, extra);
   const T = { overview: () => go("overview"), playbook: () => go("playbook", null, { pbTab: "plays" }),
     play: () => go("playbook", null, { page: "playbook", pbTab: "plays", pbPlay: String(o.play || "").toUpperCase() || null, pbPtab: o.tab || "results" }),
-    leads_review: () => go("leads", null, { lf: "active" }), leads_approved: () => go("leads", null, { lf: "approved" }), named_accounts: () => go("leads", "accounts"),
+    leads_review: () => go("leads", null, { lf: "active" }), leads_approved: () => go("leads", null, { lf: "approved" }), named_accounts: () => go("accounts"),
     lead: () => { const q = String(o.lead || "").toLowerCase().trim(); const l = q && mergedLeads().find((x) => `${x.contact_name || ""} ${x.company || ""}`.toLowerCase().includes(q) || (x.company && q.includes(String(x.company).toLowerCase())));
       go("leads", null, { lf: "approved", leadOpen: l ? l.id : null }); },
     emails_approve: () => go("emails", "email", { subTab: "review" }), emails_going: () => go("emails", "email", { subTab: "going" }), emails_sent: () => go("emails", "email", { subTab: "sent" }),
@@ -1785,7 +1784,6 @@ function outreachData() {
   return { all, waiting, going, sent, li, phones, waTodo, callTodo };
 }
 const outreachCards = ({ waiting, going, sent, li, phones, waTodo, callTodo }) => statCard("emails", "email", "Email", waiting.length, "to approve", `${going.length} going out · ${sent.filter((i) => (i.updated_at || "") > weekAgo()).length} sent this week`)
-      + statCard("emails", "linkedin", "LinkedIn", li.filter((x) => x.stage === "to_connect").length, "notes to send", `${li.filter((x) => x.stage === "request_sent").length} requests out · ${li.filter((x) => ["connected", "talking"].includes(x.stage)).length} talking`)
       + statCard("emails", "whatsapp", "WhatsApp", waTodo.length, "to message", `${phones.length - waTodo.length} messaged`)
       + statCard("emails", "calls", "Calls", callTodo.length, "to call", `${phones.filter((l) => touchOf(l.id, "call")?.state === "spoke").length} spoken to`);
 // What the results say (sir, 29 Nov: a dashboard should help us learn and change strategy, not just give numbers).
@@ -3164,6 +3162,8 @@ function main() {
   if (section() === "overview") { $("main").innerHTML = overviewPage(); return; }
   if (section() === "content") { $("main").innerHTML = contentPage(); return; }
   if (section() === "leads") { $("main").innerHTML = leadList(); return; }
+  // Named accounts is its own page in the menu, not inside Leads (sir, 30 Nov).
+  if (section() === "accounts") { $("main").innerHTML = namedAccountsPage(); return; }
   if (section() === "emails") { $("main").innerHTML = emailsPage(); return; }
   if (section() === "playbook") { $("main").innerHTML = playbookPage(); return; }
   if (section() === "clients") { $("main").innerHTML = clientsMaster(); return; }
@@ -3956,6 +3956,7 @@ async function act(el) {
       if (sec === "playbook") { S.pbAdd = S.pbAdd ? null : "pick"; S.pbRules = false; window.scrollTo({ top: 0 }); render(); return; }
       if (sec === "content") $("own-files").click();
       else if (sec === "leads") addCompany();
+      else if (sec === "accounts") { $("na-name")?.scrollIntoView({ block: "center" }); $("na-name")?.focus(); }
       else itemEditor("outreach", S.sel || SERVICES[0].id);
       return;
     }
