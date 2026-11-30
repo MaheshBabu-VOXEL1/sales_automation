@@ -1153,7 +1153,7 @@ function pxNextOf(code) {
 function pxSeg(p, tab) {
   const st = pbStats(p.code), n = { leads: st.leads + (st.waiting || 0), posts: pxPosts(p.code).length };
   // Four tabs (sir, 29 Nov: the six felt awkward): how it is doing, how it is set up, its people, its posts.
-  return `<nav class="px-tabs" aria-label="${esc(p.code)}">${[["results", "Results"], ["setup", "Setup"], ["people", "People"], ["posts", "Posts"]]
+  return `<nav class="px-tabs" aria-label="${esc(p.code)}">${[["results", "Results"], ["setup", "Setup"], ["people", "Prospects"], ["posts", "Posts"]]
     .map(([id, label]) => `<button type="button" data-act="pb-ptab" data-tab="${id}" class="${tab === id ? "on" : ""}" aria-pressed="${tab === id}">${label}${(id === "people" ? n.leads : n[id]) ? `<i>${id === "people" ? n.leads : n[id]}</i>` : ""}</button>`).join("")}</nav>`;
 }
 // Plays grouped by status (sir, 28 Nov: clean and planned): running, drafts waiting for you, paused; retired folded away.
