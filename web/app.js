@@ -1848,13 +1848,13 @@ function ovPlaybook() {
 }
 function ovOutreach(o) {
   const li = S.pb?.linkedin?.items || [], phones = phoneLeads();
-  return ovBars("By channel", [{ label: "Email", sub: "sent", v: o.sent.length }, { label: "LinkedIn", sub: "requests sent", v: li.filter((x) => ["request_sent", "connected", "talking"].includes(x.stage)).length },
-      { label: "WhatsApp", sub: "messaged", v: phones.filter((l) => touchOf(l.id, "whatsapp")).length }, { label: "Calls", sub: "made", v: phones.filter((l) => touchOf(l.id, "call")).length }]);
+  return ovBars("By channel", [{ label: "Emails sent", v: o.sent.length }, { label: "LinkedIn requests", v: li.filter((x) => ["request_sent", "connected", "talking"].includes(x.stage)).length },
+      { label: "WhatsApp messages", v: phones.filter((l) => touchOf(l.id, "whatsapp")).length }, { label: "Calls made", v: phones.filter((l) => touchOf(l.id, "call")).length }]);
 }
 function ovContent() {
   const keep = S.perfDays; S.perfDays = 30; const rows = perfRows(); S.perfDays = keep;
   const plats = Object.keys(PUB_NAME).map((id) => ({ label: PUB_NAME[id], ...perfSum(rows.filter((r) => r.plat === id)) })).filter((g) => g.n)
-    .map((g) => ({ label: g.label, sub: `${g.posts} ${g.posts === 1 ? "post" : "posts"} · ${pct(g.rate)} engagement`, v: g.views }));
+    .map((g) => ({ label: g.label, v: g.views }));
   return ovBars("Views by platform · 30 days", plats.length ? plats : [{ label: "No posts published", v: 0 }]);
 }
 function ovClients() {
