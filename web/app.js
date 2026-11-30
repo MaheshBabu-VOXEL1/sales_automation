@@ -221,7 +221,7 @@ function crumbs(sec) {
     else if (sec === "events" && S.evOpen) item = (S.pb?.events || []).find((e) => e.id === S.evOpen)?.name || "";
     if (item) trail.push([item]);
   }
-  return `<span class="bc">${trail.map(([label, attrs], i) => i < trail.length - 1 && attrs
+  return `<span class="bc${trail.length > 2 ? " deep" : ""}">${trail.map(([label, attrs], i) => i < trail.length - 1 && attrs
     ? `<button type="button" class="bc-a" ${attrs}>${esc(label)}</button><span class="bc-sep" aria-hidden="true">›</span>`
     : i < trail.length - 1 ? `<span class="bc-a">${esc(label)}</span><span class="bc-sep" aria-hidden="true">›</span>` : `<span class="bc-now">${esc(label)}</span>`).join("")}</span>`;
 }

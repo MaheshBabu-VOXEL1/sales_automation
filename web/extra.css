@@ -2649,3 +2649,6 @@ html body .topbar .tb-title .bc { display: flex; align-items: baseline; min-widt
 .topbar .tb-title button.bc-a:hover { color: var(--x-ink, #18181b); text-decoration: underline; }
 .topbar .tb-title .bc-sep { flex: none; margin: 0 6px; font-size: 15px; font-weight: 400; color: var(--x-faint, #a1a1aa); }
 .topbar .tb-title .bc-now { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Earlier steps keep their full names; at three levels the open item is a little smaller so it fits a phone. */
+.topbar .tb-title .bc-a { flex: none; max-width: 7em; }
+html body .topbar .tb-title .bc.deep .bc-now { font-size: 17px; }
