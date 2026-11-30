@@ -1948,7 +1948,7 @@ function perfPostRow(r) {
     <span class="px-pill${r.rate >= 0.05 ? " ok" : r.rate < 0.02 ? " warn" : ""}">${pct(r.rate)}</span></button>`;
 }
 // The performance dashboard: Content › Performance, with a back link to Content.
-const contentShell = (body) => subOf() === "performance" ? subPage("content", "", body) : body;  // under the cards on Content, bare
+const contentShell = (body) => subPage("content", "", body);
 function performancePage() {
   const plat = PERF_PLATS.some(([id]) => id === S.perfPlat) ? S.perfPlat : "all", days = S.perfDays ?? 30, sort = S.perfSort || "rate";
   const all = perfRows(), rows = plat === "all" ? all : all.filter((r) => r.plat === plat), sum = perfSum(rows);
@@ -1989,9 +1989,11 @@ function contentPage() {
   // Social posts and Ads: the same template, To review · Approved · Published · Rejected (sir, 30 Nov).
   if (subOf() === "posts" || subOf() === "ads") return `<div class="pb" style="padding-bottom:0;text-align:left;width:100%;box-sizing:border-box;align-self:stretch">${subBack("content")}</div>` + feed();
   if (subOf() === "performance") return performancePage();
-  // Content opens like Outreach (sir, 30 Nov): its pages as cards in one row, then the performance of all posts.
-  // Each card opens its page with the standard tabs (To review, Approved, Published, Rejected).
-  return masterPage(postsCards() + perfCard(false), "", "", `<div class="pb-sh"><h2>Performance</h2></div>${performancePage()}`);
+  // Content opens like Outreach (sir, 30 Nov): its pages as cards in one row, then what is waiting for your approval.
+  // Each card opens its page: Social posts and Ads with the standard tabs, Performance with the dashboard.
+  const drafts = (S.growth.own_posts || []).filter((p) => p.state === "draft").map((p) => ({ key: `p${p.id}`, p }));
+  return masterPage(postsCards() + perfCard(false), `Waiting for your approval${drafts.length ? ` · ${drafts.length}` : ""}`,
+    drafts.length ? drafts.map((w, k) => pbWaitRow(w, (drafts[k + 1] || drafts[k - 1] || {}).key)).join("") : `<p class="pb-empty">No posts to approve.</p>`);
 }
 function postsCards() {
   const posts = S.growth.own_posts || [], drafts = posts.filter((p) => p.state === "draft"), adPosts = posts.filter((p) => p.ad?.on);
