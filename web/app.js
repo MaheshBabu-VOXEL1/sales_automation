@@ -10,9 +10,10 @@ const SERVICES = [
   { id: "training", name: "Academy", code: "ACA" },
 ];
 // Top menu, in the order work flows: find leads, email them, publish content.
-const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["leads", "Leads"], ["accounts", "Named accounts"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AI & search visibility"], ["events", "Events"]];
+const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AI & search visibility"], ["events", "Events"]];
 // Each master page has sub-pages (sir, 27 Nov 2026: a master page to approve everything and see status, then one page per channel or format).
-const SUBS = { emails: [["email", "Email"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // no LinkedIn for now (sir, 30 Nov: Kunal Arora works LinkedIn)
+// Playbook holds Plays, Leads and Named accounts (sir, 30 Nov); the old "leads" and "accounts" views open these pages.
+const SUBS = { playbook: [["plays", "Plays"], ["leads", "Leads"], ["accounts", "Named accounts"]], emails: [["email", "Email"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // no LinkedIn for now (sir, 30 Nov: Kunal Arora works LinkedIn)
   content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["list", "Clients"], ["rhythm", "How we keep clients"]],
   visibility: [["answers", "AI answers"], ["pages", "Answer pages"], ["sources", "Sources"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
@@ -513,7 +514,7 @@ function leadDayBar(days, n) {
 function namedAccountsPage() {
   const list = S.pb?.named_accounts || [], all = mergedLeads(), owner = (S.pb?.plays || []).find((p) => p.code === S.pb?.owner_play);
   const at = (name) => all.filter((l) => (l.company || "").trim().toLowerCase() === name.trim().toLowerCase());
-  if (S.companyOpen) return `<div class="rf em pb-page"><div class="pb">${companyView(S.companyOpen, at(S.companyOpen))}</div></div>`;
+  if (S.companyOpen) return subPage("playbook", "", companyView(S.companyOpen, at(S.companyOpen)));
   const STATUS = { live: "running", draft: "a draft: start it to search", paused: "paused" };
   const head = owner ? `<button type="button" class="px-row px-flat" data-act="pb-open-play" data-code="${esc(owner.code)}"><span class="px-code sm main">${esc(owner.code)}</span><span class="px-m"><b>Owner play · ${esc(STATUS[owner.status] || owner.status)}</b><small>Finds the owner, MD or CEO of each company; emails go from your mailbox</small></span><span class="px-chev">›</span></button>`
     : `<p class="px-hint">Add the companies you want to win. The owner of each hears from you; their managers hear from Mirah or Risha through the team plays.</p>`;
@@ -521,10 +522,10 @@ function namedAccountsPage() {
     const best = ["won", "negotiation", "proposal", "meeting", "engaged"].find((k) => th.some((t) => t.stage === k));
     return `<div class="na-row">${companyRow(a.name, [a.city, ppl.length ? `${ppl.length} ${ppl.length === 1 ? "person" : "people"}` : a.state === "suggested" ? "suggested by the agent: not searched until you approve" : "nobody found yet", best && STAGE_NAMES[best]].filter(Boolean).join(" · "), "", "", `data-act="na-open" data-name="${esc(a.name)}"`)}
       ${a.state === "suggested" ? `<span class="px-acts"><button type="button" class="px-em" data-act="px-acc" data-code="${esc(a.play)}" data-op="approve" data-name="${esc(a.name)}" data-busy="…">Approve</button><button type="button" class="px-em px-del" data-act="px-acc" data-code="${esc(a.play)}" data-op="remove" data-name="${esc(a.name)}" data-busy="…">Remove</button></span>` : ""}</div>`; }).join("");
-  return `<div class="rf em pb-page"><div class="pb"><div class="pbx"><div class="px-card">${head}</div>
+  return subPage("playbook", "", `<div class="pbx"><div class="px-card">${head}</div>
     <div class="px-phase">Named accounts · ${list.length}</div>${rows ? `<div class="lead-rows">${rows}</div>` : ""}
     <form class="px-addacc" id="na-form"><input id="na-name" maxlength="120" placeholder="Company name" autocomplete="off" enterkeyhint="done"><input id="na-city" maxlength="60" placeholder="City" autocomplete="off"><button type="submit" class="px-btn pri">Add</button></form>
-    <p class="px-hint">A company hears from us at most once a week, across all plays.</p></div></div></div>`;
+    <p class="px-hint">A company hears from us at most once a week, across all plays.</p></div>`);
 }
 function companyView(name, people) {
   const plays = Object.fromEntries((S.pb?.plays || []).map((p) => [p.code, p])), lp = S.pb?.lead_plays || {};
@@ -1360,6 +1361,22 @@ function pbReview() {
   return `<div class="pb pb-review"><div class="pb-revh"><button type="button" class="pb-link" data-act="pb-review-end">Close</button><span>${done + 1} of ${total}</span><button type="button" class="pb-link" data-act="pb-review-skip" data-key="${w.key}">Skip</button></div>
     <div class="pb-revbar"><i style="width:${Math.round(100 * done / total)}%"></i></div><p class="pb-revkind">${kind}</p>${body}
     <div class="pb-revdock"><button type="button" class="pb-btn" ${reject} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" ${approve} data-busy="Approving…">Approve</button></div></div>`;
+}
+// Playbook opens like Outreach (sir, 30 Nov): Plays, Leads and Named accounts as three cards, each opening its page,
+// then the leads waiting for your decision, in the Leads row.
+function playbookMaster() {
+  const sub = subOf(), back = `<div class="pb" style="padding-bottom:0;text-align:left;width:100%;box-sizing:border-box;align-self:stretch">${subBack("playbook")}</div>`;
+  if (sub === "plays") return (S.pbPlay || S.review ? "" : back) + playbookPage();
+  if (sub === "leads") return (S.leadOpen || S.leadTools ? "" : back) + leadList();
+  if (sub === "accounts") return namedAccountsPage();
+  const plays = S.pb?.plays || [], by = (st) => plays.filter((p) => p.status === st).length, accts = S.pb?.named_accounts || [];
+  const all = mergedLeads(), review = all.filter((l) => (l.review_decision || "active") === "active").sort((a, b) => (leadDayOf(b) || "").localeCompare(leadDayOf(a) || "") || b.id - a.id);
+  const found = accts.filter((a) => all.some((l) => (l.company || "").trim().toLowerCase() === a.name.trim().toLowerCase())).length;
+  const cards = statCard("playbook", "plays", "Plays", by("live"), "running", `${by("draft")} drafts · ${by("paused")} paused`)
+    + statCard("playbook", "leads", "Leads", review.length, "to review", `${all.filter((l) => l.review_decision === "approved").length} approved`)
+    + statCard("playbook", "accounts", "Named accounts", accts.length, "companies", `${found} with people found`);
+  return masterPage(cards, `Waiting for your approval${review.length ? ` · ${review.length}` : ""}`,
+    review.length ? leadRowsAnywhere(review) : `<p class="pb-empty">No leads to review. New ones come with each day's search.</p>`);
 }
 function playbookPage() {
   if (S.review) return pbReview();
@@ -3172,11 +3189,8 @@ function main() {
   if (l) { $("main").innerHTML = h + room(s, l); return; }
   if (section() === "overview") { $("main").innerHTML = overviewPage(); return; }
   if (section() === "content") { $("main").innerHTML = contentPage(); return; }
-  if (section() === "leads") { $("main").innerHTML = leadList(); return; }
-  // Named accounts is its own page in the menu, not inside Leads (sir, 30 Nov).
-  if (section() === "accounts") { $("main").innerHTML = namedAccountsPage(); return; }
   if (section() === "emails") { $("main").innerHTML = emailsPage(); return; }
-  if (section() === "playbook") { $("main").innerHTML = playbookPage(); return; }
+  if (section() === "playbook") { $("main").innerHTML = playbookMaster(); return; }
   if (section() === "clients") { $("main").innerHTML = clientsMaster(); return; }
   if (section() === "visibility") { $("main").innerHTML = visibilityMaster(); return; }
   if (section() === "events") { $("main").innerHTML = eventsPage(); return; }
@@ -3190,6 +3204,9 @@ function render() {
   const caret = focus === "lead-q" ? document.activeElement.selectionStart : null;
   // Keep the reading position when the same post is drawn again (auto-refresh, opening Changes).
   const read = $("rf-scroll") && [S.feedCur, $("rf-scroll").scrollTop];
+  // Leads and Named accounts are pages of the Playbook; an open play is on the Plays page.
+  if (S.view === "leads" || S.view === "accounts") { S.sub = S.view; S.view = "playbook"; }
+  if (S.view === "playbook" && !S.sub && (S.pbPlay || S.pbTab === "wait" || S.review || S.pxNew)) S.sub = "plays";
   topbar(); side(); main(); pbDock();
   const tbar = document.querySelector(".topbar"); if (tbar?.offsetHeight) document.documentElement.style.setProperty("--tb-h", `${tbar.offsetHeight}px`);
   if (read && read[0] === S.feedCur && $("rf-scroll")) $("rf-scroll").scrollTop = read[1];
@@ -3961,13 +3978,13 @@ async function act(el) {
       if (sec === "content" && subOf() !== "ads") { $("own-files").click(); return; }
       if (["clients", "visibility", "events"].includes(sec)) {
         S.pbForm = { clients: "client", visibility: subOf() === "pages" ? "page" : "question", events: "event" }[sec];
-        if (sec === "clients") { S.sub = null; } if (sec === "visibility") { S.sub = subOf() === "pages" ? "pages" : "answers"; } if (sec === "events") { S.evOpen = null; S.evList = "up"; }
+        if (sec === "clients") { S.sub = "list"; } if (sec === "visibility") { S.sub = subOf() === "pages" ? "pages" : "answers"; } if (sec === "events") { S.evOpen = null; S.evList = "up"; }
         window.scrollTo({ top: 0 }); render(); document.querySelector(`[data-pbform="${S.pbForm}"] input`)?.focus(); return;
       }
-      if (sec === "playbook") { S.pbAdd = S.pbAdd ? null : "pick"; S.pbRules = false; window.scrollTo({ top: 0 }); render(); return; }
+      if (sec === "playbook" && subOf() === "leads") { addCompany(); return; }
+      if (sec === "playbook" && subOf() === "accounts") { $("na-name")?.scrollIntoView({ block: "center" }); $("na-name")?.focus(); return; }
+      if (sec === "playbook") { S.sub = "plays"; S.pbAdd = S.pbAdd ? null : "pick"; S.pbRules = false; window.scrollTo({ top: 0 }); render(); return; }
       if (sec === "content") $("own-files").click();
-      else if (sec === "leads") addCompany();
-      else if (sec === "accounts") { $("na-name")?.scrollIntoView({ block: "center" }); $("na-name")?.focus(); }
       else itemEditor("outreach", S.sel || SERVICES[0].id);
       return;
     }
