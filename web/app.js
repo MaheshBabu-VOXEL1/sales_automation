@@ -1371,7 +1371,7 @@ function playbookCards() {
     + statCard("playbook", "leads", "Leads", review.length, "to review", `${all.filter((l) => l.review_decision === "approved").length} approved`)
     + statCard("playbook", "accounts", "Named accounts", accts.length, "companies", `${found} with people found`)
     + (() => { const team = S.pb?.sellers || [], owned = S.pb?.play_sellers || {}, nobody = plays.filter((p) => p.status === "live" && p.kind !== "owner" && !owned[p.code]).length;
-      return statCard("playbook", "team", "Sales team", team.length, team.length === 1 ? "person" : "people", nobody ? `${nobody} live ${nobody === 1 ? "play has" : "plays have"} nobody` : "Each sends from their own mailbox"); })();
+      return statCard("playbook", "team", "Sales team", team.length, team.length === 1 ? "person" : "people", nobody ? `${nobody} live ${nobody === 1 ? "play has" : "plays have"} nobody` : ""); })();
 }
 function playbookPage() {
   if (S.review) return pbReview();
@@ -1459,13 +1459,6 @@ const pbRow = (attrs, ic, title, sub, pill, on) => `<div class="pb-blk"><button 
 const pbStepCards = (groups) => groups.map(([phase, list]) => `<p class="pb-phase">${phase}</p><div class="pb-steps">${list.map(([day, title, what, who, live]) => `<div class="pb-step${live ? "" : " off"}"><span class="pb-sday">${day}</span><span class="pb-smain"><b>${title}</b><small>${what}</small><span class="pb-schips"><span class="pb-sc${/you/i.test(who) ? " you" : ""}">${who}</span><span class="pb-sc ${live ? "live" : "plan"}">${live ? "Runs today" : "Not built yet"}</span></span></span></div>`).join("")}</div>`).join("");
 
 const EV_STATE = { planned: "Planned", budget: "Budget waiting", booked: "Booked", skipped: "Not going", done: "Done" };
-// Events on the Overview (sir, 30 Nov): what is coming up, what needs your OK to spend, what is done.
-function eventsCards() {
-  const evs = S.pb?.events || [], up = evs.filter((e) => !["done", "skipped"].includes(e.status)), next = up[0];
-  return statCard("events", "", "Coming up", up.length, "events", next ? `Next: ${next.name}${next.when_text ? ` · ${next.when_text}` : ""}` : "None planned")
-    + statCard("events", "", "Budget", evs.filter((e) => e.status === "budget").length, "to approve", `${evs.filter((e) => e.status === "booked").length} booked`)
-    + statCard("events", "", "Done", evs.filter((e) => e.status === "done").length, "attended", `${evs.reduce((a, e) => a + (e.status === "done" ? (e.meetings || []).length : 0), 0)} meetings held`);
-}
 function eventsPage() {
   const evs = S.pb?.events || [], open = evs.find((e) => e.id === S.evOpen);
   if (open) {
@@ -1573,7 +1566,7 @@ function clientsCards() {
   const clients = S.pb?.clients || [], needs = clients.filter((c) => !c.channel || c.overdue_days).length, overdue = clients.filter((c) => c.overdue_days).length;
   return clientUpdatesCard()
     + statCard("clients", "list", "Clients", needs, needs ? "need attention" : "all up to date", `${clients.length} ${clients.length === 1 ? "company" : "companies"} working with us`)
-    + statCard("clients", "rhythm", "Retention", overdue, overdue ? "updates overdue" : "none overdue", "A weekly update to every client");
+    + statCard("clients", "rhythm", "Retention", overdue, overdue ? "updates overdue" : "none overdue", "");
 }
 function visibilityMaster() {
   const sub = subOf(), pb = S.pb || {}, pages = pb.pages || [];
@@ -1840,6 +1833,64 @@ function lnResults(p) {
     ${mine.length ? `<p class="ln-h">Changes</p>${mine.map((x) => lnSugg(x)).join("")}` : ""}
     <p class="ln-note">A play is judged after ${L.min_emails || 30} emails, a job title or country after 5. A cold-email reply rate of ${L.good_reply || 5}% or more is good.</p></div>`;
 }
+// ---------- Overview graphs: one blue, thin marks, the number on hover ----------
+const ovDay = (x) => { if (!x) return ""; const t = String(x).replace(" ", "T"), d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : t + "Z"); return isNaN(d) ? "" : d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); };
+const ovShort = (day) => new Date(day + "T12:00:00+05:30").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+function ovDays(n = 14) { const out = []; for (let k = n - 1; k >= 0; k--) out.push(new Date(Date.now() - k * 864e5).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })); return out; }
+function ovWeeks(n = 8) {
+  const today = new Date(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) + "T12:00:00Z"), mon = new Date(today - ((today.getUTCDay() + 6) % 7) * 864e5), out = [];
+  for (let k = n - 1; k >= 0; k--) out.push(new Date(mon - k * 7 * 864e5).toISOString().slice(0, 10));
+  return out;
+}
+const ovWeekOf = (day, weeks) => (day ? [...weeks].reverse().find((w) => day >= w) : "") || "";
+const ovCount = (keys, days) => keys.map((k) => days.filter((d) => d === k).length);
+// Columns over time; the first and last day or week labelled.
+function ovCols(title, keys, values, unit, note = "") {
+  const max = Math.max(1, ...values), total = values.reduce((a, b) => a + b, 0);
+  return `<div class="px-card"><div class="ov-ch"><b>${esc(title)}</b><span>${fmtN(total)}</span></div>
+    <div class="ov-cols" role="img" aria-label="${esc(title)}: ${keys.map((k, i) => `${ovShort(k)} ${values[i]}`).join(", ")}">${keys.map((k, i) => `<span title="${esc(`${ovShort(k)}: ${values[i]} ${unit}`)}"><i style="height:${values[i] ? Math.max(4, Math.round(100 * values[i] / max)) : 0}%"></i></span>`).join("")}</div>
+    <div class="ov-ax"><span>${esc(ovShort(keys[0]))}</span><span>${esc(ovShort(keys[keys.length - 1]))}</span></div>${note ? `<p class="px-hint">${esc(note)}</p>` : ""}</div>`;
+}
+// Horizontal bars with the number at the end.
+function ovBars(title, rows, note = "") {
+  const max = Math.max(1, ...rows.map((r) => r.v));
+  return `<div class="px-card"><div class="ov-ch"><b>${esc(title)}</b></div>${rows.map((r) => `<div class="px-bar" title="${esc(`${r.label}: ${fmtN(r.v)}`)}"><span class="px-bl"><b>${esc(r.label)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>
+    <span class="px-bt"><i style="width:${r.v ? Math.max(3, Math.round(100 * r.v / max)) : 0}%"></i></span><span class="px-bv">${fmtN(r.v)}</span></div>`).join("")}${note ? `<p class="px-hint">${esc(note)}</p>` : ""}</div>`;
+}
+function ovPlaybook() {
+  const days = ovDays(), leads = mergedLeads(), funnel = {};
+  Object.values(S.pb?.learn?.plays || {}).forEach((r) => (r.funnel || []).forEach((x) => { funnel[x.label] = (funnel[x.label] || 0) + x.n; }));
+  const rows = Object.entries(funnel).map(([label, v]) => ({ label, v }));
+  return ovCols("Leads found · last 14 days", days, ovCount(days, leads.map((l) => leadDayOf(l))), "leads")
+    + (rows.length ? ovBars("Funnel · all plays", rows) : "");
+}
+function ovOutreach(o) {
+  const days = ovDays(), li = S.pb?.linkedin?.items || [], phones = phoneLeads();
+  return ovCols("Emails sent · last 14 days", days, ovCount(days, o.sent.map((i) => ovDay(i.updated_at))), "emails")
+    + ovBars("By channel", [{ label: "Email", sub: "sent", v: o.sent.length }, { label: "LinkedIn", sub: "requests sent", v: li.filter((x) => ["request_sent", "connected", "talking"].includes(x.stage)).length },
+      { label: "WhatsApp", sub: "messaged", v: phones.filter((l) => touchOf(l.id, "whatsapp")).length }, { label: "Calls", sub: "made", v: phones.filter((l) => touchOf(l.id, "call")).length }]);
+}
+function ovContent() {
+  const keep = S.perfDays; S.perfDays = 30; const rows = perfRows(); S.perfDays = keep;
+  const plats = Object.keys(PUB_NAME).map((id) => ({ label: PUB_NAME[id], ...perfSum(rows.filter((r) => r.plat === id)) })).filter((g) => g.n)
+    .map((g) => ({ label: g.label, sub: `${g.posts} ${g.posts === 1 ? "post" : "posts"} · ${pct(g.rate)} engagement`, v: g.views }));
+  const weeks = ovWeeks(), done = (S.growth.own_posts || []).filter((p) => p.state === "done").map((p) => ovWeekOf(ovDay(p.updated_at), weeks));
+  return (plats.length ? ovBars("Views by platform · 30 days", plats) : "") + ovCols("Posts published · by week", weeks, ovCount(weeks, done), "posts");
+}
+function ovClients() {
+  const clients = S.pb?.clients || [], updates = S.pb?.client_updates || {}, weeks = ovWeeks();
+  const sent = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => updates[String(i.id)] && i.state === "done").map((i) => ovWeekOf(ovDay(i.updated_at), weeks));
+  return ovCols("Client updates sent · by week", weeks, ovCount(weeks, sent), "updates")
+    + ovBars("Clients", [{ label: "Up to date", v: clients.filter((c) => c.channel && !c.overdue_days).length }, { label: "Update overdue", v: clients.filter((c) => c.overdue_days).length }, { label: "No contact yet", v: clients.filter((c) => !c.channel).length }]);
+}
+function ovVisibility() {
+  const qs = S.pb?.questions || [], checked = qs.filter((q) => q.checks?.Gemini), named = checked.filter((q) => q.checks.Gemini.named).length;
+  return ovBars("AI answers (Gemini)", [{ label: "Name Voxel1", v: named }, { label: "Do not name us", v: checked.length - named }, { label: "Not checked yet", v: qs.length - checked.length }]);
+}
+function ovEvents() {
+  const evs = S.pb?.events || [], n = (st) => evs.filter((e) => e.status === st).length;
+  return ovBars("Events by stage", [{ label: "Planned", v: n("planned") }, { label: "Budget to approve", v: n("budget") }, { label: "Booked", v: n("booked") }, { label: "Done", v: n("done") }]);
+}
 // Overview (sir, 30 Nov): one card per section in the standard layout, then each section's own cards below it.
 function overviewPage() {
   const o = outreachData(), posts = S.growth.own_posts || [], drafts = posts.filter((p) => p.state === "draft").length;
@@ -1854,9 +1905,10 @@ function overviewPage() {
     + statCard("visibility", "", "AI & search visibility", named, checked.length ? `of ${checked.length} name Voxel1` : "not checked yet", `${qs.length} questions tracked`)
     + (() => { const up = (S.pb?.events || []).filter((e) => !["done", "skipped"].includes(e.status)), next = up[0];
       return statCard("events", "", "Events", up.length, "coming up", next ? `Next: ${next.name}${next.when_text ? ` · ${next.when_text}` : ""}` : "None planned"); })();
-  const part = (view, cardsHtml) => `<div class="pb-sh"><h2>${esc(SECTIONS.find(([id]) => id === view)[1])}</h2></div><div class="pb-cards">${cardsHtml}</div>`;
+  // Below the cards, each section's dashboard as graphs (sir, 30 Nov: "dashboard for each, not cards, like graphs").
+  const part = (view, charts) => `<div class="pb-sh"><h2>${esc(SECTIONS.find(([id]) => id === view)[1])}</h2></div><div class="pbx ov-dash">${charts}</div>`;
   return `<div class="pb pb-master ov"><div class="pb-cards">${cards}</div>
-    ${part("playbook", playbookCards())}${part("emails", outreachCards(o))}${part("content", postsCards() + perfCard(false))}${part("clients", clientsCards())}${part("visibility", visibilityCards(true))}${part("events", eventsCards())}</div>`;
+    ${part("playbook", ovPlaybook())}${part("emails", ovOutreach(o))}${part("content", ovContent())}${part("clients", ovClients())}${part("visibility", ovVisibility())}${part("events", ovEvents())}</div>`;
 }
 function emailsPage() {
   const sub = subOf();
