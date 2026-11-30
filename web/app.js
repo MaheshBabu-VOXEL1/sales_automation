@@ -551,7 +551,7 @@ function namedAccountsPage() {
     : `<p class="px-hint">Add the companies you want to win. The owner of each hears from you; their managers hear from Mirah or Risha through the team plays.</p>`;
   const rows = list.map((a) => { const ppl = at(a.name), th = ppl.map((l) => S.pb?.threads?.[String(l.id)]).filter(Boolean);
     const best = ["won", "negotiation", "proposal", "meeting", "engaged"].find((k) => th.some((t) => t.stage === k));
-    return `<div class="na-row">${companyRow(a.name, [a.city, ppl.length ? `${ppl.length} ${ppl.length === 1 ? "person" : "people"}` : a.state === "suggested" ? "suggested by the agent: not searched until you approve" : "nobody found yet", best && STAGE_NAMES[best]].filter(Boolean).join(" · "), "", "", `data-act="na-open" data-name="${esc(a.name)}"`)}
+    return `<div class="na-row">${companyRow(a.name, [a.note, a.city, ppl.length ? `${ppl.length} ${ppl.length === 1 ? "person" : "people"}` : a.state === "suggested" ? "suggested by the agent: not searched until you approve" : "nobody found yet", best && STAGE_NAMES[best]].filter(Boolean).join(" · "), "", "", `data-act="na-open" data-name="${esc(a.name)}"`)}
       ${a.state === "suggested" ? `<span class="px-acts"><button type="button" class="px-em" data-act="px-acc" data-code="${esc(a.play)}" data-op="approve" data-name="${esc(a.name)}" data-busy="…">Approve</button><button type="button" class="px-em px-del" data-act="px-acc" data-code="${esc(a.play)}" data-op="remove" data-name="${esc(a.name)}" data-busy="…">Remove</button></span>` : ""}</div>`; }).join("");
   return subPage("playbook", "", `<div class="pbx"><div class="px-card">${head}</div>
     <div class="px-phase">Named accounts · ${list.length}</div>${rows ? `<div class="lead-rows">${rows}</div>` : ""}
@@ -1286,8 +1286,8 @@ document.addEventListener("keydown", (e) => {
 });
 function pxLeadsTab(p, st) {
   const leads = S.pb?.play_leads?.[p.code] || [], total = st.leads + (st.waiting || 0);
-  const SRC = { you: "Added by you", agent: "Suggested by the agent", lead: "From a lead", start: "Starting list" };
-  const acc = p.accounts.map((a) => companyRow(a.name, [a.city, SRC[a.source] || "", a.state === "suggested" ? "not searched until you approve" : a.stage === "In Leads" ? "in Leads" : "searched by name on its turn"].filter(Boolean).join(" · "),
+  const SRC = { you: "Added by you", agent: "Suggested by the agent", lead: "From a lead", start: "Starting list", ad: "From an ad" };
+  const acc = p.accounts.map((a) => companyRow(a.name, [a.note, a.city, SRC[a.source] || "", a.state === "suggested" ? "not searched until you approve" : a.stage === "In Leads" ? "in Leads" : "searched by name on its turn"].filter(Boolean).join(" · "),
       `<span class="px-pill${a.stage === "In Leads" ? " ok" : a.state === "suggested" ? " run" : ""}">${esc(a.stage)}</span>`,
       `<span class="px-acts">${a.state === "suggested" ? `<button type="button" class="px-em" data-act="px-acc" data-code="${esc(p.code)}" data-op="approve" data-name="${esc(a.name)}" data-busy="…">Approve</button>` : ""}<button type="button" class="px-em px-del" data-act="px-acc" data-code="${esc(p.code)}" data-op="remove" data-name="${esc(a.name)}" data-busy="…">Remove</button></span>`)).join("");
   const addForm = `<form class="px-addacc" id="px-accform" data-code="${esc(p.code)}"><input id="px-acc-name" maxlength="120" placeholder="Company name" autocomplete="off" enterkeyhint="done"><input id="px-acc-city" maxlength="60" placeholder="City" autocomplete="off"><button type="submit" class="px-btn pri">Add</button></form>`;
@@ -1788,7 +1788,8 @@ async function pbTranscribe(blob) {
   if (!text) { if (!typed) pbMicSay("I didn't catch anything. Tap the mic and try again."); return; }
   input.value = ""; S.pbSpoken = true; pbSay(text);
 }
-// Screenshots and files in the chat (sir, 29 Nov): up to 4; pictures are made smaller here before they are sent.
+// Screenshots and files in the chat (sir, 29 Nov; 10 at a time since 30 Nov, for ads of new launches): pictures are made
+// smaller here (1280 px) so ten of them stay under the 4.5 MB one request can carry.
 const PB_FILE_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf", "text/plain", "text/csv"];
 function pbFilesBar() {
   const files = S.pbFiles || [], bar = $("pb-files"); if (!bar) return;
@@ -1799,15 +1800,15 @@ function pbFilesBar() {
 const pbB64 = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = no; r.readAsDataURL(blob); });
 async function pbShrink(file) {
   if (!file.type.startsWith("image/")) return { type: file.type, data: await pbB64(file) };
-  const img = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const img = await createImageBitmap(file), k = Math.min(1, 1280 / Math.max(img.width, img.height));
   const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-  return { type: "image/jpeg", data: await pbB64(await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85))) };
+  return { type: "image/jpeg", data: await pbB64(await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.8))) };
 }
 async function pbAddFiles(list) {
   const out = [...(S.pbFiles || [])];
   for (const f of list) {
-    if (out.length >= 4) { notice("Attach up to 4 files at a time."); break; }
+    if (out.length >= 10) { notice("Attach up to 10 files at a time."); break; }
     if (!PB_FILE_TYPES.includes(f.type)) { notice("Attach images, PDFs or text files."); continue; }
     if (f.size > 5e6 && !f.type.startsWith("image/")) { notice(`${f.name} is over 5 MB.`); continue; }
     try { out.push({ name: f.name, ...(await pbShrink(f)) }); } catch { notice(`${f.name} could not be read.`); }

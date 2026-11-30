@@ -138,7 +138,7 @@ def plays(db, run):
 # ---------- A play is planned (sir, 28 Nov): its card, its status, its chosen accounts ----------
 PLAY_CARD = ("who", "trigger", "proof")  # who buys; what makes them buy now; the proof we show
 STATUSES = ("draft", "live", "paused", "retired")
-ACCOUNT_SOURCES = ("you", "agent", "lead", "start")
+ACCOUNT_SOURCES = ("you", "agent", "lead", "start", "ad")  # ad: read from a screenshot of an ad announcing a project (sir, 30 Nov)
 
 
 def _accounts(raw):
@@ -148,13 +148,13 @@ def _accounts(raw):
         if not a or not str(a[0]).strip():
             continue
         out.append({"name": str(a[0]), "city": str(a[1]) if len(a) > 1 else "", "source": a[2] if len(a) > 2 and a[2] in ACCOUNT_SOURCES else "start",
-                    "state": a[3] if len(a) > 3 and a[3] in ("approved", "suggested") else "approved"})
+                    "state": a[3] if len(a) > 3 and a[3] in ("approved", "suggested") else "approved", "note": str(a[4]) if len(a) > 4 else ""})
     return out
 
 
 def _store_accounts(db, run, code, accounts):
     run(db, "UPDATE plays SET accounts_json=?, updated_at=? WHERE code=?",
-        (json.dumps([[a["name"], a["city"], a["source"], a["state"]] for a in accounts]), stamp(), code))
+        (json.dumps([[a["name"], a["city"], a["source"], a["state"], a.get("note", "")] for a in accounts]), stamp(), code))
 
 
 def _play(db, run, code):
@@ -173,12 +173,17 @@ def account_action(db, run, code, payload):
         if not name:
             raise ValueError("Write the company's name.")
         hit = next((a for a in accounts if a["name"].strip().lower() == name.lower()), None)
+        note = str(payload.get("note") or "").strip()[:200]
         if hit:
             hit["state"] = "approved"
+            if note and note.lower() not in hit.get("note", "").lower():
+                hit["note"] = (hit.get("note", "") + "; " + note).strip("; ")[:400]  # a second project at the same company is kept too
+            if not hit["city"] and payload.get("city"):
+                hit["city"] = str(payload["city"]).strip()[:60]
         else:
             if len([a for a in accounts if a["state"] == "approved"]) >= 25:
                 raise ValueError("A play keeps up to 25 named accounts. Remove one first.")
-            accounts.append({"name": name, "city": str(payload.get("city") or "").strip()[:60], "source": payload.get("source") if payload.get("source") in ACCOUNT_SOURCES else "you", "state": "approved"})
+            accounts.append({"name": name, "city": str(payload.get("city") or "").strip()[:60], "note": str(payload.get("note") or "").strip()[:200], "source": payload.get("source") if payload.get("source") in ACCOUNT_SOURCES else "you", "state": "approved"})
         _store_accounts(db, run, row["code"], accounts)
         return f"added {name}"
     if "approve" in payload:
@@ -541,6 +546,15 @@ def _apply(db, run, actions, codes):
             run(db, "INSERT INTO playbook_notes (kind, text, play, created_at) VALUES (?, ?, ?, ?)",
                 (a["kind"], a["text"].strip()[:TEXT_MAX], code if code in codes else "", stamp()))
             done.append(kind)
+        elif kind == "add_named_account" and isinstance(a.get("company"), str) and a["company"].strip():
+            # From screenshots of ads announcing projects (sir, 30 Nov): the developer, with the project as the note.
+            project, where = str(a.get("project") or "").strip()[:120], str(a.get("seen_in") or "an ad").strip()[:40]
+            try:
+                said = add_named_account(db, run, {"add": a["company"], "city": a.get("city"), "source": "ad" if project else "you",
+                                                   "note": f"Launch: {project}{', ' + str(a.get('city')).strip() if a.get('city') else ''} (seen in {where}, {stamp()[:10]})" if project else ""})
+                done.append(f"{said} to named accounts" + (f" with {project}" if project else ""))
+            except ValueError as exc:
+                done.append(f"could not add named account: {exc}")
         elif kind == "add_account" and code in codes and isinstance(a.get("company"), str) and a["company"].strip():
             # Only when you name the company: it is added as approved.
             try:
@@ -636,7 +650,12 @@ def prompt(context, history, text):
             "retire_play {play, into (the play that takes its leads, optional)}, "
             "edit_play {play, name, offering, offer, channels, who (who buys), trigger (what makes them buy now), proof (what we show)}, "
             "approve_account {play, company} (a suggested account the owner approves), note {kind: 'heard' for something someone heard or a rumour, 'said' for an instruction or fact to remember, text, play (optional code)}, "
-            "add_account {play, company, city}, remove_account {play, company} (the name as listed, or the start of it), "
+            "add_account {play, company, city}, "
+            "add_named_account {company, city, project, seen_in} when the owner attaches screenshots of ads, posts or news announcing a project launch "
+            "(Instagram, Facebook, a newspaper): read EVERY screenshot, and for each one add the developer or builder company (the company launching it, "
+            "never the agency, the bank or a portal), the project's name and its city, and seen_in (e.g. 'an Instagram ad'). Skip a screenshot whose company "
+            "you cannot read clearly and say which. Reply with the list of companies and projects you added. "
+            "remove_account {play, company} (the name as listed, or the start of it), "
             "assign_play {play, seller} (seller by first name, or 'none'), add_seller {name, email, title}, "
             "set_seller {seller, state: warming|ready|paused, title, signature, phone, linkedin, daily_max}, "
             "add_play {name, offering (one of Rebar Studio, VITALS, XIM, Building Services, AI Agents, Academy), offer, channels, accounts: [company names]}, "
@@ -717,7 +736,7 @@ def transcribe(db, run, payload, ask=None):
 
 
 CHAT_FILE_TYPES = {"image/png", "image/jpeg", "image/webp", "application/pdf", "text/plain", "text/csv"}
-CHAT_FILES, CHAT_FILE_BYTES = 4, 5_000_000
+CHAT_FILES, CHAT_FILE_BYTES = 10, 5_000_000  # 10 screenshots of ads at a time (sir, 30 Nov)
 
 
 def chat_files(payload):
@@ -1680,7 +1699,16 @@ def owner_play(db, run, create=False):
 
 def add_named_account(db, run, payload):
     """Add a company to the named accounts (the owner play is made, as a draft, the first time)."""
-    return account_action(db, run, owner_play(db, run, create=True), {"add": payload.get("add"), "city": payload.get("city")})
+    return account_action(db, run, owner_play(db, run, create=True), {k: payload.get(k) for k in ("add", "city", "note", "source")})
+
+
+def account_note(db, run, company):
+    """What we know about a named company's latest project (from an ad), for the first email's opening line."""
+    name = (company or "").strip().lower()
+    for a in named_accounts(db, run) if name else []:
+        if a["name"].strip().lower() == name and a.get("note"):
+            return a["note"]
+    return ""
 
 
 def named_accounts(db, run):

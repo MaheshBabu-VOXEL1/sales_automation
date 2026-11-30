@@ -68,6 +68,27 @@ class PlaybookTests(unittest.TestCase):
         self.assertEqual(out["feed"][0]["what"], "Al Fanar is unhappy")
         self.assertTrue(out["messages"][-1]["text"].startswith("Paused R2 and noted it. (Not done: pause play: no play called 'ZZ'"))
 
+    def test_ad_screenshots_become_named_accounts_with_their_project(self):
+        # Sir, 30 Nov: Instagram ads of new launches become named accounts; the project is the first email's opening line.
+        import base64
+        shots = [{"name": f"ad{k}.jpg", "type": "image/jpeg", "data": base64.b64encode(b"jpg").decode()} for k in range(10)]
+        answer = {"reply": "Added two launches.", "actions": [
+            {"type": "add_named_account", "company": "Aparna Constructions", "city": "Hyderabad", "project": "Aparna Zenon", "seen_in": "an Instagram ad"},
+            {"type": "add_named_account", "company": "My Home Group", "city": "Hyderabad", "project": "My Home Akrida"}]}
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+            out = playbook.chat(self.db, run, {"text": "add these", "files": shots}, {}, ask=lambda p, files=(): answer)
+        named = {a["name"]: a for a in playbook.named_accounts(self.db, run)}
+        self.assertEqual(named["Aparna Constructions"]["source"], "ad")
+        self.assertTrue(named["Aparna Constructions"]["note"].startswith("Launch: Aparna Zenon, Hyderabad (seen in an Instagram ad, "))
+        self.assertIn("added Aparna Constructions to named accounts with Aparna Zenon", out["messages"][-1]["text"])
+        playbook.add_named_account(self.db, run, {"add": "Aparna Constructions", "note": "Launch: Aparna Sarovar Zenith"})  # a second project
+        self.assertIn("Sarovar Zenith", playbook.account_note(self.db, run, "aparna constructions"))
+        self.assertIn("Aparna Zenon", playbook.account_note(self.db, run, "Aparna Constructions"))
+        self.assertEqual(playbook.account_note(self.db, run, "Someone Else"), "")
+        import ai_draft
+        facts = ai_draft.lead_facts({"company": "Aparna Constructions", "contact_name": "Anil S", "recent_news": "Launch: Aparna Zenon"}, "bim", "", [])
+        self.assertEqual(facts["recent_news"], "Launch: Aparna Zenon")
+
     def test_chat_rejects_empty_or_long_messages(self):
         for text in ("", "   ", "x" * 1001, None):
             with self.assertRaises(ValueError):
@@ -86,7 +107,7 @@ class PlaybookTests(unittest.TestCase):
         self.assertIn("inbox.png", seen["prompt"])
         self.assertIn("[Attached: inbox.png]", out["messages"][-2]["text"])  # the chat shows what was attached, not the file
         for bad in ([{"name": "x.exe", "type": "application/x-msdownload", "data": png}], [{"name": "a.png", "type": "image/png", "data": "not base64!"}],
-                    [{"name": f"{k}.png", "type": "image/png", "data": png} for k in range(5)]):
+                    [{"name": f"{k}.png", "type": "image/png", "data": png} for k in range(11)]):
             with self.assertRaises(ValueError):
                 playbook.chat(self.db, run, {"text": "look", "files": bad}, {})
 

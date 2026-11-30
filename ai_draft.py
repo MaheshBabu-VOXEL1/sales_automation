@@ -141,6 +141,8 @@ def lead_facts(lead, service, room_notes, history, service_focus=""):
         "contact_name": name,
         "contact_title": "" if mismatch else lead.get("contact_title"),
         "why_listed": lead.get("match_reason"),
+        # A project the company just announced (from an ad the owner saw): the opening line congratulates them on it.
+        "recent_news": lead.get("recent_news") or "",
         "team_notes": room_notes,
         "earlier_messages": history,
         "voxel1_offer": TOGETHER if service in ("bim", "rebar", "vitals", "xim") else OFFER[service],

@@ -539,8 +539,9 @@ def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
         raise ValueError("There is no approved or sent message to follow up on yet. Draft a first contact instead.")
     with connect() as db:
         example = playbook.email_model(db, run) if purpose == "First contact" else None
+        news = playbook.account_note(db, run, lead["company"])
     reserve_ai_draft()
-    draft = ai_draft.write_draft(dict(lead), service, purpose, room["room_notes"] if room else "", earlier, guidance.strip(), focus, rules_text, max_words, example)
+    draft = ai_draft.write_draft({**dict(lead), "recent_news": news}, service, purpose, room["room_notes"] if room else "", earlier, guidance.strip(), focus, rules_text, max_words, example)
     with connect() as db:
         item = growth.save_item(db, run, None, {"service": service, "kind": "outreach", "lead_id": lead_id, "title": draft["title"],
                                                 "body": draft["body"], "channel": "Email", "label": purpose, "due": datetime.now(timezone.utc).strftime("%Y-%m-%d")})
@@ -566,8 +567,9 @@ def rewrite_draft(item_id: int) -> dict:
         campaign = run(db, "SELECT config FROM agent_campaigns WHERE service=?", (service,)).fetchone()
         focus = ai_draft.campaign_focus(json.loads(campaign["config"]) if campaign else {})
         rules_text, max_words = playbook.writer_rules(db, run, "Email writer"), playbook.rule_int(db, run, "email_words", 150)
+        news = playbook.account_note(db, run, lead["company"])
     reserve_ai_draft()
-    draft = ai_draft.write_draft(dict(lead), service, "First contact", room["room_notes"] if room else "", [], "", focus, rules_text, max_words, example)
+    draft = ai_draft.write_draft({**dict(lead), "recent_news": news}, service, "First contact", room["room_notes"] if room else "", [], "", focus, rules_text, max_words, example)
     with connect() as db:
         changed = run(db, "UPDATE growth_items SET title=?, body=?, revision=revision+1, updated_at=? WHERE id=? AND state='pending'",
                       (draft["title"], draft["body"], now(), item_id))
@@ -1505,7 +1507,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(502, {"error": "Couldn't write out the recording just now. Try again."})
         if parts == ["api", "playbook", "chat"]:
             # The owner talks to the agent; it answers and may pause/resume a play, file a note or add an account.
-            # Screenshots and files may come with the message (up to 4, about 8 MB in all).
+            # Screenshots and files may come with the message (up to 10; the app makes pictures small so they fit 4.5 MB).
             try:
                 payload = self.read_json(limit=8_500_000)
                 with connect() as db:
