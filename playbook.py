@@ -1020,12 +1020,19 @@ def more(db, run):
             q["checks"][c["engine"]] = dict(c)
         questions.append(q)
     pages = [dict(r) for r in run(db, "SELECT * FROM pb_pages ORDER BY id DESC").fetchall()]
+    # A savepoint keeps a failure here from breaking the rest of the page (PostgreSQL aborts the whole transaction otherwise);
+    # the error is shown instead of an empty list that says "0 a day" (sir, 30 Nov).
+    run(db, "SAVEPOINT pb_linkedin_list")
     try:
         linkedin = linkedin_list(db, run)
         # Where each lead is on the LinkedIn route, so Leads > No contact shows only the ones not on it.
         linkedin["stage_of"] = snapshot_linkedin_stages(db, run)
-    except Exception:
-        linkedin = {"items": [], "waiting": 0, "cap": 0, "stage_of": {}}
+        run(db, "RELEASE SAVEPOINT pb_linkedin_list")
+    except Exception as exc:
+        run(db, "ROLLBACK TO SAVEPOINT pb_linkedin_list")
+        import logging
+        logging.exception("LinkedIn list could not be read")
+        linkedin = {"items": [], "waiting": 0, "cap": 0, "stage_of": {}, "error": f"{type(exc).__name__}: {exc}"[:300]}
     return {"linkedin": linkedin, "events": events, "clients": clients, "client_updates": {str(k): v for k, v in updates.items()}, "questions": questions, "pages": pages,
             "engines": [{"name": e, "connected": e == "Gemini" and bool(os.environ.get("GEMINI_API_KEY"))} for e in ENGINES]}
 

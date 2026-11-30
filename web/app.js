@@ -1473,6 +1473,7 @@ function pbLinkedinList(only) {
     const sub = [x.contact_title, x.country].filter(Boolean).join(" · "), w = why(x);
     return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="li-row" data-id="${x.lead_id}" aria-expanded="${open}"><span class="pb-ic">${pbSvg("lead")}</span><span class="pb-rm"><b>${esc(x.contact_name || "Someone")} · ${esc(x.company)}</b><small>${esc(sub)}${w ? ` · ${esc(w)}` : ""}</small></span>${play ? `<span class="pb-pill">${esc(play)}</span>` : `<span class="pb-chev">›</span>`}</button>${body ? `<div class="pb-body">${body}</div>` : ""}</div>`;
   };
+  if (li.error) return `<p class="pb-empty">The LinkedIn list couldn't be loaded. ${esc(li.error)}</p>`;
   return `<p class="pb-hint" style="margin:4px 0 6px">From your own LinkedIn: connect, then like their posts. No messages. Up to ${li.cap} new requests a day${li.waiting ? `; ${li.waiting} more wait for the next days` : ""}. </p>`
     + (list.length ? list.map(row).join("") : `<p class="pb-empty">No one here right now.</p>`);
 }
