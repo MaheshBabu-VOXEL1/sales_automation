@@ -194,6 +194,17 @@ def save(db, run, seller_id, payload):
     return get(db, run, seller_id)
 
 
+def default_seller(db, run):
+    """Who sends when no one is set (sir, 30 Nov: "I haven't assigned myself ... let Mirah send"): the seller named in
+    the rule, or None for the main mailbox."""
+    import playbook
+    try:
+        name = playbook.rule(db, run, "default_sender")[1]
+    except Exception:
+        return None
+    return find(db, run, name) if str(name or "").strip() else None
+
+
 def seller_for_lead(db, run, lead_id):
     """The seller who writes to this lead: whoever already wrote to them, else the seller of the lead's leading play."""
     try:
@@ -212,7 +223,7 @@ def seller_for_lead(db, run, lead_id):
     lists = play_engine.lead_lists(db, run, [dict(lead)], playbook._play_rows(db, run), set(playbook.choosing(db, run)))
     leading = next((x for x in lists.get(lead["id"], []) if x["lead"]), None)
     sid = play_sellers(db, run).get(leading["code"]) if leading else None
-    return get(db, run, sid) if sid else None
+    return get(db, run, sid) if sid else default_seller(db, run)
 
 
 def sellers_for_leads(db, run, lead_ids):
@@ -236,6 +247,7 @@ def sellers_for_leads(db, run, lead_ids):
     leads = [dict(r) for r in run(db, f"SELECT * FROM leads WHERE id IN ({marks})", tuple(ids)).fetchall()]
     lists = play_engine.lead_lists(db, run, leads, playbook._play_rows(db, run), set(playbook.choosing(db, run))) if leads else {}
     owners = play_sellers(db, run)
+    fallback = default_seller(db, run)
     out = {}
     for lead in leads:
         if lead["id"] in first:
@@ -243,7 +255,7 @@ def sellers_for_leads(db, run, lead_ids):
             continue
         leading = next((x for x in lists.get(lead["id"], []) if x["lead"]), None)
         sid = owners.get(leading["code"]) if leading else None
-        out[lead["id"]] = everyone.get(sid) if sid else None
+        out[lead["id"]] = everyone.get(sid) if sid else fallback
     return out
 
 

@@ -19,6 +19,11 @@ import server
 os.environ.setdefault("VOXEL1_SAMPLE_PLAYS", "1")  # the tests run on the sample plays; a real database starts with none
 
 
+def playbook_rule(db, key):
+    import playbook
+    return playbook.rule(db, server.run, key)[1]
+
+
 class SellersTest(unittest.TestCase):
     """Sales team mailboxes: each lead's emails go from its play's seller, within a ramped cap; replies come back."""
 
@@ -105,6 +110,21 @@ class SellersTest(unittest.TestCase):
             self.assertIn("mirah@voxel1.ai", emails)
             self.assertNotIn("R3", sellers.play_sellers(db, server.run))
             self.assertIn("risha.m@voxel1.ai", emails)  # people you added are never touched
+
+    def test_with_no_seller_on_the_play_mirah_sends(self):
+        # Sir, 30 Nov: "I haven't assigned myself or my email to a play yet. Mirah is added. Let her send the email."
+        item, lead = self.approved_r2_email()
+        with closing(server.connect()) as db, db:
+            self.assertEqual(playbook_rule(db, "default_sender"), "Mirah")  # set once for him
+            server.run(db, "DELETE FROM pb_play_seller WHERE code='R2'")
+            self.assertEqual(sellers.seller_for_lead(db, server.run, lead["id"])["name"], "Mirah Sen")
+            self.assertEqual(sellers.sellers_for_leads(db, server.run, [lead["id"]])[lead["id"]]["name"], "Mirah Sen")
+            sellers.assign(db, server.run, "R2", "risha")
+            self.assertEqual(sellers.seller_for_lead(db, server.run, lead["id"])["name"], "Risha Mehta")  # a play's own seller still sends
+            import playbook
+            playbook.set_rule(db, server.run, {"key": "default_sender", "value": ""})
+            server.run(db, "DELETE FROM pb_play_seller WHERE code='R2'")
+            self.assertIsNone(sellers.seller_for_lead(db, server.run, lead["id"]))  # empty: the main mailbox
 
     def test_the_daily_cap_ramps_up(self):
         s = {"state": "warming", "ready_at": "", "daily_max": 50}

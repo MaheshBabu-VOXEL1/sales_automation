@@ -189,7 +189,7 @@ def queue(api, payload):
         item = api.run(db, "SELECT * FROM growth_items WHERE id=?", (payload.get("item_id"),)).fetchone()
         # Lead emails go from the lead's seller's mailbox (sir, 28 Nov); client updates and leads with no seller from the main one.
         import sellers
-        seller = sellers.seller_for_lead(db, api.run, item["lead_id"]) if item and item["lead_id"] is not None else None
+        seller = sellers.seller_for_lead(db, api.run, item["lead_id"]) if item and item["lead_id"] is not None else sellers.default_seller(db, api.run)
         account = sellers.account_of(seller["id"]) if seller else 1
         row = api.run(db, "SELECT tested FROM outlook_account WHERE id=?", (account,)).fetchone()
         if seller and seller["state"] != "ready":

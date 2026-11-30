@@ -535,14 +535,17 @@ function leadDayBar(days, n) {
   return `<div class="lead-day">${arrow(older, "Day before", "‹")}<span class="ld-now"><b>${at ? esc(dayName(at)) : "All days"}</b> <small>· ${n} lead${n === 1 ? "" : "s"}</small></span>${arrow(newer, "Day after", "›")}
     <label class="ld-cal" title="Go to a day"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M16 3v3M8 3v3M3 10h18"/></svg><input type="date" id="lead-day" value="${esc(at || "")}" aria-label="Go to a day"></label></div>`;
 }
+// Who sends when a play has no seller (Rules › Signature; sir, 30 Nov: Mirah).
+const defaultSender = () => { const v = ((S.pb?.rules || []).find((r) => r.key === "default_sender")?.value || "").trim().toLowerCase();
+  return v ? ((S.pb?.sellers || []).find((s) => [s.name.toLowerCase(), s.name.split(" ")[0].toLowerCase(), s.email.toLowerCase()].includes(v))?.name || "") : ""; };
 // Named accounts (sir, 29 Nov): one list of the companies you chose. The owner hears from you; the team from the sellers.
 function namedAccountsPage() {
   const list = S.pb?.named_accounts || [], all = mergedLeads(), owner = (S.pb?.plays || []).find((p) => p.code === S.pb?.owner_play);
   const at = (name) => all.filter((l) => (l.company || "").trim().toLowerCase() === name.trim().toLowerCase());
   if (S.companyOpen) return subPage("playbook", "", companyView(S.companyOpen, at(S.companyOpen)));
   const STATUS = { live: "running", draft: "a draft: start it to search", paused: "paused" };
-  const head = owner ? `<button type="button" class="px-row px-flat" data-act="pb-open-play" data-code="${esc(owner.code)}"><span class="px-code sm main">${esc(owner.code)}</span><span class="px-m"><b>Owner play · ${esc(STATUS[owner.status] || owner.status)}</b><small>Finds the owner, MD or CEO of each company; emails go from your mailbox</small></span><span class="px-chev">›</span></button>`
-    : `<p class="px-hint">Add the companies you want to win. The owner of each hears from you; their managers hear from Mirah or Risha through the team plays.</p>`;
+  const head = owner ? `<button type="button" class="px-row px-flat" data-act="pb-open-play" data-code="${esc(owner.code)}"><span class="px-code sm main">${esc(owner.code)}</span><span class="px-m"><b>Owner play · ${esc(STATUS[owner.status] || owner.status)}</b><small>Finds the owner, MD or CEO of each company; emails go from ${esc(defaultSender() || "your mailbox")}</small></span><span class="px-chev">›</span></button>`
+    : `<p class="px-hint">Add the companies you want to win. The owner of each is written to first, then their managers through the team plays.</p>`;
   const rows = list.map((a) => { const ppl = at(a.name), th = ppl.map((l) => S.pb?.threads?.[String(l.id)]).filter(Boolean);
     const best = ["won", "negotiation", "proposal", "meeting", "engaged"].find((k) => th.some((t) => t.stage === k));
     return accountRow(a, a.play, { people: ppl.length, open: true, stage: best ? STAGE_NAMES[best] : "" }); }).join("");
@@ -1196,7 +1199,7 @@ function pxPlayList(plays) {
 }
 function pbPlay(p) {
   const st = pbStats(p.code), r = S.pb?.learn?.plays?.[p.code], next = p.status === "live" ? pxNextOf(p.code) : null;
-  const seller = p.kind === "owner" ? "from you" : (S.pb?.sellers || []).find((x) => x.id === S.pb?.play_sellers?.[p.code])?.name || "no seller yet";
+  const seller = (S.pb?.sellers || []).find((x) => x.id === S.pb?.play_sellers?.[p.code])?.name || defaultSender() || "your mailbox";
   const rate = st.sent ? ` (${Math.round(100 * (st.replies || 0) / st.sent)}%)` : "";
   const when = p.status === "retired" ? (p.replaced_by ? `Leads moved to ${p.replaced_by}` : "") : next ? (next.done ? "Searched today" : next.day === today() ? "Searches today" : `Next search ${pxDay(next.day)}`) : "";
   const pill = p.status !== "live" ? `<span class="px-pill ${PX_STATUS[p.status]?.[1] || ""}">${PX_STATUS[p.status]?.[0] || esc(p.status)}</span>` : r && st.sent ? lnPill(r) : "";
@@ -1353,7 +1356,7 @@ function pbPlayScreen(p) {
         .map(([id, label]) => `<button type="button" data-act="px-jump" data-to="px-sec-${id}">${label}</button>`).join("")}</nav>`
       + pxSearchTab(p, "icp") + pxBriefTab(p) + pxSearchTab(p, "cadence") + `<div class="px-card" id="px-sec-steps"><div class="px-phase" style="margin:0">Outreach sequence</div>${pxStepsTab(p)}</div>`
     : tab === "people" ? pxLeadsTab(p, st) + pxSearchTab(p, "runs") : pxPostsTab(p);
-  const seller = p.kind === "owner" ? "Emails go from you" : (S.pb?.sellers || []).find((x) => x.id === S.pb?.play_sellers?.[p.code])?.name;
+  const seller = (S.pb?.sellers || []).find((x) => x.id === S.pb?.play_sellers?.[p.code])?.name || defaultSender();
   return `<div class="pbx px-scr"><h2 class="px-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>
     <p class="pl-sub"><span class="px-pill ${PX_STATUS[p.status]?.[1] || ""}">${PX_STATUS[p.status]?.[0] || esc(p.status)}</span><span class="pl-tag off">${esc(p.offering)}</span><span class="pl-tag">${esc(seller || "No seller yet")}</span></p>
     ${pxStatusBox(p)}${pxSeg(p, tab)}${body}</div>`;
@@ -3202,7 +3205,8 @@ function signaturesCard(team) {
   const row = (who, text, edit) => `<div class="sig-row"><div class="sig-h"><small>${esc(who)}</small>${edit}</div><p class="sig-prev">${sigHtml(text)}</p></div>`;
   return `<div class="px-card sig-card"><div class="px-phase" style="margin:0">Email signatures</div>
     <p class="px-hint">Under "Kind regards," in every email: the name and company in bold, then the title, what we do and the phone.</p>
-    ${row("Your mailbox (your named accounts)", S.pb?.owner_signature || "", `<button type="button" class="px-em" data-act="pb-rules-open" data-area="Signature">Edit</button>`)}
+    <p class="px-hint">${defaultSender() ? `Plays with no seller, your named accounts and client updates send from <b>${esc(defaultSender())}</b>.` : "Plays with no seller send from the main mailbox."} <button type="button" class="linkish" data-act="pb-rules-open" data-area="Signature">Change</button></p>
+    ${defaultSender() ? "" : row("Main mailbox", S.pb?.owner_signature || "", `<button type="button" class="px-em" data-act="pb-rules-open" data-area="Signature">Edit</button>`)}
     ${team.map((s) => row(s.name, s.signature, `<button type="button" class="px-em" data-act="team-person" data-id="${s.id}">Edit</button>`)).join("")}
     <p class="px-hint">The company name and the line under it are shared by everyone: <button type="button" class="linkish" data-act="pb-rules-open" data-area="Signature">change them</button>.</p></div>`;
 }
@@ -4392,7 +4396,9 @@ $("editor-form").addEventListener("submit", async (e) => {
 document.addEventListener("submit", async (e) => {
   if (e.target.id === "pb-rulef") {
     e.preventDefault();
-    const value = $("pb-rulein").value.trim(); if (!value && e.target.dataset.key !== "pauses") return;
+    const value = $("pb-rulein").value.trim();
+    const optional = ["pauses", "default_sender", "owner_name", "owner_title", "owner_phone"].includes(e.target.dataset.key);  // may be emptied
+    if (!value && !optional) return;
     await run(async () => { S.pb = await api("/api/playbook/rules", { method: "POST", body: JSON.stringify({ key: e.target.dataset.key, value }) }); S.pbRuleEdit = null; }, null).catch(() => {});
     return;
   }

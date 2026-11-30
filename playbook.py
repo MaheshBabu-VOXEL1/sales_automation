@@ -45,7 +45,7 @@ STEPS = [
                  ("Day 0", "Like or comment on their company's posts", "Before the first email, so the name is familiar.", "Team", "Outreach → LinkedIn", "emails:linkedin")]),
     ("Prospecting", [("Schedule", "Lead search", "On the play's schedule (Setup tab): its brief, its named accounts first, the number of people you set.", "Agent", "Leads", "leads"),
                       ("Same day", "Approve or reject each person", "Only approved people are written to.", "You", "Leads → To review", "leads")]),
-    ("Outreach", [("Day 0", "First email with the play's offer", "Drafted as soon as you approve the lead; from the play's seller (the owner play: from you).", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
+    ("Outreach", [("Day 0", "First email with the play's offer", "Drafted as soon as you approve the lead; from the play's seller (with no seller: the one set in Rules › Signature, Mirah).", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
                    ("Day 0", "LinkedIn connection request", "Same day as the first email, when they have a profile; a request only, then likes on their posts. No messages.", "Team", "Outreach → LinkedIn", "emails:linkedin"),
                    ("Day 3", "Follow-up email", "Two or three lines in the same thread, if no reply.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
                    ("Day 7", "Last email", "Two lines closing the loop, in the same thread. Then nothing more for 90 days.", "Agent drafts · you approve", "Outreach → Email", "emails:email"),
@@ -105,6 +105,9 @@ def init(db, run, identity):
                 if _has_column(db, run, table, column):
                     run(db, f"DELETE FROM {table} WHERE {column} IN ({rejected})")
             run(db, "DELETE FROM growth_items WHERE kind='outreach' AND state='rejected'")
+    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('mirah_sends_by_default', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # Sir, 30 Nov: "I haven't assigned myself or my email to a play yet. Mirah is added. Let her send the email." Runs once.
+        run(db, "UPDATE playbook_rules SET value='Mirah', updated_at=? WHERE key='default_sender' AND value=''", (stamp(),))
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('clear_test_sent_emails', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         # Sir, 30 Nov: emails shown as Sent that never went out (tests marked sent before Outlook was connected). A real
         # send always has an 'accepted' row in the Outlook queue; these have none. Client updates (sent by hand on
@@ -495,7 +498,8 @@ def set_rule(db, run, payload):
         add_note(db, run, {"kind": "said", "text": f"Rule {'switched on' if payload['on'] else 'switched off'}: {r['label']}"})
         return snapshot(db, run)
     value = payload.get("value")
-    if not isinstance(value, str) or len(value) > 600 or (not value.strip() and r["kind"] != "pauses"):
+    # A rule that starts empty (your title, phone, who sends) may be emptied again; the others need a value.
+    if not isinstance(value, str) or len(value) > 600 or (not value.strip() and r["kind"] != "pauses" and r["value"] != ""):
         raise ValueError("Write the rule (up to 600 characters).")
     value = _check_value(r, value.strip())
     _STORED.clear()
