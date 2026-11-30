@@ -2670,3 +2670,16 @@ html body .topbar .tb-title .bc.deep .bc-now { font-size: 17px; }
 /* Menu (sir, 30 Nov): the list never squeezes under the links at the bottom; the whole menu scrolls when it is long. */
 aside.drawer { overflow-y: auto; overscroll-behavior: contain; }
 aside.drawer > .drawer-head, aside.drawer > .secnav, aside.drawer > .drawer-link { flex-shrink: 0 !important; }
+/* Phone check (30 Nov): date boxes must not stretch a two-column form wider than the screen. */
+.pb-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.pb-form label { min-width: 0; }
+/* A long company name is shortened with "…" instead of widening Named accounts. */
+.pbx .na-row { grid-template-columns: minmax(0, 1fr); }
+/* Agent settings: Discard / Save sit above the agent's message bar, not under it. */
+.ag-foot { bottom: var(--pb-dock-h, 73px); }
+.ag { padding-bottom: calc(var(--pb-dock-h, 73px) + 76px); }
+@media (max-width: 860px) {
+  html body .topbar .tb-title button.bc-a { padding: 9px 0; }
+  html body .pbx .px-chip.px-pick { min-height: 34px; }
+  html body .pbx .px-link.px-danger-t { min-height: 36px; }
+}
