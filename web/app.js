@@ -1337,7 +1337,7 @@ function pbPlayScreen(p) {
     : tab === "people" ? pxLeadsTab(p, st) + pxSearchTab(p, "runs") : pxPostsTab(p);
   const seller = p.kind === "owner" ? "Emails go from you" : (S.pb?.sellers || []).find((x) => x.id === S.pb?.play_sellers?.[p.code])?.name;
   return `<div class="pbx px-scr"><h2 class="px-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>
-    <p class="pl-sub"><span class="px-pill ${PX_STATUS[p.status]?.[1] || ""}">${PX_STATUS[p.status]?.[0] || esc(p.status)}</span>${esc([p.offering, seller ? (p.kind === "owner" ? seller : `Sent by ${seller}`) : "No seller yet"].join(" · "))}</p>
+    <p class="pl-sub"><span class="px-pill ${PX_STATUS[p.status]?.[1] || ""}">${PX_STATUS[p.status]?.[0] || esc(p.status)}</span><span class="pl-tag off">${esc(p.offering)}</span><span class="pl-tag">${esc(seller || "No seller yet")}</span></p>
     ${pxStatusBox(p)}${pxSeg(p, tab)}${body}</div>`;
 }
 // The lead page: every play the lead is on; one leads the conversation (sir, 28 Nov).
