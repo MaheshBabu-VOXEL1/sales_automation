@@ -242,8 +242,10 @@ def with_signature(db, run, body, seller=None):
         if sig in body:
             return body
         # The signature goes under "Kind regards," and above the opt-out line, with the seller's name once
-        # (sir, 29 Nov: name, phone, email and website; no image).
-        head, mark, tail = body.partition("If you would rather not hear from us")
+        # (sir, 29 Nov: name, phone, email and website; no image). An old opt-out line becomes the short one (30 Nov).
+        import ai_draft
+        body = ai_draft.OPT_OUT_OLD.sub(ai_draft.OPT_OUT, body)
+        head, mark, tail = body.partition("Reply STOP and we won't email you again")
         lines = head.rstrip().split("\n")
         closes = [i for i, x in enumerate(lines) if x.strip().lower().rstrip(",") in ("kind regards", "best regards", "regards")]
         if closes:
@@ -254,7 +256,8 @@ def with_signature(db, run, body, seller=None):
         head = "\n".join(lines).rstrip()
         joined = head + ("\n" if head.endswith(",") else "\n\n") + sig
         return joined + ("\n\n" + mark + tail if mark else "")
-    return body
+    import ai_draft
+    return ai_draft.OPT_OUT_OLD.sub(ai_draft.OPT_OUT, body)
 
 
 def to_html(text):
@@ -264,8 +267,12 @@ def to_html(text):
     import re as _re
     paras = [p for p in str(text or "").replace("\r", "").split("\n\n")]
     out = []
+    import ai_draft
     for p in paras:
         safe = html.escape(p).replace("\n", "<br>")
+        if p.strip() == ai_draft.OPT_OUT:
+            out.append(f"<p><small>{safe}</small></p>")  # the opt-out line in small type (sir, 30 Nov)
+            continue
         out.append("<p>" + _re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", safe) + "</p>")
     return "<html><body>" + "".join(out) + "</body></html>"
 

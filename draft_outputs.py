@@ -164,7 +164,7 @@ def generate(kind, service, facts, guidance, samples=(), max_tags=3):
         instruction += ("Do not say you noticed, saw or researched anything about the recipient beyond the facts given. "
                         "If campaign_service_focus is given, the message body must be about that service and use those exact words; the title alone is not enough. ")
         if kind in ("partner", "academic", "followup", "cross_sell"):
-            instruction += "Keep the email under 150 words. Sign off as The Voxel1 team. End with: If you would rather not hear from us, reply and we will not contact you again. "
+            instruction += "Keep the email under 150 words. Sign off as The Voxel1 team. End with: Reply STOP and we won't email you again. "
     if facts.get("voxel1_company_facts"):
         instruction += knowledge.INSTRUCTION
     if kind in OUTBOUND:

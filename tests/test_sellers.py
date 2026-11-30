@@ -216,5 +216,16 @@ class SellersTest(unittest.TestCase):
             self.assertTrue(sellers.find(db, server.run, "risha")["ready_at"])
 
 
+class StopTest(unittest.TestCase):
+    def test_a_stop_reply_stops_every_email(self):
+        # Sir, 30 Nov: "Reply STOP to this email". A reply that starts with stop ends all emails, with or without Gemini.
+        never = lambda *a, **k: {"kind": "positive", "reason": "should not be asked"}
+        for text in ("STOP", "Stop.", "stop please", "Unsubscribe me", "  stop\n\nOn Tue, Mirah wrote: ... Reply STOP and we won't email you again."):
+            self.assertEqual(sellers.classify(text, ask=never)[0], "unsubscribe", text)
+        # Our own STOP line in the quoted email is not their answer.
+        self.assertEqual(sellers.classify("Yes, let's talk on Thursday.\n\n> Reply STOP and we won't email you again.", ask=lambda *a, **k: {"kind": "positive", "reason": "wants a call"})[0], "positive")
+        self.assertIn("unsubscribe", sellers.STOP_KINDS)
+
+
 if __name__ == "__main__":
     unittest.main()

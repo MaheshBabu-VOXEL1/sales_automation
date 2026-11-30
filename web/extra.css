@@ -2707,3 +2707,5 @@ html body .pbx .px-tabs { position: sticky; top: var(--tb-h, 61px); z-index: 54;
 .pbx .sig-h small { font-size: 12px; color: var(--x-muted, #71717a); }
 .pbx .sig-prev { margin: 6px 0 0; font-size: 14px; line-height: 20px; color: var(--x-ink2, #3f3f46); }
 .pbx .sig-prev b { color: var(--x-ink, #18181b); }
+/* The opt-out line in small type, as in the email (sir, 30 Nov). */
+.em-text small.em-optout { font-size: 12px; color: var(--v-muted, #71717a); }
