@@ -108,7 +108,7 @@ class PlayEngineTest(unittest.TestCase):
         with patch.dict(os.environ, env), patch.object(provider_search, "discover", discover), patch.object(lead_fit, "check", lambda *a: 0):
             out = play_engine.search_play(server, "R2", want=3)
         self.assertEqual(out["found"], 2)
-        self.assertEqual([s["label"] for s in out["steps"]], ["Search with the brief", "Size limit dropped", "Related words added: bridge epc"])
+        self.assertEqual([s["label"] for s in out["steps"]], ["Search with the brief", "Size limit dropped", "Fallback keywords added: bridge epc"])
         self.assertEqual(calls[1]["employee_min"], "")
         self.assertEqual(calls[2]["keywords"], "bridge epc")
         with closing(server.connect()) as db:

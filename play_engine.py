@@ -394,7 +394,7 @@ def search_play(server, code, want=None):
     if len(ids) < want and (b["size_min"] or b["size_max"]):
         step("Size limit dropped", "search", {**base, "employee_min": "", "employee_max": ""}, want - len(ids), f"play:{code}:any")
     if len(ids) < want and b.get("more_words"):
-        step("Related words added: " + ", ".join(b["more_words"][:3]), "search",
+        step("Fallback keywords added: " + ", ".join(b["more_words"][:3]), "search",
              {**base, "keywords": ", ".join(b["more_words"]), "employee_min": "", "employee_max": ""}, want - len(ids), f"play:{code}:more")
     for name in [n for n in dict.fromkeys(news) if n.strip().lower() not in have][:2]:
         if len(ids) >= want:
