@@ -559,7 +559,7 @@ function companyView(name, people) {
   const plays = Object.fromEntries((S.pb?.plays || []).map((p) => [p.code, p])), lp = S.pb?.lead_plays || {};
   const isTop = (l) => plays[lp[String(l.id)]]?.kind === "owner";
   const top = people.filter(isTop), team = people.filter((l) => !isTop(l));
-  return `<button type="button" class="pb-back" data-act="na-close">${pbSvg("back")}Named accounts</button><h2 class="na-h">${esc(name)}</h2>
+  return `<h2 class="na-h">${esc(name)}</h2>
     <div class="pbx"><div class="px-phase">Top · from you</div>${leadRowsAnywhere(top) || `<p class="px-hint">The owner play finds the owner, MD or CEO on its turn.</p>`}
     <div class="px-phase">Team · from the sellers</div>${leadRowsAnywhere(team) || `<p class="px-hint">The team plays look this company up for their job titles.</p>`}</div>`;
 }
@@ -600,8 +600,7 @@ function leadList() {
   if (S.leadTools) return leadTools(all);
   // A tapped line opens that lead's details, like a drawing in the Drawing Register app (sir, 21 Nov).
   const open = S.leadOpen && all.find((l) => l.id === S.leadOpen);
-  if (open) return `<div class="pb" style="padding-bottom:0;text-align:left;width:100%;box-sizing:border-box;align-self:stretch"><button type="button" class="pb-back" data-act="lead-close">${pbSvg("back")}Leads</button></div>
-  <div class="lead-cards">${leadCard(open)}</div>`;
+  if (open) return `  <div class="lead-cards">${leadCard(open)}</div>`;
   S.leadOpen = null;
   const today = list.filter((l) => leadDayOf(l) === todayIST), earlier = list.filter((l) => leadDayOf(l) !== todayIST);
   const rows = (ls) => `<div class="lead-rows">${ls.map(leadRow).join("")}</div>`;
@@ -1336,7 +1335,7 @@ function pbPlayScreen(p) {
       + pxBriefTab(p, st, "setup") + pxSearchTab(p, "setup") + `<div class="px-card" id="px-sec-steps"><div class="px-phase" style="margin:0">What happens to each lead</div>${pxStepsTab(p)}</div>`
     : tab === "people" ? pxLeadsTab(p, st) + pxSearchTab(p, "runs") : pxPostsTab(p);
   const seller = p.kind === "owner" ? "Emails go from you" : (S.pb?.sellers || []).find((x) => x.id === S.pb?.play_sellers?.[p.code])?.name;
-  return `<div class="pbx px-scr"><button type="button" class="px-back" data-act="pb-play-close">‹ Plays</button><h2 class="px-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>
+  return `<div class="pbx px-scr"><h2 class="px-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>
     <p class="pl-sub"><span class="px-pill ${PX_STATUS[p.status]?.[1] || ""}">${PX_STATUS[p.status]?.[0] || esc(p.status)}</span>${esc([p.offering, seller ? (p.kind === "owner" ? seller : `Sent by ${seller}`) : "No seller yet"].join(" · "))}</p>
     ${pxStatusBox(p)}${pxSeg(p, tab)}${body}</div>`;
 }
@@ -1382,9 +1381,9 @@ function pbReview() {
 // Playbook opens like Outreach (sir, 30 Nov): Plays, Leads, Named accounts and Sales team as cards, each opening its page,
 // then the leads waiting for your decision, in the Leads row.
 function playbookMaster() {
-  const sub = subOf(), back = `<div class="pb" style="padding-bottom:0;text-align:left;width:100%;box-sizing:border-box;align-self:stretch">${subBack("playbook")}</div>`;
-  if (sub === "plays") return (S.pbPlay || S.review ? "" : back) + playbookPage();
-  if (sub === "leads") return (S.leadOpen || S.leadTools ? "" : back) + leadList();
+  const sub = subOf();
+  if (sub === "plays") return playbookPage();
+  if (sub === "leads") return leadList();
   if (sub === "accounts") return namedAccountsPage();
   if (sub === "team") return teamPage();
   const review = mergedLeads().filter((l) => (l.review_decision || "active") === "active").sort((a, b) => (leadDayOf(b) || "").localeCompare(leadDayOf(a) || "") || b.id - a.id);
@@ -1527,7 +1526,7 @@ function eventsPage() {
       + (open.prep.length ? open.prep.map(([what, detail, stt], i) => `<div class="pb-blk"><button type="button" class="pb-it" data-act="ev-prep" data-i="${i}"><span class="pb-ic">${pbSvg(stt === "Done" ? "check" : "clock")}</span><span class="pb-rm"><b>${esc(what)}</b><small>${esc(detail || "")}</small></span><span class="pb-pill${stt === "Done" ? " on" : ""}">${esc(stt)}</span></button></div>`).join("") : `<p class="pb-empty">Nothing to prepare yet.</p>`)
       + (S.pbForm === `prep:${open.id}` ? "" : `<button type="button" class="pb-addline" data-act="pb-form" data-form="prep:${open.id}">+ Add a prep item</button>`);
     return pbShell("Event", pbSeg("ev-tab", [["overview", "Overview"], ["meetings", "Meetings", open.meetings.length], ["prep", "Prep", open.prep.length]], tab),
-      `<button type="button" class="pb-back" data-act="ev-close">${pbSvg("back")}Events</button><h2 class="pb-ptitle">${esc(open.name)}</h2><p class="pb-hint" style="margin:-4px 0 6px">${esc(EV_STATE[open.status] || open.status)}</p>${body}`);
+      `<h2 class="pb-ptitle">${esc(open.name)}</h2><p class="pb-hint" style="margin:-4px 0 6px">${esc(EV_STATE[open.status] || open.status)}</p>${body}`);
   }
   // Events opens like the other sections (sir, 30 Nov): Upcoming, Booked and Done as cards, then what needs your OK.
   const isDone = (e) => ["done", "skipped"].includes(e.status), sub = subOf();
@@ -1848,9 +1847,8 @@ function outRow(i) {
   return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="out-open" data-id="${i.id}" aria-expanded="${open}"><span class="pb-ic">${PB_ICON.mail}</span><span class="pb-rm"><b>${esc(i.title)}</b><small>To ${esc(name)}${l?.contact_name && l?.company ? `, ${esc(l.company)}` : ""} · ${esc(when)}${play ? ` · ${esc(play)}` : ""}</small></span><span class="pb-chev">›</span></button>
     ${open ? `<div class="pb-body">${emWho(i)}<div class="em-text">${esc((i.body || "").trim())}</div>${i.state === "approved" ? itemButtons(i) : ""}</div>` : ""}</div>`;
 }
-const subBack = (view) => `<button type="button" class="pb-back" data-view="${view}">${pbSvg("back")}${esc(SECTIONS.find(([id]) => id === view)[1])}</button>`;
 const subTabs = (list, def) => { const t = list.some(([id]) => id === S.subTab) ? S.subTab : def; return [t, `<nav class="own-seg" aria-label="Show">${list.map(([id, label, n]) => `<button type="button" data-act="sub-tab" data-tab="${id}" aria-pressed="${t === id}">${label}${n ? `<span>${n}</span>` : ""}</button>`).join("")}</nav>`]; };
-const subPage = (view, tabsHtml, body) => `<div class="rf em pb-page">${tabsHtml ? `<header class="rf-top">${tabsHtml}</header>` : ""}<div class="pb">${subBack(view)}${body}</div></div>`;
+const subPage = (view, tabsHtml, body) => `<div class="rf em pb-page">${tabsHtml ? `<header class="rf-top">${tabsHtml}</header>` : ""}<div class="pb">${body}</div></div>`;
 // A status card on a master page: what needs you, then one line of status; tapping opens the sub-page.
 const statCard = (view, sub, label, need, needLabel, line, attrs = "") => `<button type="button" class="pb-card" data-view="${view}" data-sub="${sub}" ${attrs}><span class="pb-card-h">${esc(label)}<span class="pb-chev">›</span></span><b class="${need ? "" : "zero"}">${need}</b><small>${esc(needLabel)}</small><span class="pb-card-l">${esc(line)}</span></button>`;
 const masterPage = (cards, approveTitle, approveHtml, extra = "") => `<div class="pb pb-master"><div class="pb-cards">${cards}</div>${approveTitle ? `<div class="pb-sh"><h2>${approveTitle}</h2></div>${approveHtml}` : ""}${extra}</div>`;
@@ -2066,7 +2064,7 @@ function perfCard(wide = true) {
 }
 function contentPage() {
   // Social posts and Ads: the same template, To review · Approved · Published · Rejected (sir, 30 Nov).
-  if (subOf() === "posts" || subOf() === "ads") return `<div class="pb" style="padding-bottom:0;text-align:left;width:100%;box-sizing:border-box;align-self:stretch">${subBack("content")}</div>` + feed();
+  if (subOf() === "posts" || subOf() === "ads") return feed();
   if (subOf() === "performance") return performancePage();
   // Content opens like Outreach (sir, 30 Nov): its pages as cards in one row, then what is waiting for your approval.
   // Each card opens its page: Social posts and Ads with the standard tabs, Performance with the dashboard.
@@ -3141,7 +3139,7 @@ function teamPage() {
       <p class="px-hint px-err" id="team-err" hidden></p>
       <div class="px-btns"><button type="button" class="px-btn" data-act="team-add-cancel">Cancel</button><button type="submit" class="px-btn pri">Add</button></div></form>`
     : `<button type="button" class="px-btn pri" data-act="team-add">Add a sales person</button>`;
-  return pbShell("Sales team", "", `<div class="pbx px-scr"><button type="button" class="px-back" data-act="team-close">‹ Playbook</button>
+  return pbShell("Sales team", "", `<div class="pbx px-scr">
     <h2 class="px-ptitle">Sales team</h2>
     <p class="px-hint">Each person sends from their own mailbox, signed in their name. A lead's emails always go from the person who runs its play.</p>
     ${cards || `<p class="px-hint">Nobody on the team yet.</p>`}
@@ -3174,7 +3172,7 @@ function personPage(s, plays, owned, team) {
     ? `<div class="px-card"><p class="px-hint">Take ${esc(s.name)} off the team? Their ${s.plays.length} ${s.plays.length === 1 ? "play goes" : "plays go"} back to nobody and their mailbox is disconnected. What they already sent stays in the history.</p>
        <div class="px-btns"><button type="button" class="px-btn" data-act="team-confirm" data-v="">Keep ${esc(first)}</button><button type="button" class="px-btn px-danger" data-act="team-remove" data-id="${s.id}" data-busy="Removing…">Remove</button></div></div>`
     : `<button type="button" class="px-link px-danger-t" data-act="team-confirm" data-v="remove">Remove ${esc(first)} from the team</button>`;
-  return `<div class="pbx px-scr"><button type="button" class="px-back" data-act="team-back">‹ Sales team</button>
+  return `<div class="pbx px-scr">
     <div class="px-row px-flat"><span class="px-code px-av lg">${esc(pxInitials(s.name))}</span><span class="px-m"><h2 class="px-ptitle">${esc(s.name)}</h2><small>${esc(s.title || "Sales")} · ${s.plays.length} ${s.plays.length === 1 ? "play" : "plays"}</small></span></div>
     ${mailbox}
     <div class="px-phase">Plays · ${s.plays.length} of ${plays.length}</div>
@@ -3670,7 +3668,6 @@ async function act(el) {
     }
     render(); window.scrollTo({ top: 0 }); return;
   }
-  if (d.act === "lead-close") { S.leadOpen = null; render(); window.scrollTo({ top: S.listY || 0 }); return; }
   if (d.email) {
     // "Add to email list": Approve or Reject; tapping the chosen one again takes it back to undecided.
     const l = mergedLeads().find((x) => x.person === d.person), next = l && emailDecision(l) === d.email ? "" : d.email;
@@ -3739,11 +3736,8 @@ async function act(el) {
     }
     case "seller-test": await run(() => api("/api/outlook/test", { method: "POST", body: JSON.stringify({ seller: Number(d.id) }) }), (r) => r.message).catch(() => {}); return;
     case "team-open": case "team-add": case "team-person":
-      S.teamBack = S.page === "team" ? S.teamBack : { page: S.page, view: S.view, pbTab: S.pbTab };
       S.page = "team"; S.teamOpen = d.act === "team-person" ? Number(d.id) : null; S.teamAdd = d.act === "team-add"; S.teamConfirm = null; S.menu = false;
       window.scrollTo({ top: 0 }); render(); if (S.teamAdd) $("tm-name")?.focus(); return;
-    case "team-close": { const b = S.teamBack || {}; S.page = b.page && b.page !== "team" ? b.page : "playbook"; S.view = b.view || "playbook"; if (S.view === "playbook") S.sub = null; S.pbTab = b.pbTab || "plays"; S.teamOpen = null; S.teamAdd = false; window.scrollTo({ top: 0 }); render(); return; }
-    case "team-back": S.teamOpen = null; S.teamConfirm = null; window.scrollTo({ top: 0 }); render(); return;
     case "team-add-cancel": S.teamAdd = false; render(); return;
     case "team-confirm": S.teamConfirm = d.v || null; render(); return;
     case "team-play": {
@@ -3896,14 +3890,12 @@ async function act(el) {
     case "pb-rules": S.pbRules = !S.pbRules; S.pbAdd = null; S.pbRuleEdit = null; render(); return;
     case "pb-open": S.pbOpen = S.pbOpen === d.key ? null : d.key; render(); return;
     case "pb-play": S.pbPlay = d.code; S.pbPtab = "brief"; window.scrollTo({ top: 0 }); render(); return;
-    case "pb-play-close": S.pbPlay = null; render(); return;
     case "pb-goto": { const [view, sub] = d.gotoView.split(":"); S.page = "service"; S.view = view; S.lead = null; S.subTab = null; S.sub = view === "emails" ? ({ phone: "calls" }[sub] || sub || null) : view === "clients" ? "updates" : null; if (view === "leads") S.lf = "active"; window.scrollTo({ top: 0 }); render(); return; }
     case "pb-form": S.pbForm = d.form; render(); document.querySelector(`[data-pbform="${d.form}"] input, [data-pbform="${d.form}"] textarea`)?.focus(); return;
     case "pb-form-close": S.pbForm = null; render(); return;
     case "ev-list": S.evList = d.tab; S.pbForm = null; render(); return;
     case "ev-month": S.evMonth = d.v; render(); return;
     case "ev-open": S.evOpen = Number(d.id); S.evTab = "overview"; S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
-    case "ev-close": S.evOpen = null; S.pbForm = null; render(); return;
     case "ev-tab": S.evTab = d.tab; S.pbForm = null; render(); return;
     case "ev-status": case "ev-meet": case "ev-prep": {
       const ev = (S.pb?.events || []).find((e) => e.id === S.evOpen); if (!ev) return;
@@ -3953,7 +3945,6 @@ async function act(el) {
     case "px-retire-into": await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(d.code)}/status`, { method: "POST", body: JSON.stringify({ status: "retired", into: d.into }) }); S.pxRetire = null; }, null).catch(() => {}); return;
     case "px-acc": await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(d.code)}/accounts`, { method: "POST", body: JSON.stringify({ [d.op]: d.name }) }); }, null).catch(() => {}); return;
     case "na-open": S.companyOpen = d.name; window.scrollTo({ top: 0 }); render(); return;
-    case "na-close": S.companyOpen = null; render(); return;
     case "pb-ptab": S.pbPtab = d.tab; S.pbBriefEdit = null; render(); return;
     case "ln-sugg": await run(() => api(`/api/playbook/suggestions/${d.id}`, { method: "POST", body: JSON.stringify({ op: d.op }) }), null).catch(() => {}); return;
     case "pb-open-play": S.page = "playbook"; S.view = "playbook"; S.pbTab = "plays"; S.pbPlay = d.code; S.pbPtab = d.ptab || "brief"; window.scrollTo({ top: 0 }); render(); return;
