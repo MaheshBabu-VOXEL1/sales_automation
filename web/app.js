@@ -91,6 +91,7 @@ async function load() {
   SERVICES.forEach((s) => { S.icp[s.id] = boot.icp[s.id]; S.leads[s.id] = boot.leads[s.id] || []; });
   S.budget = providerMode() ? boot.budget : null;
   S.pb = boot.playbook || S.pb || null;
+  S.leadStates = boot.lead_states || null;  // every lead's status, decided once on the server (lead_status.py)
   if (S.lead && !lead(S.lead)) S.lead = null;
   S.history = S.lead ? { [S.lead]: await api(`/api/services/${S.sel}/leads/${S.lead}/history`).catch(() => []) } : {};
 }
@@ -458,32 +459,13 @@ const emailDecision = (l) => l.email_list || "";
 // A lead with no email is never shown (sir, 26 Nov: "if it has no contact information, what is the point?"); nor is a
 // rejected one, or one Gemini has not checked yet or found no offering for.
 const contacted = (l) => S.growth.items.some((i) => i.lead_id === l.id && i.kind === "outreach" && i.state === "done");
-// Saved leads with no email or phone that are not on the LinkedIn route (sir, 27 Nov: old leads must not be lost).
-const ON_LI_ROUTE = ["to_connect", "request_sent", "connected", "talking", "moved", "dropped"];
-// Added by hand, or a person who commented on our post (sir, 29 Nov): shown to review even before we have their email.
 const byPerson = (l) => /^(manual|post)\//.test(String(l.source_id || ""));
-function noContactLead(l) {
-  return !byPerson(l) && !String(l.email || "").includes("@") && !(l.contact_phone || l.phone)
-    && !["approved", "rejected"].includes(emailDecision(l)) && ((l.review_decision || "active") === "active" || l.review_reason === "no_contact")
-    && !ON_LI_ROUTE.includes(S.pb?.linkedin?.stage_of?.[String(l.id)] || "");
-}
-// The leads in one Leads tab (active = To review, approved, rejected), the same as the Leads page shows them (sir, 30 Nov:
-// the dashboard said 0 approved: an approval is kept as the email decision, not on review_decision).
-function leadsIn(tab) { const prev = S.lf; S.lf = tab; try { return mergedLeads().filter(leadFilter); } finally { S.lf = prev; } }
-function leadFilter(l) {
-  if (S.lf === "nocontact") return noContactLead(l);
-  const active = (l.review_decision || "active") === "active";
-  // Found by search with no email or phone: it goes the LinkedIn route instead. A lead your team added by hand always shows.
-  if (!byPerson(l) && !String(l.email || "").includes("@") && !(l.contact_phone || l.phone)) return false;
-  // The latest decision wins: approving a lead rejected the old way (review step) brings it back.
-  if (l.review_reason === "no_contact") return false;
-  const rejected = emailDecision(l) === "rejected" || (!active && emailDecision(l) !== "approved");
-  if (S.lf === "rejected") return rejected;
-  if (rejected) return false;
-  if (S.lf === "approved") return emailDecision(l) === "approved";
-  if (emailDecision(l) === "approved") return false;
-  return byPerson(l) || (!unchecked(l) && fitsOf(l).length > 0);
-}
+// Which Leads tab a lead is in comes from the server, decided in one place for every screen (lead_status.py; sir, 30 Nov:
+// the dashboard said 0 approved while Leads showed 37, because each screen worked it out its own way).
+const LEAD_TAB_STATE = { active: "to_review", approved: "approved", rejected: "rejected", nocontact: "no_contact" };
+const leadState = (l) => S.leadStates?.states?.[l.id] || "checking";
+function leadsIn(tab) { return mergedLeads().filter((l) => leadState(l) === LEAD_TAB_STATE[tab]); }
+function leadFilter(l) { return leadState(l) === LEAD_TAB_STATE[S.lf || "active"]; }
 
 // The leads in a section (To review by default), in the list's order, with the filters that are on.
 function reviewQueue(section = "active") {
@@ -3691,6 +3673,7 @@ async function act(el) {
     for (const sv of SERVICES) for (const x of allLeads(sv.id)) if (x.person === d.person) {
       x.email_list = next;
       if (next === "approved" && x.review_reason !== "no_contact") x.review_decision = "active";
+      if (next && S.leadStates?.states) S.leadStates.states[x.id] = next;  // shown at once; the server's answer follows
     }
     if (inProfile) {
       S.leadOpen = after ? after.id : null; S.leadMore = null;
@@ -3700,6 +3683,7 @@ async function act(el) {
     render();
     if (inProfile) window.scrollTo({ top: after ? 0 : S.listY || 0 });
     api("/api/growth/lead-email", { method: "PUT", body: JSON.stringify({ person: d.person, decision: next }) })
+      .then((out) => { if (out?.lead_states) { S.leadStates = out.lead_states; render(); } })
       .catch(async (error) => { notice(`Couldn't save the decision for ${l?.contact_name || "this lead"}: ${error.message}`, true); await load().catch(() => {}); render(); });
     return;
   }

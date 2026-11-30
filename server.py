@@ -42,6 +42,7 @@ import engagers
 import play_engine
 import web_watch
 import lead_fit
+import lead_status
 import draft_outputs
 import rhythm_engine
 import social_publish
@@ -1117,7 +1118,8 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as db:
                 shared = leads_shared(db)
                 return self.respond(200, {"growth": growth_payload(db), "budget": budget_status(db), "playbook": playbook.snapshot(db, run),
-                                          "icp": {s: get_icp(db, s) for s in SERVICES}, "leads": {s: leads_payload(db, s, shared) for s in SERVICES}})
+                                          "icp": {s: get_icp(db, s) for s in SERVICES}, "leads": {s: leads_payload(db, s, shared) for s in SERVICES},
+                                          "lead_states": lead_status.states(db, run)})
         if parts == ["api", "growth"]:
             with connect() as db:
                 return self.respond(200, growth_payload(db))
@@ -1681,6 +1683,7 @@ class Handler(BaseHTTPRequestHandler):
                 # "Add to email list": Approve or Reject a lead (sir, 21 Nov); sending comes in a later step.
                 with connect() as db:
                     out = lead_fit.decide(db, run, self.read_json())
+                    out["lead_states"] = lead_status.states(db, run)  # every screen's numbers, fresh after the decision
                 self.respond(200, out)
                 if out.get("decision") == "approved":
                     # Approve starts outreach: the first email is drafted now with the lead's play offer (in the background).
