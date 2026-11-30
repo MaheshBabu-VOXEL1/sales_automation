@@ -14,7 +14,7 @@ const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["emails",
 // Each master page has sub-pages (sir, 27 Nov 2026: a master page to approve everything and see status, then one page per channel or format).
 // Playbook holds Plays, Leads and Named accounts (sir, 30 Nov); the old "leads" and "accounts" views open these pages.
 const SUBS = { playbook: [["plays", "Plays"], ["leads", "Leads"], ["accounts", "Named accounts"], ["team", "Sales team"]], emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // LinkedIn: connect and like only, no messages (sir, 30 Nov)
-  content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["list", "Clients"], ["rhythm", "How we keep clients"]],
+  content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["list", "Clients"], ["rhythm", "Retention"]],
   visibility: [["answers", "AI answers"], ["pages", "Answer pages"], ["sources", "Sources"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
@@ -1566,7 +1566,7 @@ function clientsCards() {
   const clients = S.pb?.clients || [], needs = clients.filter((c) => !c.channel || c.overdue_days).length, overdue = clients.filter((c) => c.overdue_days).length;
   return clientUpdatesCard()
     + statCard("clients", "list", "Clients", needs, needs ? "need attention" : "all up to date", `${clients.length} ${clients.length === 1 ? "company" : "companies"} working with us`)
-    + statCard("clients", "rhythm", "How we keep clients", overdue, overdue ? "updates overdue" : "none overdue", "A weekly update to every client");
+    + statCard("clients", "rhythm", "Retention", overdue, overdue ? "updates overdue" : "none overdue", "A weekly update to every client");
 }
 function visibilityMaster() {
   const sub = subOf(), pb = S.pb || {}, pages = pb.pages || [];
