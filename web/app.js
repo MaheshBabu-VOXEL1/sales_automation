@@ -1674,6 +1674,7 @@ function pbDock() {
   if (open) $("pb-msgs").scrollTop = $("pb-msgs").scrollHeight;
   const vb = $("pb-voice"); if (vb) { vb.hidden = !("speechSynthesis" in window); vb.textContent = pbVoiceOn() ? "Voice on" : "Voice off"; vb.setAttribute("aria-pressed", String(pbVoiceOn())); }
   if ($("pb-mic")) $("pb-mic").hidden = !PB_CAN_RECORD;
+  const mh = $("pb-michelp"); if (mh) { mh.hidden = !(open && S.pbMicHelp); mh.innerHTML = open ? pbMicHelpHtml() : ""; }
   document.documentElement.style.setProperty("--pb-dock-h", `${dock.offsetHeight}px`);
 }
 // Talk to the agent and let it take you around the app (sir, 29 Nov: "I might as well use AI to help me use the app").
@@ -1724,11 +1725,32 @@ function pbSpeak(text) {
 }
 const PB_CAN_RECORD = Boolean(window.MediaRecorder && navigator.mediaDevices?.getUserMedia);
 // The mic says what is wrong instead of blinking forever (sir, 29 Nov: "the mic just blinks and nothing happens").
-const PB_MIC_ERR = { "no-speech": "I didn't hear anything. Tap the mic and speak.", "audio-capture": "No microphone was found on this device.",
-  "not-allowed": "The microphone is off for this site. In Chrome: tap the icon left of the address, then Permissions, Microphone, Allow. If it is not there: phone Settings, Apps, Chrome, Permissions, Microphone, Allow. Then tap the mic again.",
-  "service-not-allowed": "This browser doesn't allow speech recognition. Open the app in Chrome, or use the mic on your keyboard.",
-  network: "Speech recognition needs the internet. Check the connection and try again." };
 // A mic problem shows in the chat, where it stays readable, not as a toast that disappears.
+// When the phone blocks the mic (sir, 30 Nov: "you still haven't fixed the microphone"): the app cannot switch a blocked
+// microphone back on; only the phone can. So it finds out which block it is and shows those steps only, with Try again,
+// and the keyboard's own mic as a way to talk now.
+const PB_MIC_STEPS = {
+  site: ["Chrome has blocked the microphone for this app.", ["Tap the icon just left of the web address at the top.", "Tap Permissions, then Microphone, then Allow.",
+    "If you don't see it: Chrome ⋮ menu › Settings › Site settings › Microphone › under Blocked, tap voxel1-growthengine.vercel.app › Allow."]],
+  phone: ["Your phone isn't letting Chrome use the microphone.", ["Phone Settings › Apps › Chrome › Permissions › Microphone › Allow only while using the app.",
+    "Swipe down from the top of the screen and check that Mic access is on."]],
+  busy: ["Another app is using the microphone, or Mic access is off.", ["Close any call or recording app.", "Swipe down from the top of the screen and check that Mic access is on."]],
+  none: ["No microphone was found on this device.", []],
+};
+async function pbMicBlocked(err) {
+  let state = "";
+  try { state = (await navigator.permissions.query({ name: "microphone" })).state; } catch { /* not every browser says */ }
+  const kind = err?.name === "NotFoundError" ? "none" : err?.name === "NotReadableError" ? "busy" : err?.name === "NotAllowedError" ? (state === "granted" ? "phone" : "site") : "busy";
+  S.pbMicHelp = kind; S.pbChat = true; pbDock();
+}
+function pbMicHelpHtml() {
+  const k = S.pbMicHelp; if (!k) return "";
+  const [title, steps] = PB_MIC_STEPS[k] || PB_MIC_STEPS.busy;
+  return `<div class="pb-mh-h"><b>${esc(title)}</b><button type="button" class="pb-link" data-act="pb-mic-help-x" aria-label="Close">Close</button></div>
+    ${steps.length ? `<ol>${steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}
+    <div class="pb-mh-btns">${k !== "none" ? `<button type="button" class="pb-btn pri" data-act="pb-mic-retry">Try again</button>` : ""}<button type="button" class="pb-btn" data-act="pb-mic-keyboard">Keyboard mic</button></div>
+    <p class="pb-hint">Or talk now: tap the box below, then the mic on your keyboard; it types what you say.</p>`;
+}
 function pbMicSay(text) {
   S.pb = { ...(S.pb || { plays: [], feed: [] }), messages: [...(S.pb?.messages || []), { role: "agent", text }] };
   S.pbChat = true; pbDock();
@@ -1741,7 +1763,7 @@ async function pbListen() {
   if (!PB_CAN_RECORD) { pbMicSay("This browser can't record. Use the mic on your keyboard instead."); $("pb-in").focus(); return; }
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-  catch (err) { pbMicSay(err?.name === "NotAllowedError" ? PB_MIC_ERR["not-allowed"] : PB_MIC_ERR["audio-capture"]); return; }
+  catch (err) { await pbMicBlocked(err); return; }
   const rec = new MediaRecorder(stream), chunks = [];
   rec.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
   rec.onstop = () => {
@@ -4033,6 +4055,9 @@ async function act(el) {
       }
       else $("own-files").click();
       return;
+    case "pb-mic-help-x": S.pbMicHelp = null; pbDock(); return;
+    case "pb-mic-retry": S.pbMicHelp = null; pbDock(); pbListen(); return;
+    case "pb-mic-keyboard": S.pbMicHelp = null; pbDock(); $("pb-in").focus(); return;
     case "pb-chat": S.pbChat = !S.pbChat; pbDock(); if (S.pbChat) $("pb-in").focus(); return;
     case "pb-post-approve": case "pb-post-reject": {
       const post = ownPost(d.id); if (!post) return;
