@@ -2613,3 +2613,5 @@ html body .pb-sday { white-space: normal; line-height: 1.25; padding: 5px 6px; }
 .pbx .lead-row .px-acts { margin-top: 6px; }
 .na-row { gap: 0; }
 .na-row .px-acts { padding: 0 0 10px 52px; }
+/* Three status cards (Outreach: Email, WhatsApp, Calls) sit in one row, with no gap left in a 2-column grid. */
+.pb-cards:has(> .pb-card:nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
