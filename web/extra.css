@@ -2615,3 +2615,8 @@ html body .pb-sday { white-space: normal; line-height: 1.25; padding: 5px 6px; }
 .na-row .px-acts { padding: 0 0 10px 52px; }
 /* Three status cards (Outreach: Email, WhatsApp, Calls) sit in one row, with no gap left in a 2-column grid. */
 .pb-cards:has(> .pb-card:nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Content's performance page: room under the top bar, and platform names that never run into each other (scrolls sideways if needed). */
+.pb-page > .pb > .px-scr { padding-top: 12px; }
+.px-scr .px-seg { overflow-x: auto; scrollbar-width: none; }
+.px-scr .px-seg::-webkit-scrollbar { display: none; }
+.px-scr .px-seg button { flex: 1 0 auto; padding-left: 10px; padding-right: 10px; }
