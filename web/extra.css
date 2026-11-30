@@ -2652,3 +2652,12 @@ html body .topbar .tb-title .bc { display: flex; align-items: baseline; min-widt
 /* Earlier steps keep their full names; at three levels the open item is a little smaller so it fits a phone. */
 .topbar .tb-title .bc-a { flex: none; max-width: 7em; }
 html body .topbar .tb-title .bc.deep .bc-now { font-size: 17px; }
+/* Play rows (sir, 30 Nov): offering and seller as tags, then the numbers as figures with labels.
+   (Overrides the old .pl-row rules from the Plan screen, which use the same class name.) */
+.pbx .px-row.pl-row .pl-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+.pbx .px-row.pl-row .pl-tag { font-size: 11.5px; font-weight: 600; line-height: 1; padding: 5px 8px; border-radius: 7px; background: var(--x-fill, #f4f4f5); color: var(--x-ink2, #3f3f46); }
+.pbx .px-row.pl-row .pl-tag.off { background: var(--x-blue-soft, #eef3fe); color: var(--x-blue, #2563eb); }
+.pbx .px-row.pl-row .pl-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 6px 0 2px; }
+.pbx .px-row.pl-row .pl-nums > span { display: grid; gap: 1px; font-size: inherit; color: inherit; }
+.pbx .px-row.pl-row .pl-nums b { font-size: 16px !important; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; color: var(--x-ink, #18181b) !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pbx .px-row.pl-row .pl-nums small { font-size: 11.5px; color: var(--x-muted, #71717a); }
