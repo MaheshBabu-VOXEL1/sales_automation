@@ -13,7 +13,7 @@ const SERVICES = [
 const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AI & search visibility"], ["events", "Events"]];
 // Each master page has sub-pages (sir, 27 Nov 2026: a master page to approve everything and see status, then one page per channel or format).
 // Playbook holds Plays, Leads and Named accounts (sir, 30 Nov); the old "leads" and "accounts" views open these pages.
-const SUBS = { playbook: [["plays", "Plays"], ["leads", "Leads"], ["accounts", "Named accounts"], ["team", "Sales team"]], emails: [["email", "Email"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // no LinkedIn for now (sir, 30 Nov: Kunal Arora works LinkedIn)
+const SUBS = { playbook: [["plays", "Plays"], ["leads", "Leads"], ["accounts", "Named accounts"], ["team", "Sales team"]], emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // LinkedIn: connect and like only, no messages (sir, 30 Nov)
   content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["list", "Clients"], ["rhythm", "How we keep clients"]],
   visibility: [["answers", "AI answers"], ["pages", "Answer pages"], ["sources", "Sources"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
@@ -1359,16 +1359,19 @@ function playbookMaster() {
   if (sub === "leads") return (S.leadOpen || S.leadTools ? "" : back) + leadList();
   if (sub === "accounts") return namedAccountsPage();
   if (sub === "team") return teamPage();
+  const review = mergedLeads().filter((l) => (l.review_decision || "active") === "active").sort((a, b) => (leadDayOf(b) || "").localeCompare(leadDayOf(a) || "") || b.id - a.id);
+  return masterPage(playbookCards(), `Waiting for your approval${review.length ? ` · ${review.length}` : ""}`,
+    review.length ? leadRowsAnywhere(review) : `<p class="pb-empty">No leads to review. New ones come with each day's search.</p>`);
+}
+function playbookCards() {
   const plays = S.pb?.plays || [], by = (st) => plays.filter((p) => p.status === st).length, accts = S.pb?.named_accounts || [];
-  const all = mergedLeads(), review = all.filter((l) => (l.review_decision || "active") === "active").sort((a, b) => (leadDayOf(b) || "").localeCompare(leadDayOf(a) || "") || b.id - a.id);
+  const all = mergedLeads(), review = all.filter((l) => (l.review_decision || "active") === "active");
   const found = accts.filter((a) => all.some((l) => (l.company || "").trim().toLowerCase() === a.name.trim().toLowerCase())).length;
-  const cards = statCard("playbook", "plays", "Plays", by("live"), "running", `${by("draft")} drafts · ${by("paused")} paused`)
+  return statCard("playbook", "plays", "Plays", by("live"), "running", `${by("draft")} drafts · ${by("paused")} paused`)
     + statCard("playbook", "leads", "Leads", review.length, "to review", `${all.filter((l) => l.review_decision === "approved").length} approved`)
     + statCard("playbook", "accounts", "Named accounts", accts.length, "companies", `${found} with people found`)
     + (() => { const team = S.pb?.sellers || [], owned = S.pb?.play_sellers || {}, nobody = plays.filter((p) => p.status === "live" && p.kind !== "owner" && !owned[p.code]).length;
       return statCard("playbook", "team", "Sales team", team.length, team.length === 1 ? "person" : "people", nobody ? `${nobody} live ${nobody === 1 ? "play has" : "plays have"} nobody` : "Each sends from their own mailbox"); })();
-  return masterPage(cards, `Waiting for your approval${review.length ? ` · ${review.length}` : ""}`,
-    review.length ? leadRowsAnywhere(review) : `<p class="pb-empty">No leads to review. New ones come with each day's search.</p>`);
 }
 function playbookPage() {
   if (S.review) return pbReview();
@@ -1430,14 +1433,13 @@ function pbLinkedinList(only) {
     const link = (stage, label) => `<button type="button" class="pb-link" data-act="li-step" data-id="${x.lead_id}" data-step="${stage}" data-busy="…">${label}</button>`;
     const main = (attrs, label) => `<button type="button" class="pb-btn pri pb-act" ${attrs} data-busy="…">${label}</button>`;
     let body = "";
-    if (open && step === "to_connect") body = `<p class="pb-linote">${esc(x.note)}</p><div class="pb-actrow">${link("skipped", "Skip")}${main(`data-act="li-open" data-id="${x.lead_id}"`, "Connect")}</div><p class="pb-hint">Connect opens their LinkedIn profile with this note copied.</p>`;
+    if (open && step === "to_connect") body = `<div class="pb-actrow">${link("skipped", "Skip")}${main(`data-act="li-open" data-id="${x.lead_id}"`, "Connect")}</div><p class="pb-hint">Opens their profile. Tap Connect there and send it without a note.</p>`;
     else if (open && step === "request_sent") body = `<div class="pb-actrow">${link("dropped", "No answer")}${main(`data-act="li-step" data-id="${x.lead_id}" data-step="connected"`, "Accepted")}</div>`;
-    else if (open && step === "connected") body = `<p class="pb-linote">${esc(x.message)}</p><div class="pb-actrow">${link("dropped", "Not interested")}${main(`data-act="li-msg" data-id="${x.lead_id}"`, "Send message")}</div><p class="pb-hint">Send message opens LinkedIn with this text copied.</p>`;
-    else if (open) body = `<form class="pb-form" data-pbform="liemail:${x.lead_id}"><label><span>Their email, once they share it</span><input name="email" type="email" required placeholder="name@company.com"></label><div class="pb-actrow" style="grid-column:1/-1">${link("dropped", "Not interested")}<button type="submit" class="pb-btn pri pb-act">Move to email</button></div></form>`;
+    else if (open) body = `<div class="pb-actrow">${link("dropped", "Remove")}${main(`data-act="li-like" data-id="${x.lead_id}"`, "Like their posts")}</div><p class="pb-hint">Opens their recent posts. Like one or two; no messages from here.</p>`;
     const sub = [x.contact_title, x.country].filter(Boolean).join(" · "), w = why(x);
     return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="li-row" data-id="${x.lead_id}" aria-expanded="${open}"><span class="pb-ic">${pbSvg("lead")}</span><span class="pb-rm"><b>${esc(x.contact_name || "Someone")} · ${esc(x.company)}</b><small>${esc(sub)}${w ? ` · ${esc(w)}` : ""}</small></span>${play ? `<span class="pb-pill">${esc(play)}</span>` : `<span class="pb-chev">›</span>`}</button>${body ? `<div class="pb-body">${body}</div>` : ""}</div>`;
   };
-  return `<p class="pb-hint" style="margin:4px 0 6px">Promising leads with no email or phone. Up to ${li.cap} new requests a day${li.waiting ? `; ${li.waiting} more wait for the next days` : ""}. Tap a person to see the note.</p>`
+  return `<p class="pb-hint" style="margin:4px 0 6px">From your own LinkedIn: connect, then like their posts. No messages. Up to ${li.cap} new requests a day${li.waiting ? `; ${li.waiting} more wait for the next days` : ""}. </p>`
     + (list.length ? list.map(row).join("") : `<p class="pb-empty">No one here right now.</p>`);
 }
 // ---------- Clients, Visibility, Events (27 Nov 2026) ----------
@@ -1555,14 +1557,16 @@ function clientsMaster() {
   if (sub === "updates") return subPage("clients", "", clientsPage("week"));
   if (sub === "list") return subPage("clients", "", clientsPage("clients"));
   if (sub === "rhythm") return subPage("clients", "", clientsPage("rhythm"));
-  const needs = clients.filter((c) => !c.channel || c.overdue_days).length, overdue = clients.filter((c) => c.overdue_days).length;
-  const cards = clientUpdatesCard()
-    + statCard("clients", "list", "Clients", needs, needs ? "need attention" : "all up to date", `${clients.length} ${clients.length === 1 ? "company" : "companies"} working with us`)
-    + statCard("clients", "rhythm", "How we keep clients", overdue, overdue ? "updates overdue" : "none overdue", "A weekly update to every client");
   const waiting = [...SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => updates[String(i.id)] && i.state === "pending" && (i.body || "").trim()).map((i) => ({ key: `e${i.id}`, i })),
     ...clients.filter((c) => !c.channel).map((c) => ({ key: `c${c.id}`, c }))];
-  return masterPage(cards, `Waiting for your approval${waiting.length ? ` · ${waiting.length}` : ""}`,
+  return masterPage(clientsCards(), `Waiting for your approval${waiting.length ? ` · ${waiting.length}` : ""}`,
     waiting.length ? waiting.map((w, k) => pbWaitRow(w, (waiting[k + 1] || waiting[k - 1] || {}).key)).join("") : `<p class="pb-empty">Nothing to approve.</p>`);
+}
+function clientsCards() {
+  const clients = S.pb?.clients || [], needs = clients.filter((c) => !c.channel || c.overdue_days).length, overdue = clients.filter((c) => c.overdue_days).length;
+  return clientUpdatesCard()
+    + statCard("clients", "list", "Clients", needs, needs ? "need attention" : "all up to date", `${clients.length} ${clients.length === 1 ? "company" : "companies"} working with us`)
+    + statCard("clients", "rhythm", "How we keep clients", overdue, overdue ? "updates overdue" : "none overdue", "A weekly update to every client");
 }
 function visibilityMaster() {
   const sub = subOf(), pb = S.pb || {}, pages = pb.pages || [];
@@ -1804,6 +1808,7 @@ function outreachData() {
   return { all, waiting, going, sent, li, phones, waTodo, callTodo };
 }
 const outreachCards = ({ waiting, going, sent, li, phones, waTodo, callTodo }) => statCard("emails", "email", "Email", waiting.length, "to approve", `${going.length} going out · ${sent.filter((i) => (i.updated_at || "") > weekAgo()).length} sent this week`)
+      + statCard("emails", "linkedin", "LinkedIn", li.filter((x) => x.stage === "to_connect").length, "to connect", `${li.filter((x) => x.stage === "request_sent").length} requested · ${li.filter((x) => ["connected", "talking"].includes(x.stage)).length} connected`)
       + statCard("emails", "whatsapp", "WhatsApp", waTodo.length, "to message", `${phones.length - waTodo.length} messaged`)
       + statCard("emails", "calls", "Calls", callTodo.length, "to call", `${phones.filter((l) => touchOf(l.id, "call")?.state === "spoke").length} spoken to`);
 // What the results say (sir, 29 Nov: a dashboard should help us learn and change strategy, not just give numbers).
@@ -1813,14 +1818,6 @@ function lnSugg(x, names) {
   const btns = x.status === "open" ? `<div class="ln-btns"><button type="button" class="ln-btn pri" data-act="ln-sugg" data-id="${x.id}" data-op="apply" data-busy="…">${x.action === "note" ? "Done" : x.action === "pause" ? "Pause the play" : "Change the play"}</button><button type="button" class="ln-btn" data-act="ln-sugg" data-id="${x.id}" data-op="ignore" data-busy="…">Ignore</button></div>`
     : `<p class="ln-since">${x.action === "note" ? "Done" : "Applied"} ${esc(pxDm(x.decided_at))} · before: ${x.before ?? "–"}% reply${x.after_sent ? ` · since: ${x.after}% from ${x.after_sent} ${x.after_sent === 1 ? "email" : "emails"}` : " · no emails sent since yet"}</p>`;
   return `<div class="ln-sugg${x.status === "open" ? "" : " done"}"><span class="ln-code">${esc(x.play)}</span><div><p>${esc(x.text)}</p>${btns}</div></div>`;
-}
-function lnOverview() {
-  const L = S.pb?.learn || {}, plays = Object.entries(L.plays || {}), names = Object.fromEntries((S.pb?.plays || []).map((p) => [p.code, p.name]));
-  const open = (L.suggestions || []).filter((x) => x.status === "open");
-  const rows = plays.sort((a, b) => (b[1].n.emailed - a[1].n.emailed)).map(([code, r]) => `<button type="button" class="ln-row" data-act="pb-open-play" data-code="${esc(code)}" data-ptab="results"><span class="ln-code">${esc(code)}</span><span class="ln-m"><b>${esc(names[code] || code)}</b><small>${r.n.emailed ? `${r.reply_rate}% reply · ${r.n.emailed} emailed · ${r.n.meeting} ${r.n.meeting === 1 ? "meeting" : "meetings"}` : `${r.n.found} found · none emailed yet`}</small></span>${lnPill(r)}<span class="pb-chev">›</span></button>`).join("");
-  return `<p class="pb-phase ov-step">What the results say</p><div class="ln">
-    ${open.length ? `<p class="ln-h">Changes to make · ${open.length}</p>${open.map((x) => lnSugg(x, names)).join("")}` : `<p class="ln-none">No changes suggested this week. The agent reviews every play each Monday and suggests changes here once a play has ${L.min_emails || 30} emails.</p>`}
-    ${rows ? `<p class="ln-h">How each play is doing</p>${rows}` : ""}</div>`;
 }
 function lnResults(p) {
   const L = S.pb?.learn || {}, r = L.plays?.[p.code];
@@ -1836,36 +1833,21 @@ function lnResults(p) {
     ${mine.length ? `<p class="ln-h">Changes</p>${mine.map((x) => lnSugg(x)).join("")}` : ""}
     <p class="ln-note">A play is judged after ${L.min_emails || 30} emails, a job title or country after 5. A cold-email reply rate of ${L.good_reply || 5}% or more is good.</p></div>`;
 }
-// The whole app on one screen (sir, 29 Nov): the five steps, each card with what needs you and its status; a tap opens it.
+// Overview (sir, 30 Nov): one card per section in the standard layout, then each section's own cards below it.
 function overviewPage() {
-  const plays = S.pb?.plays || [], by = (st) => plays.filter((p) => p.status === st).length, r = S.pb?.rotation || {};
-  const leads = mergedLeads(), prev = S.lf, nLeads = (f) => { S.lf = f; const n = leads.filter(leadFilter).length; S.lf = prev; return n; };
-  const toReview = nLeads("active"), approved = nLeads("approved");
   const o = outreachData(), posts = S.growth.own_posts || [], drafts = posts.filter((p) => p.state === "draft").length;
-  const replies = (S.pb?.replies || []).filter((x) => !x.bounce), positive = replies.filter((x) => x.kind === "positive").length;
-  const stages = {}; Object.values(S.pb?.threads || {}).forEach((t) => { stages[t.stage] = (stages[t.stage] || 0) + 1; });
-  const open = ["engaged", "meeting", "proposal", "negotiation"].reduce((a, k) => a + (stages[k] || 0), 0);
-  const toAnswer = Object.values(S.pb?.threads || {}).filter((t) => String(t.status).startsWith("Answer")), late = toAnswer.filter((t) => t.status === "Answer now").length;
-  const evs = (S.pb?.events || []).filter((e) => !["done", "skipped"].includes(e.status)), nextEv = evs[0];
+  const review = mergedLeads().filter((l) => (l.review_decision || "active") === "active").length;
   const clients = S.pb?.clients || [], needs = clients.filter((c) => !c.channel || c.overdue_days).length;
-  const sentWeek = o.sent.filter((i) => (i.updated_at || "") > weekAgo()).length;
-  const waiting = o.waiting.length + drafts + toReview;
-  const step = (n, title, cards) => `<p class="pb-phase ov-step">${n} · ${title}</p><div class="pb-cards">${cards}</div>`;
-  return `<div class="pb pb-master ov">
-    <button type="button" class="ov-wait${waiting ? "" : " zero"}" ${toReview ? 'data-view="leads" data-lf="active"' : o.waiting.length ? 'data-view="emails" data-sub="email" data-tab="review"' : drafts ? 'data-view="content" data-sub="posts"' : 'data-view="leads" data-lf="active"'}><b>${waiting}</b><span>${waiting ? "waiting for you" : "Nothing waiting for you"}<small>${[toReview && `${toReview} leads to review`, o.waiting.length && `${o.waiting.length} emails to approve`, drafts && `${drafts} posts to approve`].filter(Boolean).join(" · ") || "All caught up"}</small></span></button>
-    ${lnOverview()}
-    ${step(1, "Plan", statCard("playbook", "", "Plays", by("live"), "running", `${by("draft")} drafts · ${by("paused")} paused${(r.today || []).length ? ` · ${pxList(r.today)} search today` : ""}`).replace('class="pb-card"', 'class="pb-card pb-card-wide"'))}
-    ${step(2, "Find and attract", statCard("leads", "", "Leads", toReview, "to review", `${approved} approved${r.each ? ` · ${r.each} a day per play` : ""}`, 'data-lf="active"')
-      + postsCards()
-      + statCard("events", "", "Events", evs.length, "coming up", nextEv ? `Next: ${nextEv.name}${nextEv.when_text ? ` · ${nextEv.when_text}` : ""}` : "None planned")
-      + visibilityCards())}
-    ${step(3, "Reach out", outreachCards(o))}
-    ${step(4, "Track", statCard("emails", "email", "Yes, to answer", toAnswer.length, toAnswer.length ? `${late} over 2 hours` : "all answered", "Answer a yes within 2 hours, in Outlook", 'data-tab="replies"')
-      + statCard("emails", "email", "Replies", positive, "positive", `${replies.length} replies · ${sentWeek} emails sent this week`, 'data-tab="replies"')
-      + statCard("leads", "", "In conversation", open, "open deals", [[stages.engaged, "engaged", "engaged"], [stages.meeting, "meeting", "meetings"], [stages.proposal, "proposal", "proposals"], [stages.won, "won", "won"]].map(([k, one, many]) => `${k || 0} ${k === 1 ? one : many}`).join(" · "), 'data-lf="approved"')
-      + perfCard())}
-    ${step(5, "Win, keep and grow", clientUpdatesCard() + statCard("clients", "", "Existing clients", needs, "need attention", `${clients.length} ${clients.length === 1 ? "client" : "clients"}`))}
-  </div>`;
+  const qs = S.pb?.questions || [], checked = qs.filter((q) => q.checks?.Gemini), named = checked.filter((q) => q.checks.Gemini.named).length;
+  const live = (S.pb?.plays || []).filter((p) => p.status === "live").length;
+  const cards = statCard("playbook", "", "Playbook", review, "leads to review", `${live} ${live === 1 ? "play" : "plays"} running`)
+    + statCard("emails", "", "Outreach", o.waiting.length, "to approve", `${o.sent.filter((i) => (i.updated_at || "") > weekAgo()).length} emails sent this week`)
+    + statCard("content", "", "Content", drafts, "posts to approve", `${posts.filter((p) => p.state === "approved").length} scheduled`)
+    + statCard("clients", "", "Existing clients", needs, needs ? "need attention" : "all up to date", `${clients.length} ${clients.length === 1 ? "client" : "clients"}`)
+    + statCard("visibility", "", "AI & search visibility", named, checked.length ? `of ${checked.length} name Voxel1` : "not checked yet", `${qs.length} questions tracked`);
+  const part = (view, cardsHtml) => `<div class="pb-sh"><h2>${esc(SECTIONS.find(([id]) => id === view)[1])}</h2></div><div class="pb-cards">${cardsHtml}</div>`;
+  return `<div class="pb pb-master ov"><div class="pb-cards">${cards}</div>
+    ${part("playbook", playbookCards())}${part("emails", outreachCards(o))}${part("content", postsCards() + perfCard(false))}${part("clients", clientsCards())}${part("visibility", visibilityCards(true))}</div>`;
 }
 function emailsPage() {
   const sub = subOf();
@@ -1890,9 +1872,10 @@ function emailsPage() {
     return subPage("emails", tabs, body);
   }
   if (sub === "linkedin") {
-    const stages = [["to_connect", "To connect"], ["request_sent", "Requested"], ["talking", "Talking"], ["moved", "Moved"]];
+    // From your own LinkedIn: a connection request, then liking their posts. No notes or messages (sir, 30 Nov).
+    const stages = [["to_connect", "To connect"], ["request_sent", "Requested"], ["talking", "Connected"]];
     const inStage = (st) => li.filter((x) => st === "talking" ? ["connected", "talking"].includes(x.stage) : x.stage === st);
-    const [t, tabs] = subTabs(stages.map(([id, label]) => [id, label, id === "moved" ? 0 : inStage(id).length]), "to_connect");
+    const [t, tabs] = subTabs(stages.map(([id, label]) => [id, label, inStage(id).length]), "to_connect");
     return subPage("emails", tabs, pbLinkedinList(inStage(t)));
   }
   if (sub === "whatsapp") {
@@ -3858,9 +3841,10 @@ async function act(el) {
     case "ph-row": S.phOpen = S.phOpen === d.key ? null : d.key; render(); return;
     case "li-row": S.liOpen = S.liOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "li-step": await run(async () => { S.pb = await api(`/api/playbook/linkedin/${d.id}`, { method: "POST", body: JSON.stringify({ stage: d.step }) }); }, null).catch(() => {}); return;
+    case "li-like": { const x = (S.pb?.linkedin?.items || []).find((y) => String(y.lead_id) === d.id), url = safeUrl(x?.contact_linkedin || "");
+      if (url) window.open(url.replace(/\/+$/, "") + "/recent-activity/all/", "_blank", "noopener"); return; }
     case "li-open": case "li-msg": {
       const x = (S.pb?.linkedin?.items || []).find((y) => String(y.lead_id) === d.id); if (!x) return;
-      try { await navigator.clipboard.writeText(d.act === "li-open" ? x.note : x.message); } catch { /* the text is on screen to copy by hand */ }
       const url = safeUrl(x.contact_linkedin || x.company_linkedin || ""); if (url) window.open(url, "_blank", "noopener");
       await run(async () => { S.pb = await api(`/api/playbook/linkedin/${d.id}`, { method: "POST", body: JSON.stringify({ stage: d.act === "li-open" ? "request_sent" : "talking" }) }); }, null).catch(() => {});
       return;
