@@ -87,6 +87,31 @@ class QuickApprovalsTest(unittest.TestCase):
         self.assertEqual(playbook.auto_approve(server), 1)
         self.assertEqual(self.sql("SELECT state FROM growth_items WHERE id=?", (item["id"],))[0]["state"], "approved")
 
+    def test_the_agent_approves_only_clear_fits_once_leads_are_switched_to_it(self):
+        import lead_fit
+        def lead(company, name, check="verified", fit=1, email=True):
+            with closing(server.connect()) as db, db:
+                row = growth.add_company(db, server.run, {"service": "bim", "company": company, "contact_name": name, "email": f"x@{company.lower().replace(' ', '')}.example" if email else ""}, server.log_event)
+                server.run(db, "UPDATE leads SET email_check=? WHERE id=?", (check, row["id"]))
+                if fit is not None:
+                    server.run(db, "INSERT INTO lead_fit (person, offering, fit, reason, source, updated_at) VALUES (?, 'bim', ?, '', 'gemini', '')", (lead_fit.person_key(company, name), fit))
+            return lead_fit.person_key(company, name)
+        good = lead("Good Builders", "Ravi Kumar")
+        not_verified = lead("Pending Mail", "Asha Rao", check="")
+        no_fit = lead("Wrong Trade", "Omar Saleh", fit=0)
+        unchecked = lead("Not Asked", "Lina Haddad", fit=None)
+        self.assertEqual(playbook.agent_approves_leads(server), 0)  # on by default: every lead waits for you
+        with closing(server.connect()) as db, db:
+            playbook.set_rule(db, server.run, {"key": "approve_leads", "on": False})
+        self.assertEqual(playbook.agent_approves_leads(server), 1)
+        with closing(server.connect()) as db:
+            out = lead_fit.email_list(db, server.run)
+        self.assertEqual(out, {good: "approved"})  # the rest stay in To review; nothing is rejected
+        self.assertNotIn(not_verified, out); self.assertNotIn(no_fit, out); self.assertNotIn(unchecked, out)
+        self.assertEqual(playbook.agent_approves_leads(server), 0)  # never twice
+        note = self.sql("SELECT detail_json FROM lead_events WHERE event='review' ORDER BY id DESC LIMIT 1")
+        self.assertIn("Approved by the agent", note[0]["detail_json"] if note else "")
+
 
 if __name__ == "__main__":
     unittest.main()

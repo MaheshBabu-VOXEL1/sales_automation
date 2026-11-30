@@ -1458,11 +1458,37 @@ COUNTRY_TZ = {"india": "Asia/Kolkata", "saudi arabia": "Asia/Riyadh", "ksa": "As
               "germany": "Europe/Berlin"}
 
 
+def agent_approves_leads(server):
+    """Leads, when you switched 'Leads need my approval' off (sir, 30 Nov: lead approval rights to the agent).
+    Only clear fits are approved: a full name, a verified email, a Yes from Gemini for at least one offering, not a
+    client and not a company Kunal Arora is in touch with. Anything else stays in To review for you; nothing is rejected."""
+    import growth
+    import lead_fit
+    with server.connect() as db:
+        if rule(db, server.run, "approve_leads")[0]:
+            return 0
+        decided = lead_fit.email_list(db, server.run)
+        yes = {r["person"] for r in server.run(db, "SELECT person FROM lead_fit WHERE fit=1 AND offering<>?", (lead_fit.FAILED,)).fetchall()}
+        rows = [dict(r) for r in server.run(db, """SELECT id, service, company, contact_name FROM leads
+                    WHERE review_decision='active' AND COALESCE(email, '')<>'' AND email_check='verified'
+                    AND COALESCE(review_reason, '') <> 'partner' ORDER BY id LIMIT 200""").fetchall()]
+        done = 0
+        for r in rows:
+            person = lead_fit.person_key(r["company"], r["contact_name"])
+            if person in decided or person not in yes or not growth.full_name(r["contact_name"]) or is_client_company(db, server.run, r["company"]):
+                continue
+            lead_fit.decide(db, server.run, {"person": person, "decision": "approved"})
+            decided[person] = "approved"
+            server.log_event(db, r["id"], r["service"], "review", {"from": "active", "to": "approved", "reason": "", "note": "Approved by the agent"})
+            done += 1
+        return done
+
+
 def auto_approve(server):
     """Channels you switched to 'no approval needed': their drafts are approved on their own."""
     import growth
     import own_posts
-    done = 0
+    done = agent_approves_leads(server)
     with server.connect() as db:
         emails, updates, posts = (not rule(db, server.run, k)[0] for k in ("approve_emails", "approve_updates", "approve_posts"))
         client_items = {r["item_id"] for r in server.run(db, "SELECT item_id FROM pb_client_updates").fetchall()}
