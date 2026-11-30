@@ -1264,8 +1264,8 @@ function pxSearchTab(p, part = "all") {
     <p class="px-hint">${p.status !== "live" ? "Starts when the play runs. " : ""}About ${weekly} new ${weekly === 1 ? "person" : "people"} a week${perWeek ? "" : ", when its turn comes (every running play searches at least once a week)"}.</p></div>`;
   if (part === "icp") return card;
   if (part === "cadence") return sched;
-  return `${part === "runs" ? "" : sched + card}<div class="px-phase">Searches</div><div>${list}</div>
-    <div class="px-card fill"><div class="px-row px-flat"><span class="px-m"><b>${nextLine}</b><small>${S.pb.search_ready ? `Or run one now: up to ${r.each || 1} ${r.each === 1 ? "lead" : "leads"}, counted in this month's budget` : "Lead search needs its keys on the server."}</small></span>
+  return `${part === "runs" ? "" : sched + card}<div class="px-card" id="px-sec-runs"><div class="px-phase" style="margin:0">Search history</div><div>${list}</div>
+    <div class="px-row px-flat px-searchnow"><span class="px-m"><b>${nextLine}</b><small>${S.pb.search_ready ? `Or run one now: up to ${r.each || 1} ${r.each === 1 ? "lead" : "leads"}, counted in this month's budget` : "Lead search needs its keys on the server."}</small></span>
     <button type="button" class="px-btn pri px-go" data-act="px-search" data-code="${esc(p.code)}" ${S.pb.search_ready && !busy ? "" : "disabled"}>${busy ? "Searching…" : "Search now"}</button></div></div>`;
 }
 function pxKeepSize() {
@@ -1290,11 +1290,12 @@ function pxLeadsTab(p, st) {
   const addForm = `<form class="px-addacc" id="px-accform" data-code="${esc(p.code)}"><input id="px-acc-name" maxlength="120" placeholder="Company name" autocomplete="off" enterkeyhint="done"><input id="px-acc-city" maxlength="60" placeholder="City" autocomplete="off"><button type="submit" class="px-btn pri">Add</button></form>`;
   const rows = leadRowsAnywhere(leads);
   const named = p.kind === "owner" || p.accounts.length
-    ? `<div class="px-phase">Named accounts · ${p.accounts.length}</div><p class="px-hint">${p.kind === "owner" ? "The companies you chose. The owner of each is looked up by name first, on this play's turn." : "Companies you chose for this play. Each is looked up by name first, on the play's turn."}</p><div class="lead-rows">${acc}</div>${p.kind === "owner" ? addForm : ""}`
-    : `<p class="px-hint">This play also looks up your named accounts (Named accounts in the menu) for its job titles.</p>`;
-  return `${named}
-    <div class="px-phase">Leads in this play · ${total}</div>${rows || `<p class="px-hint">No leads on ${esc(p.code)} yet. Its search brings them on its turn.</p>`}
-    ${total > leads.length ? `<p class="px-hint">Showing ${leads.length} of ${total}. All of them are in Leads.</p>` : ""}`;
+    ? `<div class="px-card" id="px-sec-acc"><div class="px-phase" style="margin:0">Target accounts · ${p.accounts.length}</div><p class="px-hint">${p.kind === "owner" ? "The companies you chose. The owner of each is looked up by name first, on this play's turn." : "Companies you chose for this play. Each is looked up by name first, on the play's turn."}</p><div class="lead-rows">${acc}</div>${p.kind === "owner" ? addForm : ""}</div>`
+    : `<div class="px-card" id="px-sec-acc"><div class="px-phase" style="margin:0">Target accounts</div><p class="px-hint">None chosen for this play. It also looks up your named accounts (Playbook › Named accounts) for its job titles.</p></div>`;
+  const jump = `<nav class="px-jump" aria-label="Sections">${[["acc", "Accounts"], ["leads", "Leads"], ["runs", "Searches"]].map(([id, label]) => `<button type="button" data-act="px-jump" data-to="px-sec-${id}">${label}</button>`).join("")}</nav>`;
+  return `${jump}${named}
+    <div class="px-card" id="px-sec-leads"><div class="px-phase" style="margin:0">Leads · ${total}</div>${rows || `<p class="px-hint">No leads on ${esc(p.code)} yet. Its search brings them on its turn.</p>`}
+    ${total > leads.length ? `<p class="px-hint">Showing ${leads.length} of ${total}. All of them are in Playbook › Leads.</p>` : ""}</div>`;
 }
 function pxPostState(x) {
   return x.state === "done" ? `<span class="px-pill ok">Published ${esc(pxDm(x.updated_at))}</span>` : x.state === "approved" ? `<span class="px-pill run">Scheduled${x.scheduled_at ? " " + esc(pxDm(x.scheduled_at)) : ""}</span>` : `<span class="px-pill warn">To approve</span>`;
