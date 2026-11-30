@@ -467,6 +467,9 @@ function noContactLead(l) {
     && !["approved", "rejected"].includes(emailDecision(l)) && ((l.review_decision || "active") === "active" || l.review_reason === "no_contact")
     && !ON_LI_ROUTE.includes(S.pb?.linkedin?.stage_of?.[String(l.id)] || "");
 }
+// The leads in one Leads tab (active = To review, approved, rejected), the same as the Leads page shows them (sir, 30 Nov:
+// the dashboard said 0 approved: an approval is kept as the email decision, not on review_decision).
+function leadsIn(tab) { const prev = S.lf; S.lf = tab; try { return mergedLeads().filter(leadFilter); } finally { S.lf = prev; } }
 function leadFilter(l) {
   if (S.lf === "nocontact") return noContactLead(l);
   const active = (l.review_decision || "active") === "active";
@@ -1384,16 +1387,16 @@ function playbookMaster() {
   if (sub === "leads") return leadList();
   if (sub === "accounts") return namedAccountsPage();
   if (sub === "team") return teamPage();
-  const review = mergedLeads().filter((l) => (l.review_decision || "active") === "active").sort((a, b) => (leadDayOf(b) || "").localeCompare(leadDayOf(a) || "") || b.id - a.id);
+  const review = leadsIn("active").sort((a, b) => (leadDayOf(b) || "").localeCompare(leadDayOf(a) || "") || b.id - a.id);
   return masterPage(playbookCards(), `Waiting for your approval${review.length ? ` · ${review.length}` : ""}`,
     review.length ? leadRowsAnywhere(review) : `<p class="pb-empty">No leads to review. New ones come with each day's search.</p>`);
 }
 function playbookCards() {
   const plays = S.pb?.plays || [], by = (st) => plays.filter((p) => p.status === st).length, accts = S.pb?.named_accounts || [];
-  const all = mergedLeads(), review = all.filter((l) => (l.review_decision || "active") === "active");
+  const all = mergedLeads(), review = leadsIn("active");
   const found = accts.filter((a) => all.some((l) => (l.company || "").trim().toLowerCase() === a.name.trim().toLowerCase())).length;
   return statCard("playbook", "plays", "Plays", by("live"), "running", `${by("draft")} drafts · ${by("paused")} paused`)
-    + statCard("playbook", "leads", "Leads", review.length, "to review", `${all.filter((l) => l.review_decision === "approved").length} approved`)
+    + statCard("playbook", "leads", "Leads", review.length, "to review", `${leadsIn("approved").length} approved`)
     + statCard("playbook", "accounts", "Named accounts", accts.length, "companies", `${found} with people found`)
     + (() => { const team = S.pb?.sellers || [], owned = S.pb?.play_sellers || {}, nobody = plays.filter((p) => p.status === "live" && p.kind !== "owner" && !owned[p.code]).length;
       return statCard("playbook", "team", "Sales team", team.length, team.length === 1 ? "person" : "people", nobody ? `${nobody} live ${nobody === 1 ? "play has" : "plays have"} nobody` : ""); })();
@@ -1915,7 +1918,7 @@ function ovFromCards(title, cardsHtml) {
 // Overview (sir, 30 Nov): one card per section in the standard layout, then each section's own cards below it.
 function overviewPage() {
   const o = outreachData(), posts = S.growth.own_posts || [], drafts = posts.filter((p) => p.state === "draft").length;
-  const review = mergedLeads().filter((l) => (l.review_decision || "active") === "active").length;
+  const review = leadsIn("active").length;
   const clients = S.pb?.clients || [], needs = clients.filter((c) => !c.channel || c.overdue_days).length;
   const qs = S.pb?.questions || [], checked = qs.filter((q) => q.checks?.Gemini), named = checked.filter((q) => q.checks.Gemini.named).length;
   const live = (S.pb?.plays || []).filter((p) => p.status === "live").length;
