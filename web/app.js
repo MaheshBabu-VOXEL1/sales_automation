@@ -15,7 +15,8 @@ const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["emails",
 // Playbook holds Plays, Leads and Named accounts (sir, 30 Nov); the old "leads" and "accounts" views open these pages.
 const SUBS = { playbook: [["plays", "Plays"], ["leads", "Leads"], ["accounts", "Named accounts"], ["team", "Sales team"]], emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // LinkedIn: connect and like only, no messages (sir, 30 Nov)
   content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["list", "Clients"], ["rhythm", "Retention"]],
-  visibility: [["answers", "AI answers"], ["pages", "Answer pages"], ["sources", "Sources"]] };
+  visibility: [["answers", "AI answers"], ["pages", "Answer pages"], ["sources", "Sources"]],
+  events: [["upcoming", "Upcoming"], ["booked", "Booked"], ["done", "Done"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
 const STAGE_NAMES = { new: "New", engaged: "Engaged", meeting: "Meeting", proposal: "Proposal", negotiation: "Negotiation", won: "Won", lost: "Lost" };
@@ -1476,13 +1477,23 @@ function eventsPage() {
     return pbShell("Event", pbSeg("ev-tab", [["overview", "Overview"], ["meetings", "Meetings", open.meetings.length], ["prep", "Prep", open.prep.length]], tab),
       `<button type="button" class="pb-back" data-act="ev-close">${pbSvg("back")}Events</button><h2 class="pb-ptitle">${esc(open.name)}</h2><p class="pb-hint" style="margin:-4px 0 6px">${esc(EV_STATE[open.status] || open.status)}</p>${body}`);
   }
-  const tab = S.evList === "done" ? "done" : "up", isDone = (e) => ["done", "skipped"].includes(e.status), list = evs.filter((e) => tab === "done" ? isDone(e) : !isDone(e));
-  return pbShell("Events", pbSeg("ev-list", [["up", "Upcoming", evs.filter((e) => !isDone(e)).length], ["done", "Done", evs.filter(isDone).length]], tab),
+  // Events opens like the other sections (sir, 30 Nov): Upcoming, Booked and Done as cards, then what needs your OK.
+  const isDone = (e) => ["done", "skipped"].includes(e.status), sub = subOf();
+  const row = (e) => pbRow(`data-act="ev-open" data-id="${e.id}"`, "calendar", e.name, [e.when_text, e.where_text, e.plays].filter(Boolean).join(" · ") || "Details to add", EV_STATE[e.status], e.status === "booked" || e.status === "done");
+  if (!sub) {
+    const up = evs.filter((e) => !isDone(e)), booked = evs.filter((e) => e.status === "booked"), done = evs.filter((e) => e.status === "done"), budget = evs.filter((e) => e.status === "budget");
+    const cards = statCard("events", "upcoming", "Upcoming", up.length, "events", up[0] ? `Next: ${up[0].name}${up[0].when_text ? ` · ${up[0].when_text}` : ""}` : "")
+      + statCard("events", "booked", "Booked", booked.length, "booked", "")
+      + statCard("events", "done", "Done", done.length, "attended", "");
+    return masterPage(cards, `Waiting for your approval${budget.length ? ` · ${budget.length}` : ""}`, budget.length ? budget.map(row).join("") : `<p class="pb-empty">Nothing to approve.</p>`);
+  }
+  const tab = sub === "done" ? "done" : "up", list = evs.filter((e) => sub === "done" ? isDone(e) : sub === "booked" ? e.status === "booked" : !isDone(e));
+  return subPage("events", "",
     pbForm("event", "Add an event", [{ name: "name", label: "Name", req: true, ph: "Big 5 Construct Qatar" }, { name: "when", label: "When", half: true, ph: "12–14 May" }, { name: "where", label: "Where", half: true, ph: "Doha" },
       { name: "kind", label: "Kind", half: true, options: [["Trade show", "Trade show"], ["Visit", "Plant or site visit"], ["Webinar", "Webinar"], ["Meeting", "Meeting"], ["Event", "Other"]] }, { name: "plays", label: "For plays", half: true, ph: "R1 · B1", max: 60 },
       { name: "cost", label: "Cost", ph: "Booth ₹6.8L + travel" }, { name: "note", label: "Why go", area: true }])
-    + (list.length ? list.map((e) => pbRow(`data-act="ev-open" data-id="${e.id}"`, "calendar", e.name, [e.when_text, e.where_text, e.plays].filter(Boolean).join(" · ") || "Details to add", EV_STATE[e.status], e.status === "booked" || e.status === "done")).join("")
-      : `<p class="pb-empty">${tab === "done" ? "No past events yet." : "No events yet. Tap + to add a show, visit or webinar."}</p>`));
+    + (list.length ? list.map(row).join("")
+      : `<p class="pb-empty">${tab === "done" ? "No past events yet." : sub === "booked" ? "Nothing booked yet." : "No events yet. Tap + to add a show, visit or webinar."}</p>`));
 }
 
 const CL_RHYTHM = [["Every week", [["Monday", "Update email", "One short email per client project: three numbers and a line on the value we added. You give the numbers; Gemini drafts; you approve.", "You + agent", true],
@@ -3955,7 +3966,7 @@ async function act(el) {
       else if (d.kind === "company") addCompany();
       else if (["event", "client", "question"].includes(d.kind)) {
         const view = { event: "events", client: "clients", question: "visibility" }[d.kind];
-        S.view = view; S.page = "service"; S.pbForm = d.kind; S.clTab = "clients"; S.visTab = "questions"; S.evOpen = null; S.evList = "up";
+        S.view = view; S.sub = { event: "upcoming", client: "list", question: "answers" }[d.kind]; S.page = "service"; S.pbForm = d.kind; S.clTab = "clients"; S.visTab = "questions"; S.evOpen = null; S.evList = "up";
         window.scrollTo({ top: 0 }); render(); document.querySelector(`[data-pbform="${d.kind}"] input`)?.focus();
       }
       else $("own-files").click();
@@ -3986,7 +3997,7 @@ async function act(el) {
       if (sec === "content" && subOf() !== "ads") { $("own-files").click(); return; }
       if (["clients", "visibility", "events"].includes(sec)) {
         S.pbForm = { clients: "client", visibility: subOf() === "pages" ? "page" : "question", events: "event" }[sec];
-        if (sec === "clients") { S.sub = "list"; } if (sec === "visibility") { S.sub = subOf() === "pages" ? "pages" : "answers"; } if (sec === "events") { S.evOpen = null; S.evList = "up"; }
+        if (sec === "clients") { S.sub = "list"; } if (sec === "visibility") { S.sub = subOf() === "pages" ? "pages" : "answers"; } if (sec === "events") { S.evOpen = null; S.evList = "up"; S.sub = "upcoming"; }
         window.scrollTo({ top: 0 }); render(); document.querySelector(`[data-pbform="${S.pbForm}"] input`)?.focus(); return;
       }
       if (sec === "playbook" && subOf() === "leads") { addCompany(); return; }
