@@ -1982,7 +1982,7 @@ function perfCard(wide = true) {
   const keep = S.perfDays; S.perfDays = 30;
   const rows = perfRows(); S.perfDays = keep;
   const sum = perfSum(rows), plats = Object.keys(PUB_NAME).map((id) => ({ id, ...perfSum(rows.filter((r) => r.plat === id)) })).filter((g) => g.read).sort((a, b) => (b.rate || 0) - (a.rate || 0));
-  const line = sum.posts ? `${fmtN(sum.views)} views · ${pct(sum.rate)} engagement${plats.length > 1 ? ` · best on ${PUB_NAME[plats[0].id]}` : ""}` : "No posts published in the last 30 days";
+  const line = sum.posts ? `${fmtN(sum.views)} views · ${pct(sum.rate)} engagement${wide && plats.length > 1 ? ` · best on ${PUB_NAME[plats[0].id]}` : ""}` : "No posts published in the last 30 days";
   return `<button type="button" class="pb-card${wide ? " pb-card-wide" : ""}" data-view="content" data-sub="performance"><span class="pb-card-h">Performance<span class="pb-chev">›</span></span><b class="${sum.posts ? "" : "zero"}">${sum.posts}</b><small>posts in 30 days</small><span class="pb-card-l">${esc(line)}</span></button>`;
 }
 function contentPage() {

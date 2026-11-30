@@ -2620,3 +2620,6 @@ html body .pb-sday { white-space: normal; line-height: 1.25; padding: 5px 6px; }
 .px-scr .px-seg { overflow-x: auto; scrollbar-width: none; }
 .px-scr .px-seg::-webkit-scrollbar { display: none; }
 .px-scr .px-seg button { flex: 1 0 auto; padding-left: 10px; padding-right: 10px; }
+/* Three cards in a row on a phone: a little less side padding, and no arrow (the whole card is the button), so "Performance" fits. */
+.pb-cards:has(> .pb-card:nth-child(3):last-child) > .pb-card { padding-left: 9px; padding-right: 9px; }
+.pb-cards:has(> .pb-card:nth-child(3):last-child) .pb-chev { display: none; }
