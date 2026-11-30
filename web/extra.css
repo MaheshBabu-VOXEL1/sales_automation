@@ -2667,3 +2667,6 @@ html body .topbar .tb-title .bc.deep .bc-now { font-size: 17px; }
 .pbx .pl-sub .pl-tag.off { background: var(--x-blue-soft, #eef3fe); color: var(--x-blue, #2563eb); }
 /* People tab: "Search now" sits at the foot of the Search history card. */
 .pbx .px-searchnow { border-top: 1px solid var(--x-line, #ececef); padding-top: 10px; margin-top: 2px; }
+/* Menu (sir, 30 Nov): the list never squeezes under the links at the bottom; the whole menu scrolls when it is long. */
+aside.drawer { overflow-y: auto; overscroll-behavior: contain; }
+aside.drawer > .drawer-head, aside.drawer > .secnav, aside.drawer > .drawer-link { flex-shrink: 0 !important; }
