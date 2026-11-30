@@ -13,7 +13,7 @@ const SERVICES = [
 const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["leads", "Leads"], ["accounts", "Named accounts"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AI & search visibility"], ["events", "Events"]];
 // Each master page has sub-pages (sir, 27 Nov 2026: a master page to approve everything and see status, then one page per channel or format).
 const SUBS = { emails: [["email", "Email"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // no LinkedIn for now (sir, 30 Nov: Kunal Arora works LinkedIn)
-  content: [["posts", "Social posts"], ["ads", "Ads"]], clients: [["updates", "Weekly updates"], ["rhythm", "How we keep clients"]],
+  content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["rhythm", "How we keep clients"]],
   visibility: [["answers", "AI answers"], ["pages", "Answer pages"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
@@ -1604,7 +1604,7 @@ function agentOpen(o) {
       go("leads", null, { lf: "approved", leadOpen: l ? l.id : null }); },
     emails_approve: () => go("emails", "email", { subTab: "review" }), emails_going: () => go("emails", "email", { subTab: "going" }), emails_sent: () => go("emails", "email", { subTab: "sent" }),
     replies: () => go("emails", "email", { subTab: "replies" }), linkedin: () => go("emails", "linkedin"), whatsapp: () => go("emails", "whatsapp"), calls: () => go("emails", "calls"),
-    posts: () => go("content", "posts"), ads: () => go("content", "ads"), performance: () => go("content"),
+    posts: () => go("content", "posts"), ads: () => go("content", "ads"), performance: () => go("content", "performance"),
     weekly_updates: () => go("clients", "updates"), clients: () => go("clients"), keep_clients: () => go("clients", "rhythm"),
     ai_answers: () => go("visibility", "answers"), answer_pages: () => go("visibility", "pages"), events: () => go("events"),
     outlook: () => go("overview", null, { page: "outlook" }), sales_team: () => go("overview", null, { page: "team" }) };
@@ -1947,8 +1947,8 @@ function perfPostRow(r) {
     <span class="px-mini"><span><b>${fmtN(r.views)}</b> views</span><span><b>${fmtN(r.acts)}</b> reactions</span>${r.st.comments ? `<span><b>${r.st.comments}</b> ${r.st.comments === 1 ? "comment" : "comments"}</span>` : ""}${r.st.saves ? `<span><b>${r.st.saves}</b> ${r.st.saves === 1 ? "save" : "saves"}</span>` : ""}${r.st.clicks ? `<span><b>${r.st.clicks}</b> ${r.st.clicks === 1 ? "click" : "clicks"}</span>` : ""}</span></span>
     <span class="px-pill${r.rate >= 0.05 ? " ok" : r.rate < 0.02 ? " warn" : ""}">${pct(r.rate)}</span></button>`;
 }
-// Content opens on the performance of all posts (sir, 30 Nov); Social posts and Ads are its pages.
-const contentShell = (body) => `<div class="rf em pb-page"><div class="pb">${body}</div></div>`;
+// The performance dashboard: Content › Performance, with a back link to Content.
+const contentShell = (body) => subPage("content", "", body);
 function performancePage() {
   const plat = PERF_PLATS.some(([id]) => id === S.perfPlat) ? S.perfPlat : "all", days = S.perfDays ?? 30, sort = S.perfSort || "rate";
   const all = perfRows(), rows = plat === "all" ? all : all.filter((r) => r.plat === plat), sum = perfSum(rows);
@@ -1978,17 +1978,21 @@ function performancePage() {
   </div>`);
 }
 // The Content page's Performance card: last 30 days at a glance; opens the dashboard.
-function perfCard() {
+function perfCard(wide = true) {
   const keep = S.perfDays; S.perfDays = 30;
   const rows = perfRows(); S.perfDays = keep;
   const sum = perfSum(rows), plats = Object.keys(PUB_NAME).map((id) => ({ id, ...perfSum(rows.filter((r) => r.plat === id)) })).filter((g) => g.read).sort((a, b) => (b.rate || 0) - (a.rate || 0));
   const line = sum.posts ? `${fmtN(sum.views)} views · ${pct(sum.rate)} engagement${plats.length > 1 ? ` · best on ${PUB_NAME[plats[0].id]}` : ""}` : "No posts published in the last 30 days";
-  return `<button type="button" class="pb-card pb-card-wide" data-view="content" data-sub="performance"><span class="pb-card-h">Performance<span class="pb-chev">›</span></span><b class="${sum.posts ? "" : "zero"}">${sum.posts}</b><small>posts in 30 days</small><span class="pb-card-l">${esc(line)}</span></button>`;
+  return `<button type="button" class="pb-card${wide ? " pb-card-wide" : ""}" data-view="content" data-sub="performance"><span class="pb-card-h">Performance<span class="pb-chev">›</span></span><b class="${sum.posts ? "" : "zero"}">${sum.posts}</b><small>posts in 30 days</small><span class="pb-card-l">${esc(line)}</span></button>`;
 }
 function contentPage() {
   // Social posts and Ads: the same template, To review · Approved · Published · Rejected (sir, 30 Nov).
   if (subOf() === "posts" || subOf() === "ads") return `<div class="pb" style="padding-bottom:0;text-align:left;width:100%;box-sizing:border-box;align-self:stretch">${subBack("content")}</div>` + feed();
-  return performancePage();
+  if (subOf() === "performance") return performancePage();
+  // Content opens like Outreach (sir, 30 Nov): its pages as cards in one row, then what is waiting for you.
+  const drafts = (S.growth.own_posts || []).filter((p) => p.state === "draft").map((p) => ({ key: `p${p.id}`, p }));
+  return masterPage(postsCards() + perfCard(false), `Waiting for your approval${drafts.length ? ` · ${drafts.length}` : ""}`,
+    drafts.length ? drafts.map((w, k) => pbWaitRow(w, (drafts[k + 1] || drafts[k - 1] || {}).key)).join("") : `<p class="pb-empty">No posts to approve.</p>`);
 }
 function postsCards() {
   const posts = S.growth.own_posts || [], drafts = posts.filter((p) => p.state === "draft"), adPosts = posts.filter((p) => p.ad?.on);
