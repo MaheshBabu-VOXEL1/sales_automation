@@ -1190,13 +1190,9 @@ function pxChart(st) {
     <div class="px-axis">${weeks.map((w) => `<span>${esc(pxDay(w.from))}</span>`).join("")}</div>
     <div class="px-keys"><span><i class="s"></i>Search · ${search}</span><span><i class="p"></i>Posts · ${s.post || 0}</span><span><i class="a"></i>Named accounts · ${s.account || 0}</span>${other ? `<span><i class="o"></i>Other · ${other}</span>` : ""}</div>`;
 }
-function pxBriefTab(p, st, part = "all") {
-  const paused = p.status === "paused", s = st.sources || {};
+// Setup: the value proposition and the sender.
+function pxBriefTab(p) {
   const channels = /post/i.test(p.channels) ? p.channels : `Posts · ${p.channels}`;
-  const hint = s.post ? `Posts brought ${s.post} ${s.post === 1 ? "lead" : "leads"} at no search cost.` : "People who engage with this play's posts show here as they become leads.";
-  const numbers = `<div class="px-card"><div class="px-fun"><span><b>${st.leads}</b>Leads</span><span><b>${st.drafts}</b>${st.drafts === 1 ? "Email" : "Emails"} waiting</span><span><b>${st.sent}</b>${st.sent === 1 ? "Email" : "Emails"} sent</span><span><b>${st.meetings}</b>${st.meetings === 1 ? "Meeting" : "Meetings"}</span></div></div>
-    <div class="px-card"><div class="px-phase" style="margin:0">Where leads came from</div>${pxChart(st)}<p class="px-hint">${esc(hint)}</p></div>`;
-  if (part === "numbers") return numbers;
   return `${S.pxCardEdit === p.code ? pxCardForm(p) : `<div class="px-card" id="px-sec-play"><div class="px-phase" style="margin:0">Value proposition <button type="button" class="px-em" data-act="px-card-edit">Edit</button></div>
       ${[["Target segment", p.who], ["Buying trigger", p.trigger], ["Offer", p.offer], ["Proof points", p.proof], ["Channels", channels]].map(([k, v]) => `<div class="px-kv"><small>${k}</small><p${v ? "" : ' class="px-miss"'}>${v ? esc(v) : "Not written yet"}</p></div>`).join("")}</div>`}
     ${p.kind !== "owner" && (S.pb?.sellers || []).length ? `<div class="px-card" id="px-sec-sends"><div class="px-phase" style="margin:0">Sender</div><p class="px-hint">The play's emails go from this person's mailbox.</p><div class="px-chips">${S.pb.sellers.map((s) => `<button type="button" class="px-chip px-pick${S.pb.play_sellers?.[p.code] === s.id ? " on" : ""}" data-act="px-seller" data-code="${esc(p.code)}" data-id="${s.id}" aria-pressed="${S.pb.play_sellers?.[p.code] === s.id}" data-busy="…">${esc(s.name)}</button>`).join("")}</div></div>` : ""}${part === "all" ? numbers : ""}`;
@@ -1330,10 +1326,10 @@ function pxStepsTab(p) {
 function pbPlayScreen(p) {
   const OLD = { brief: "setup", search: "setup", steps: "setup", leads: "people" }, want = OLD[S.pbPtab] || S.pbPtab;
   const tab = ["results", "setup", "people", "posts"].includes(want) ? want : p.status === "draft" ? "setup" : "results", st = pbStats(p.code);
-  const body = tab === "results" ? lnResults(p) + `<div class="px-phase">Numbers</div>` + pxBriefTab(p, st, "numbers")
+  const body = tab === "results" ? pxResults(p, st)
     : tab === "setup" ? `<nav class="px-jump" aria-label="Sections">${[["who", "ICP"], ["play", "Value proposition"], ...(p.kind !== "owner" && (S.pb?.sellers || []).length ? [["sends", "Sender"]] : []), ["schedule", "Cadence"], ["steps", "Sequence"]]
         .map(([id, label]) => `<button type="button" data-act="px-jump" data-to="px-sec-${id}">${label}</button>`).join("")}</nav>`
-      + pxSearchTab(p, "icp") + pxBriefTab(p, st, "setup") + pxSearchTab(p, "cadence") + `<div class="px-card" id="px-sec-steps"><div class="px-phase" style="margin:0">Outreach sequence</div>${pxStepsTab(p)}</div>`
+      + pxSearchTab(p, "icp") + pxBriefTab(p) + pxSearchTab(p, "cadence") + `<div class="px-card" id="px-sec-steps"><div class="px-phase" style="margin:0">Outreach sequence</div>${pxStepsTab(p)}</div>`
     : tab === "people" ? pxLeadsTab(p, st) + pxSearchTab(p, "runs") : pxPostsTab(p);
   const seller = p.kind === "owner" ? "Emails go from you" : (S.pb?.sellers || []).find((x) => x.id === S.pb?.play_sellers?.[p.code])?.name;
   return `<div class="pbx px-scr"><h2 class="px-ptitle">${esc(p.code)} · ${esc(p.name)}</h2>
@@ -1879,19 +1875,26 @@ function lnSugg(x, names) {
     : `<p class="ln-since">${x.action === "note" ? "Done" : "Applied"} ${esc(pxDm(x.decided_at))} · before: ${x.before ?? "–"}% reply${x.after_sent ? ` · since: ${x.after}% from ${x.after_sent} ${x.after_sent === 1 ? "email" : "emails"}` : " · no emails sent since yet"}</p>`;
   return `<div class="ln-sugg${x.status === "open" ? "" : " done"}"><span class="ln-code">${esc(x.play)}</span><div><p>${esc(x.text)}</p>${btns}</div></div>`;
 }
-function lnResults(p) {
-  const L = S.pb?.learn || {}, r = L.plays?.[p.code];
-  if (!r) return `<p class="px-hint">No results yet. Once this play finds people and emails go out, this shows where it works and where it leaks.</p>`;
-  const top = Math.max(1, r.n.found);
+function pxResults(p, st) {
+  const L = S.pb?.learn || {}, r = L.plays?.[p.code], s = st.sources || {};
+  const card = (id, title, body) => `<div class="px-card" id="px-sec-${id}"><div class="px-phase" style="margin:0">${title}</div><div class="ln">${body}</div></div>`;
+  const fig = (n, label) => `<span><b>${n}</b>${label}</span>`;
+  const sources = card("src", "Lead sources", `${pxChart(st)}<p class="px-hint">${esc(s.post ? `Posts brought ${s.post} ${s.post === 1 ? "lead" : "leads"} at no search cost.` : "People who engage with this play's posts show here as they become leads.")}</p>`);
+  if (!r) return card("sum", "Performance summary", `<div class="px-fun">${fig(st.leads, "Leads found")}${fig(st.sent, "Emails sent")}${fig("–", "Reply rate")}${fig(st.meetings, "Meetings")}</div>
+    <p class="px-hint">No results yet. Once emails go out, this shows where the play converts and where it drops off.</p>`) + sources;
+  const top = Math.max(1, r.n.found), mine = (L.suggestions || []).filter((x) => x.play === p.code);
   const funnel = r.funnel.map((x) => `<div class="ln-f"><span class="ln-fl">${esc(x.label)}</span><span class="ln-fb"><i style="width:${Math.max(2, Math.round(100 * x.n / top))}%"></i></span><b>${x.n}</b><small>${x.rate == null ? "" : x.rate + "%"}</small></div>`).join("");
-  const table = (title, rows) => rows.length ? `<p class="ln-h">${title}</p><div class="ln-t">${rows.map((g) => `<div class="ln-tr${g.enough ? "" : " few"}"><span>${esc(g.name)}</span><span>${g.replied} of ${g.emailed}</span><b>${g.enough ? g.rate + "%" : "too few"}</b></div>`).join("")}</div>` : "";
-  const mine = (L.suggestions || []).filter((x) => x.play === p.code);
-  return `<div class="ln"><div class="ln-v">${lnPill(r)}<p>${esc(r.verdict_text)}</p></div>
-    ${r.leak ? `<div class="ln-leak"><b>Where it leaks</b><p>${esc(r.leak)}</p></div>` : ""}
-    <p class="ln-h">Funnel <small>· % of the step before</small></p><div class="ln-fun">${funnel}</div>
-    ${table("Replies by job title", r.by_role)}${table("Replies by country", r.by_country)}${table("Replies by sender", r.by_sender)}
-    ${mine.length ? `<p class="ln-h">Changes</p>${mine.map((x) => lnSugg(x)).join("")}` : ""}
-    <p class="ln-note">A play is judged after ${L.min_emails || 30} emails, a job title or country after 5. A cold-email reply rate of ${L.good_reply || 5}% or more is good.</p></div>`;
+  const seg = (title, rows) => rows.length ? `<p class="ln-h">${title}</p><div class="ln-t">${rows.map((g) => `<div class="ln-tr${g.enough ? "" : " few"}"><span>${esc(g.name)}</span><span>${g.replied} of ${g.emailed}</span><b>${g.enough ? g.rate + "%" : "too few"}</b></div>`).join("")}</div>` : "";
+  const segments = seg("Job title", r.by_role) + seg("Country", r.by_country) + seg("Sender", r.by_sender);
+  const nav = [["sum", "Summary"], ["fun", "Funnel"], ...(segments ? [["seg", "Segments"]] : []), ...(mine.length ? [["chg", "Changes"]] : []), ["src", "Sources"]];
+  return `<nav class="px-jump" aria-label="Sections">${nav.map(([id, label]) => `<button type="button" data-act="px-jump" data-to="px-sec-${id}">${label}</button>`).join("")}</nav>`
+    + card("sum", "Performance summary", `<div class="ln-v">${lnPill(r)}<p>${esc(r.verdict_text)}</p></div>
+      <div class="px-fun">${fig(r.n.found, "Leads found")}${fig(r.n.emailed, "Emails sent")}${fig(r.n.emailed ? `${r.reply_rate}%` : "–", "Reply rate")}${fig(r.n.meeting, "Meetings")}</div>
+      ${r.leak ? `<div class="ln-leak"><b>Drop-off point</b><p>${esc(r.leak)}</p></div>` : ""}`)
+    + card("fun", "Conversion funnel <small>· % of the previous stage</small>", `<div class="ln-fun">${funnel}</div>`)
+    + (segments ? card("seg", "Reply rate by segment", segments + `<p class="ln-note">A play is judged after ${L.min_emails || 30} emails; a job title or country after 5. A cold-email reply rate of ${L.good_reply || 5}% or more is good.</p>`) : "")
+    + (mine.length ? card("chg", "Recommended changes", mine.map((x) => lnSugg(x)).join("")) : "")
+    + sources;
 }
 // ---------- Overview graphs (sir, 30 Nov): one graph per section, all the same kind: bars ----------
 // Horizontal bars with the number at the end.
