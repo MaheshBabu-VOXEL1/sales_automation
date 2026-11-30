@@ -1648,6 +1648,8 @@ function pbDock() {
   const dock = $("pb-dock"); if (!dock || !S.growth) return;
   const msgs = S.pb?.messages || [], open = Boolean(S.pbChat);
   dock.classList.toggle("open", open);
+  // The page behind the open agent is dimmed and blurred; a tap on it closes the agent (sir, 30 Nov).
+  if ($("pb-veil")) $("pb-veil").hidden = !open;
   // The last reply no longer sits at the bottom of every screen (sir, 29 Nov): only "Thinking…" shows; the chat has the rest.
   $("pb-peek-t").textContent = S.pbBusy ? "Thinking…" : S.pbHearing ? "Writing out what you said…" : "";
   dock.classList.toggle("nopeek", !(S.pbBusy || S.pbHearing) || Boolean(document.querySelector(".own-dock, .pb-revdock")));

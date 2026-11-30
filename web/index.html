@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="/style.css?v=16">
-  <link rel="stylesheet" href="/extra.css?v=269">
+  <link rel="stylesheet" href="/extra.css?v=270">
 </head>
 <body>
   <header class="topbar"><div class="tb">
@@ -41,6 +41,7 @@
     <main class="main" id="main"><p class="note">Loading your workspace…</p></main>
   </div>
 
+  <button class="pb-veil" id="pb-veil" type="button" data-act="pb-chat" aria-label="Close the agent" tabindex="-1" hidden></button>
   <div class="pb-dock" id="pb-dock">
     <button class="pb-peek" type="button" data-act="pb-chat"><span class="pb-ag">AI</span><span class="pb-peek-t" id="pb-peek-t"></span></button>
     <div class="pb-dh"><b>Your agent</b><button type="button" class="pb-link" id="pb-voice" data-act="pb-voice" aria-pressed="false">Voice off</button><button type="button" class="pb-link" data-act="pb-chat">Hide</button></div>
@@ -82,6 +83,6 @@
     </form>
   </dialog>
 
-  <script src="/app.js?v=289" defer></script>
+  <script src="/app.js?v=290" defer></script>
 </body>
 </html>
