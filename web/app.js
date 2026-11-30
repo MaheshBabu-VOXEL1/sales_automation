@@ -10,7 +10,7 @@ const SERVICES = [
   { id: "training", name: "Academy", code: "ACA" },
 ];
 // Top menu, in the order work flows: find leads, email them, publish content.
-const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AI & search visibility"], ["events", "Events"]];
+const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AEO"], ["events", "Events"]];
 // Each master page has sub-pages (sir, 27 Nov 2026: a master page to approve everything and see status, then one page per channel or format).
 // Playbook holds Plays, Leads and Named accounts (sir, 30 Nov); the old "leads" and "accounts" views open these pages.
 const SUBS = { playbook: [["plays", "Plays"], ["leads", "Leads"], ["accounts", "Named accounts"], ["team", "Sales team"]], emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // LinkedIn: connect and like only, no messages (sir, 30 Nov)
@@ -1880,7 +1880,7 @@ function overviewPage() {
     + statCard("emails", "", "Outreach", o.waiting.length, "to approve", `${o.sent.filter((i) => (i.updated_at || "") > weekAgo()).length} emails sent this week`)
     + statCard("content", "", "Content", drafts, "posts to approve", `${posts.filter((p) => p.state === "approved").length} scheduled`)
     + statCard("clients", "", "Existing clients", needs, needs ? "need attention" : "all up to date", `${clients.length} ${clients.length === 1 ? "client" : "clients"}`)
-    + statCard("visibility", "", "AI & search visibility", named, checked.length ? `of ${checked.length} name Voxel1` : "not checked yet", `${qs.length} questions tracked`)
+    + statCard("visibility", "", "AEO", named, checked.length ? `of ${checked.length} name Voxel1` : "not checked yet", `${qs.length} questions tracked`)
     + (() => { const up = (S.pb?.events || []).filter((e) => !["done", "skipped"].includes(e.status)), next = up[0];
       return statCard("events", "", "Events", up.length, "coming up", next ? `Next: ${next.name}${next.when_text ? ` · ${next.when_text}` : ""}` : "None planned"); })();
   // Below the cards, each section's dashboard as graphs (sir, 30 Nov: "dashboard for each, not cards, like graphs").
