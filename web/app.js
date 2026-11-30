@@ -1459,6 +1459,13 @@ const pbRow = (attrs, ic, title, sub, pill, on) => `<div class="pb-blk"><button 
 const pbStepCards = (groups) => groups.map(([phase, list]) => `<p class="pb-phase">${phase}</p><div class="pb-steps">${list.map(([day, title, what, who, live]) => `<div class="pb-step${live ? "" : " off"}"><span class="pb-sday">${day}</span><span class="pb-smain"><b>${title}</b><small>${what}</small><span class="pb-schips"><span class="pb-sc${/you/i.test(who) ? " you" : ""}">${who}</span><span class="pb-sc ${live ? "live" : "plan"}">${live ? "Runs today" : "Not built yet"}</span></span></span></div>`).join("")}</div>`).join("");
 
 const EV_STATE = { planned: "Planned", budget: "Budget waiting", booked: "Booked", skipped: "Not going", done: "Done" };
+// Events on the Overview (sir, 30 Nov): what is coming up, what needs your OK to spend, what is done.
+function eventsCards() {
+  const evs = S.pb?.events || [], up = evs.filter((e) => !["done", "skipped"].includes(e.status)), next = up[0];
+  return statCard("events", "", "Coming up", up.length, "events", next ? `Next: ${next.name}${next.when_text ? ` · ${next.when_text}` : ""}` : "None planned")
+    + statCard("events", "", "Budget", evs.filter((e) => e.status === "budget").length, "to approve", `${evs.filter((e) => e.status === "booked").length} booked`)
+    + statCard("events", "", "Done", evs.filter((e) => e.status === "done").length, "attended", `${evs.reduce((a, e) => a + (e.status === "done" ? (e.meetings || []).length : 0), 0)} meetings held`);
+}
 function eventsPage() {
   const evs = S.pb?.events || [], open = evs.find((e) => e.id === S.evOpen);
   if (open) {
@@ -1844,10 +1851,12 @@ function overviewPage() {
     + statCard("emails", "", "Outreach", o.waiting.length, "to approve", `${o.sent.filter((i) => (i.updated_at || "") > weekAgo()).length} emails sent this week`)
     + statCard("content", "", "Content", drafts, "posts to approve", `${posts.filter((p) => p.state === "approved").length} scheduled`)
     + statCard("clients", "", "Existing clients", needs, needs ? "need attention" : "all up to date", `${clients.length} ${clients.length === 1 ? "client" : "clients"}`)
-    + statCard("visibility", "", "AI & search visibility", named, checked.length ? `of ${checked.length} name Voxel1` : "not checked yet", `${qs.length} questions tracked`);
+    + statCard("visibility", "", "AI & search visibility", named, checked.length ? `of ${checked.length} name Voxel1` : "not checked yet", `${qs.length} questions tracked`)
+    + (() => { const up = (S.pb?.events || []).filter((e) => !["done", "skipped"].includes(e.status)), next = up[0];
+      return statCard("events", "", "Events", up.length, "coming up", next ? `Next: ${next.name}${next.when_text ? ` · ${next.when_text}` : ""}` : "None planned"); })();
   const part = (view, cardsHtml) => `<div class="pb-sh"><h2>${esc(SECTIONS.find(([id]) => id === view)[1])}</h2></div><div class="pb-cards">${cardsHtml}</div>`;
   return `<div class="pb pb-master ov"><div class="pb-cards">${cards}</div>
-    ${part("playbook", playbookCards())}${part("emails", outreachCards(o))}${part("content", postsCards() + perfCard(false))}${part("clients", clientsCards())}${part("visibility", visibilityCards(true))}</div>`;
+    ${part("playbook", playbookCards())}${part("emails", outreachCards(o))}${part("content", postsCards() + perfCard(false))}${part("clients", clientsCards())}${part("visibility", visibilityCards(true))}${part("events", eventsCards())}</div>`;
 }
 function emailsPage() {
   const sub = subOf();
