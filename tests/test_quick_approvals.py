@@ -124,6 +124,29 @@ class QuickApprovalsTest(unittest.TestCase):
         left = {r["id"] for r in self.sql("SELECT id FROM growth_items WHERE state='done'")}
         self.assertEqual(left, {real["id"]})
 
+    def test_a_draft_shows_the_email_as_sent_and_its_real_send_time(self):
+        # Sir, 30 Nov: no signature on the draft; it showed Sunday 10 a.m. for an email approved Monday 9 p.m.
+        from datetime import datetime, timedelta, timezone
+        from zoneinfo import ZoneInfo
+        import email_plan
+        item = self.draft("Saudi Arabia", approve=False)
+        monday_9pm_ist = datetime(2026, 11, 30, 15, 30, tzinfo=timezone.utc)
+        with closing(server.connect()) as db:
+            plan = email_plan.plans(db, server.run, now=monday_9pm_ist)[item["id"]]
+            sr = playbook.send_rules(db, server.run)
+            expected = outlook.with_signature(db, server.run, item["body"], None)
+        self.assertEqual(plan["body"], expected)  # exactly what Outlook will be given
+        self.assertEqual(plan["zone"], "Asia/Riyadh")
+        at = datetime.fromisoformat(plan["at"])
+        self.assertGreaterEqual(at, monday_9pm_ist)
+        self.assertTrue(playbook.can_send_now(sr, "Asia/Riyadh", at.astimezone(ZoneInfo("Asia/Riyadh"))))  # the sender would send then
+        self.assertFalse(playbook.can_send_now(sr, "Asia/Riyadh", (at - timedelta(hours=1)).astimezone(ZoneInfo("Asia/Riyadh"))) and at - timedelta(hours=1) >= monday_9pm_ist)
+        self.assertTrue(plan["when"].startswith("Once approved, goes out from "))
+        self.assertIn("Riyadh time", plan["when"])
+        nowhere = self.draft("Atlantis", approve=False)
+        with closing(server.connect()) as db:
+            self.assertIn("add the lead's country", email_plan.plans(db, server.run, now=monday_9pm_ist)[nowhere["id"]]["when"])
+
 
 if __name__ == "__main__":
     unittest.main()

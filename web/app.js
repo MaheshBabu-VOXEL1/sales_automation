@@ -91,7 +91,8 @@ async function load() {
   SERVICES.forEach((s) => { S.icp[s.id] = boot.icp[s.id]; S.leads[s.id] = boot.leads[s.id] || []; });
   S.budget = providerMode() ? boot.budget : null;
   S.pb = boot.playbook || S.pb || null;
-  S.leadStates = boot.lead_states || null;  // every lead's status, decided once on the server (lead_status.py)
+  S.leadStates = boot.lead_states || null;
+  S.emailPlans = boot.email_plans || {};  // each email as it will be sent (signature included) and when (email_plan.py)  // every lead's status, decided once on the server (lead_status.py)
   if (S.lead && !lead(S.lead)) S.lead = null;
   S.history = S.lead ? { [S.lead]: await api(`/api/services/${S.sel}/leads/${S.lead}/history`).catch(() => []) } : {};
 }
@@ -1064,6 +1065,14 @@ function postReview(i) {
 // Approved (waiting to go out) and Sent; every offering together.
 const EM_TABS = [["review", "To review"], ["approved", "Approved"], ["sent", "Sent"]];
 const emInitials = (name) => (name || "?").replace(/\*+/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+// The email exactly as it goes out (plain text, the sender's signature under "Kind regards,") and its real send time,
+// from the server (sir, 30 Nov: "I did not see the signature"; "it shows Sunday 10 a.m., I approved it Monday 9 p.m.").
+const emPlan = (i) => S.emailPlans?.[i.id] || null;
+const emBody = (i) => (emPlan(i)?.body || i.body || "").trim();
+const emSendWhen = (i) => emPlan(i)?.when || emWhen(i);
+const emShortWhen = (i) => { const at = emPlan(i)?.at; if (!at) return [emWhen(i).split(" · ")[0], emWhen(i).split(" · ")[1] || ""];
+  const d = new Date(at), o = { timeZone: "Asia/Kolkata" };
+  return [d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...o }), d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...o }) + " IST"]; };
 const emWhen = (i) => { if (!i.due) return "No time set"; const d = new Date(`${i.due}T${i.due_time || "10:00"}:00+05:30`);
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   return `${i.due === today ? "Today" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}`; };
@@ -1106,7 +1115,7 @@ function pbWaitRow(w, next) {
   if (w.i) {
     const i = w.i, l = i.lead_id ? lead(i.lead_id) : null, cl = pbClientOf(i.id), name = l?.contact_name || l?.company || (cl ? `${cl.contact || cl.name}${cl.contact ? ", " + cl.name : ""}` : "No lead linked");
     ic = PB_ICON.mail; title = i.title; sub = `${cl ? `Client update${i.channel !== "Email" ? " by " + i.channel : ""}` : i.channel} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${S.pb?.lead_plays?.[String(i.lead_id)] || svc(i.service)?.code || ""}`;
-    if (open) body = `<div class="pb-body">${emWho(i)}<div class="em-text">${esc(i.body.trim())}</div>
+    if (open) body = `<div class="pb-body">${emWho(i)}<p class="em-plan">${esc(emSendWhen(i))}</p><div class="em-text">${esc(emBody(i))}</div>
       <div class="pb-btns"><button type="button" class="pb-btn" data-item="reject" data-id="${i.id}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-item="approve" data-id="${i.id}" ${nx} data-busy="Approving…">Approve</button></div>
       <button type="button" class="pb-link" style="margin-top:10px" data-item="edit" data-id="${i.id}">Edit the wording</button></div>`;
   } else {
@@ -1349,7 +1358,7 @@ function pbReview() {
     const i = w.i, cl = pbClientOf(i.id), l = i.lead_id ? lead(i.lead_id) : null, play = S.pb?.lead_plays?.[String(i.lead_id)];
     const first = i.label === "First contact" && S.pb?.first_drafts?.[String(i.lead_id)]?.item_id === i.id;
     kind = cl ? `Client update · ${i.channel}` : `${esc(i.channel)}${play ? " · " + play : ""}${first ? " · first email after you approved the lead" : ""}`;
-    body = `${emWho(i)}<h2 class="pb-revsubj">${esc(i.title)}</h2><div class="em-text">${esc((i.body || "").trim())}</div><button type="button" class="pb-link" style="margin-top:10px" data-item="edit" data-id="${i.id}">Edit the wording</button>`;
+    body = `${emWho(i)}<h2 class="pb-revsubj">${esc(i.title)}</h2><p class="em-plan">${esc(emSendWhen(i))}</p><div class="em-text">${esc(emBody(i))}</div><button type="button" class="pb-link" style="margin-top:10px" data-item="edit" data-id="${i.id}">Edit the wording</button>`;
     approve = `data-item="approve" data-id="${i.id}"`; reject = `data-item="reject" data-id="${i.id}"`;
   } else {
     const p = w.p;
@@ -1829,10 +1838,10 @@ function phoneList() {
 }
 function outRow(i) {
   const open = S.outOpen === i.id, l = i.lead_id ? lead(i.lead_id) : null, name = l?.contact_name || l?.company || "No lead linked";
-  const when = i.state === "done" ? (i.updated_at ? new Date(i.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "Sent") : emWhen(i);
+  const when = i.state === "done" ? (i.updated_at ? new Date(i.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "Sent") : emSendWhen(i);
   const play = S.pb?.lead_plays?.[String(i.lead_id)] || svc(i.service)?.code || "";
   return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="out-open" data-id="${i.id}" aria-expanded="${open}"><span class="pb-ic">${PB_ICON.mail}</span><span class="pb-rm"><b>${esc(i.title)}</b><small>To ${esc(name)}${l?.contact_name && l?.company ? `, ${esc(l.company)}` : ""} · ${esc(when)}${play ? ` · ${esc(play)}` : ""}</small></span><span class="pb-chev">›</span></button>
-    ${open ? `<div class="pb-body">${emWho(i)}<div class="em-text">${esc((i.body || "").trim())}</div>${i.state === "approved" ? itemButtons(i) : ""}</div>` : ""}</div>`;
+    ${open ? `<div class="pb-body">${emWho(i)}<div class="em-text">${esc(emBody(i))}</div>${i.state === "approved" ? itemButtons(i) : ""}</div>` : ""}</div>`;
 }
 const subTabs = (list, def) => { const t = list.some(([id]) => id === S.subTab) ? S.subTab : def; return [t, `<nav class="own-seg" aria-label="Show">${list.map(([id, label, n]) => `<button type="button" data-act="sub-tab" data-tab="${id}" aria-pressed="${t === id}">${label}${n ? `<span>${n}</span>` : ""}</button>`).join("")}</nav>`]; };
 const subPage = (view, tabsHtml, body) => `<div class="rf em pb-page">${tabsHtml ? `<header class="rf-top">${tabsHtml}</header>` : ""}<div class="pb">${body}</div></div>`;
@@ -2095,12 +2104,12 @@ function emReview(list) {
   let at = list.findIndex((i) => i.id === S.emCur);
   if (at < 0) at = 0;
   const i = list[at]; S.emCur = i.id;
-  const text = (i.body || "").trim(), full = S.emFull === i.id, long = text.length > 260 || text.split("\n").length > 6;
+  const text = emBody(i), full = S.emFull === i.id, long = text.length > 260 || text.split("\n").length > 6;
   return `<article class="em-card">${emWho(i)}
       <h2 class="em-subj">${esc(i.title)}</h2>
       <div class="em-text${full || !long ? "" : " short"}">${text ? esc(text) : "<i>No text yet.</i>"}</div>
       ${long ? `<button type="button" class="own-readmore" data-act="em-more" data-id="${i.id}">${full ? "Show less" : "Read more"}</button>` : ""}
-      <div class="em-when"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M16 3v3M8 3v3M3 10h18"/></svg><span><b>${esc(i.label || "Email")} · ${esc(emWhen(i))}</b><small>${esc(i.channel || "Email")}${i.owner ? " · " + esc(i.owner) : ""}</small></span></div>
+      <div class="em-when"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M16 3v3M8 3v3M3 10h18"/></svg><span><b>${esc(emSendWhen(i))}</b><small>${esc(i.label || "Email")} · plain-text email, sent in their working hours</small></span></div>
     </article>
     <div class="own-dock" role="toolbar" aria-label="Decide on this email"><div class="own-dock-btns">
       <button type="button" class="own-dock-btn reject" data-item="reject" data-id="${i.id}" data-busy="Rejecting…"><span>Reject</span></button>
@@ -2111,10 +2120,10 @@ function emReview(list) {
 function emRow(i) {
   const l = i.lead_id ? lead(i.lead_id) : null, open = S.emOpen === i.id;
   const name = l?.contact_name || l?.company || pbClientOf(i.id)?.contact || pbClientOf(i.id)?.name || "No lead linked";
-  const right = i.state === "done" ? `<b>${esc(i.updated_at ? new Date(i.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "Sent")}</b>` : `<b>${esc(emWhen(i).split(" · ")[0])}</b><small>${esc(emWhen(i).split(" · ")[1] || "")}</small>`;
+  const right = i.state === "done" ? `<b>${esc(i.updated_at ? new Date(i.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "Sent")}</b>` : `<b>${esc(emShortWhen(i)[0])}</b><small>${esc(emShortWhen(i)[1])}</small>`;
   return `<div class="em-item${open ? " open" : ""}"><button type="button" class="em-row" data-act="em-open" data-id="${i.id}" aria-expanded="${open}">
       <span class="em-av">${esc(emInitials(name))}</span><span class="em-mid"><b>${esc(name)}${l?.contact_name && l?.company ? " · " + esc(l.company) : ""}</b><small>${esc(i.title)}</small></span><span class="em-r">${right}</span></button>
-    ${open ? `<div class="em-open">${emWho(i)}<div class="em-text">${esc((i.body || "").trim())}</div>${itemButtons(i)}</div>` : ""}</div>`;
+    ${open ? `<div class="em-open">${emWho(i)}<p class="em-plan">${esc(emSendWhen(i))}</p><div class="em-text">${esc(emBody(i))}</div>${itemButtons(i)}</div>` : ""}</div>`;
 }
 function emails(s) {
   const all = items(s.id, "outreach").sort(byDue);

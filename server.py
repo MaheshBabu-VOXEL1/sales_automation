@@ -43,6 +43,7 @@ import play_engine
 import web_watch
 import lead_fit
 import lead_status
+import email_plan
 import draft_outputs
 import rhythm_engine
 import social_publish
@@ -1119,7 +1120,7 @@ class Handler(BaseHTTPRequestHandler):
                 shared = leads_shared(db)
                 return self.respond(200, {"growth": growth_payload(db), "budget": budget_status(db), "playbook": playbook.snapshot(db, run),
                                           "icp": {s: get_icp(db, s) for s in SERVICES}, "leads": {s: leads_payload(db, s, shared) for s in SERVICES},
-                                          "lead_states": lead_status.states(db, run)})
+                                          "lead_states": lead_status.states(db, run), "email_plans": email_plan.plans(db, run)})
         if parts == ["api", "growth"]:
             with connect() as db:
                 return self.respond(200, growth_payload(db))
