@@ -71,8 +71,8 @@ def plans(db, run, now=None):
         if r["lead_id"] is None:
             client = playbook.client_recipient(db, run, r["id"])
             country = (client or {}).get("country")
-        if q and q["state"] != "cancelled":
-            body, zone = q["body"], q["timezone"]
+        if q and q["state"] in ("accepted", "sending", "uncertain"):
+            body, zone = q["body"], q["timezone"]  # already handed to Outlook: exactly what went
         else:
             if r["lead_id"] not in seller_of:
                 try:
@@ -80,7 +80,7 @@ def plans(db, run, now=None):
                 except Exception:
                     seller_of[r["lead_id"]] = None
             body = outlook.with_signature(db, run, r["body"], seller_of[r["lead_id"]])
-            zone = playbook.COUNTRY_TZ.get(str(country or "").strip().lower(), "")
+            zone = (q or {}).get("timezone") if q and q["state"] == "queued" else playbook.COUNTRY_TZ.get(str(country or "").strip().lower(), "")
         plan = {"body": body, "zone": zone, "at": "", "when": "", "status": "", "tile": None}
         if r["state"] == "done":
             sent = (q or {}).get("attempted_at") or r["updated_at"]

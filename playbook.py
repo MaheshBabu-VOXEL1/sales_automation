@@ -626,6 +626,8 @@ def _apply(db, run, actions, codes):
                 done.append(f"could not {kind.replace('_', ' ')}: {exc}")
         elif kind == "set_email_model":
             done.append(set_email_model(db, run, a.get("subject"), a.get("body")))
+        elif kind == "edit_drafts":
+            done.append(queue_edits(db, run, a.get("instruction"), code if code in codes else "", str(a.get("lead") or "").strip()[:80]))
         elif kind == "rewrite_drafts":
             done.append(queue_rewrites(db, run, code if code in codes else ""))
         elif kind == "remove_account" and code in codes and isinstance(a.get("company"), str) and a["company"].strip():
@@ -724,7 +726,11 @@ def prompt(context, history, text):
             "rewrite_drafts {play (optional code)} when the owner asks to rewrite, restyle or redo the email drafts like an email he approved: "
             "his most recently approved first email becomes the model (subject, wording, style) and every first email waiting for approval is written again from it in the background, "
             "and new first emails follow it too; say it is under way, never that it is finished. "
-            "For anything these actions cannot do (for example changing the words of one draft), say plainly you can't do it from the chat and open the screen where the owner can. "
+            "edit_drafts {instruction, play (optional code), lead (optional: a person's or company's name)} for ANY change the owner asks for in the "
+            "emails waiting for approval: subject lines (e.g. customised per company, with the company name), wording, length, tone, the offer line, one "
+            "person's draft or all of them. Put his request in 'instruction' in clear words; each draft is changed one by one in the background with only "
+            "what he asked changed. Say it is under way and how many, never that it is finished. Never tell the owner you can't change drafts. "
+            "For anything these actions truly cannot do, say plainly what you can't do and open the screen where the owner can. "
             "open {screen, play, tab, lead} to take the owner to a screen (screens: " + json.dumps(SCREENS, ensure_ascii=False) + "). "
             "HELPING THE OWNER USE THE APP: " + APP_GUIDE + " The owner may speak to you by voice, so expect short spoken sentences. "
             "When they ask where something is, how to do something, or say 'show me' or 'take me to', explain in one or two sentences and add one open action. "
@@ -927,6 +933,11 @@ def init_more(db, run, identity):
     # The owner's approved email that first emails are modelled on, and drafts queued to be written again from it (sir, 30 Nov).
     run(db, "CREATE TABLE IF NOT EXISTS pb_email_model (id INTEGER PRIMARY KEY, item_id BIGINT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL)")
     run(db, "CREATE TABLE IF NOT EXISTS pb_rewrite (item_id BIGINT PRIMARY KEY, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at TEXT NOT NULL)")
+    # An instruction for the rewrite (sir, 30 Nov: "fix all email subjects ... add company name"); empty = copy the model email.
+    if os.environ.get("DATABASE_URL"):
+        run(db, "ALTER TABLE pb_rewrite ADD COLUMN IF NOT EXISTS instruction TEXT NOT NULL DEFAULT ''")
+    elif "instruction" not in [c[1] for c in run(db, "PRAGMA table_info(pb_rewrite)").fetchall()]:
+        run(db, "ALTER TABLE pb_rewrite ADD COLUMN instruction TEXT NOT NULL DEFAULT ''")
     for col in ("starts_on", "ends_on"):  # an event's first and last day (YYYY-MM-DD), for the calendar (sir, 30 Nov)
         if os.environ.get("DATABASE_URL"):
             run(db, f"ALTER TABLE pb_events ADD COLUMN IF NOT EXISTS {col} TEXT NOT NULL DEFAULT ''")
@@ -1583,25 +1594,45 @@ def queue_rewrites(db, run, code=""):
                (example["id"], code) if code else (example["id"],)).fetchall()
     ids = [r["id"] for r in rows if r["id"] not in clients]
     for item_id in ids:
-        run(db, """INSERT INTO pb_rewrite (item_id, state, error, at) VALUES (?, 'queued', '', ?)
-                   ON CONFLICT(item_id) DO UPDATE SET state='queued', error='', at=excluded.at""", (item_id, stamp()))
+        run(db, """INSERT INTO pb_rewrite (item_id, state, error, at, instruction) VALUES (?, 'queued', '', ?, '')
+                   ON CONFLICT(item_id) DO UPDATE SET state='queued', error='', at=excluded.at, instruction=''""", (item_id, stamp()))
     if not ids:
         return f"first emails now follow '{example['title']}'; no drafts were waiting to rewrite"
     return f"rewriting {len(ids)} {'draft' if len(ids) == 1 else 'drafts'}{' on ' + code if code else ''} to match '{example['title']}'; they update over the next few minutes, and new first emails follow it too"
+
+
+def queue_edits(db, run, instruction, code="", who=""):
+    """Every email waiting for approval (on one play, or to one person or company) is queued to be changed as the owner says."""
+    instruction = str(instruction or "").strip()
+    if not instruction:
+        return "could not edit drafts: say what to change"
+    sql = "SELECT g.id FROM growth_items g LEFT JOIN leads l ON l.id=g.lead_id WHERE g.kind='outreach' AND g.channel='Email' AND g.state='pending' AND g.body<>''"
+    args = []
+    if code:
+        sql += " AND g.lead_id IN (SELECT lead_id FROM pb_lead_play WHERE play=?)"; args.append(code)
+    if who:
+        sql += " AND (LOWER(l.contact_name) LIKE ? OR LOWER(l.company) LIKE ?)"; args += [f"%{who.lower()}%"] * 2
+    ids = [r["id"] for r in run(db, sql, tuple(args)).fetchall()]
+    if not ids:
+        return "could not edit drafts: no emails are waiting for approval" + (f" for {who}" if who else "") + (f" on {code}" if code else "")
+    for item_id in ids:
+        run(db, """INSERT INTO pb_rewrite (item_id, state, error, at, instruction) VALUES (?, 'queued', '', ?, ?)
+                   ON CONFLICT(item_id) DO UPDATE SET state='queued', error='', at=excluded.at, instruction=excluded.instruction""", (item_id, stamp(), instruction[:600]))
+    return f"changing {len(ids)} {'draft' if len(ids) == 1 else 'drafts'} as you said; they update over the next few minutes in Emails to approve"
 
 
 def rewrite_tick(server, limit=4):
     """A few queued drafts a minute, written again from the model email."""
     with server.connect() as db:
         try:
-            rows = [r["item_id"] for r in server.run(db, "SELECT item_id FROM pb_rewrite WHERE state='queued' ORDER BY at, item_id LIMIT ?", (limit,)).fetchall()]
+            rows = [(r["item_id"], r["instruction"]) for r in server.run(db, "SELECT item_id, instruction FROM pb_rewrite WHERE state='queued' ORDER BY at, item_id LIMIT ?", (limit,)).fetchall()]
         except Exception:
             return 0
     done = 0
-    for item_id in rows:
+    for item_id, instruction in rows:
         state, error = "done", ""
         try:
-            server.rewrite_draft(item_id)
+            server.edit_draft(item_id, instruction) if instruction else server.rewrite_draft(item_id)
             done += 1
         except Exception as exc:
             state, error = "failed", str(exc)[:300]

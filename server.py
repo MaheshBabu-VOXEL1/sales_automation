@@ -552,6 +552,25 @@ def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
     return item
 
 
+def edit_draft(item_id: int, instruction: str) -> dict:
+    """The owner's instruction applied to one email still waiting for approval; the same draft is updated."""
+    with provider_search.DRAFT_LOCK, connect() as db:
+        item = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='outreach' AND channel='Email' AND state='pending'", (item_id,)).fetchone()
+        if not item:
+            raise ValueError("That draft is no longer waiting for approval.")
+        lead = run(db, "SELECT * FROM leads WHERE id=?", (item["lead_id"],)).fetchone() if item["lead_id"] else None
+        rules_text, max_words = playbook.writer_rules(db, run, "Email writer"), playbook.rule_int(db, run, "email_words", 150)
+    reserve_ai_draft()
+    draft = ai_draft.revise_draft(dict(lead) if lead else {}, item["service"], item["title"], item["body"], instruction, rules_text, max_words)
+    with connect() as db:
+        changed = run(db, "UPDATE growth_items SET title=?, body=?, revision=revision+1, updated_at=? WHERE id=? AND state='pending'",
+                      (draft["title"], draft["body"], now(), item_id))
+        if changed.rowcount != 1:
+            raise ValueError("That draft was approved or changed meanwhile; it was left as it is.")
+        growth.event(db, run, item["service"], item_id, item["lead_id"], "ai_edited", {"title": draft["title"], "kind": "outreach", "instruction": instruction[:300]})
+    return draft
+
+
 def rewrite_draft(item_id: int) -> dict:
     """A first email still waiting for approval, written again from the owner's model email; the same draft is updated."""
     with provider_search.DRAFT_LOCK, connect() as db:

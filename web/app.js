@@ -1882,9 +1882,9 @@ function phoneList() {
 }
 function outRow(i) {
   const open = S.outOpen === i.id, l = i.lead_id ? lead(i.lead_id) : null, name = l?.contact_name || l?.company || "No lead linked";
-  const when = i.state === "done" ? (i.updated_at ? new Date(i.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "Sent") : emSendWhen(i);
+  const when = i.state === "done" ? (i.updated_at ? new Date(i.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "Sent") : emShortWhen(i).join(", ");
   return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="out-open" data-id="${i.id}" aria-expanded="${open}"><span class="pb-ic">${PB_ICON.mail}</span><span class="pb-rm"><b>${esc(i.title)}</b><small>To ${esc(name)}${l?.contact_name && l?.company ? `, ${esc(l.company)}` : ""} · ${esc(when)}</small></span><span class="pb-chev">›</span></button>
-    ${open ? `<div class="pb-body">${emWho(i)}<div class="em-text">${emBodyHtml(i)}</div>${i.state === "approved" ? itemButtons(i) : ""}</div>` : ""}</div>`;
+    ${open ? `<div class="pb-body">${emWho(i)}${emSchedule(i)}<div class="em-text">${emBodyHtml(i)}</div>${i.state === "approved" ? itemButtons(i) : ""}</div>` : ""}</div>`;
 }
 const subTabs = (list, def) => { const t = list.some(([id]) => id === S.subTab) ? S.subTab : def; return [t, `<nav class="own-seg" aria-label="Show">${list.map(([id, label, n]) => `<button type="button" data-act="sub-tab" data-tab="${id}" aria-pressed="${t === id}">${label}${n ? `<span>${n}</span>` : ""}</button>`).join("")}</nav>`]; };
 const subPage = (view, tabsHtml, body) => `<div class="rf em pb-page">${tabsHtml ? `<header class="rf-top">${tabsHtml}</header>` : ""}<div class="pb">${body}</div></div>`;

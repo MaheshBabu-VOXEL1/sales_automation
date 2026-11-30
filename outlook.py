@@ -432,6 +432,13 @@ def tick(api, instant=None):
             claimed = api.run(db, "UPDATE outlook_queue SET state='sending', attempted_at=? WHERE id=? AND state='queued' RETURNING id", (instant.isoformat(), job["id"])).fetchone()
             if not claimed:
                 continue
+            # The signature and opt-out line as they are now, not as they were when it was queued (sir, 30 Nov: a queued
+            # email still had the old signature). The approved wording itself is unchanged.
+            import sellers as _sellers
+            fresh = with_signature(db, api.run, item["body"], _sellers.get(db, api.run, _sellers.seller_of_account(sender)) if sender != 1 else None)
+            if fresh != job["body"]:
+                api.run(db, "UPDATE outlook_queue SET body=? WHERE id=?", (fresh, job["id"]))
+                job["body"] = fresh
         ids = ("", "")
         try:
             if sender == 1:

@@ -90,6 +90,31 @@ class AiDraftTest(unittest.TestCase):
         prompt_text = ai_draft.model_instruction({"subject": "Cutting steel waste", "body": "Old text."})
         self.assertIn('"Cutting steel waste"', prompt_text)
 
+    def test_the_agent_changes_waiting_drafts_as_the_owner_says(self):
+        # Sir, 30 Nov: "Fix all email subjects ... customised ... add company name". The agent had said it can't.
+        import growth
+        import playbook
+        env = {**ENV, "VOXEL1_MONTHLY_GEMINI_REQUESTS": "20"}
+        with server.connect() as db:
+            server.run(db, "UPDATE leads SET contact_name='Bhanu Naidu' WHERE id=?", (self.lead,))
+            ids = [growth.save_item(db, server.run, None, {"service": "bim", "kind": "outreach", "lead_id": self.lead, "title": "Saving on structural steel",
+                                                           "body": "Dear Bhanu Naidu,\n\nShort text.\n\nKind regards,\n\nReply STOP and we won't email you again.", "channel": "Email", "label": "First contact"})["id"] for _ in range(2)]
+            said = playbook._apply(db, server.run, [{"type": "edit_drafts", "instruction": "Customised subject with the company name; keep the body"}], set())
+        self.assertIn("changing 2 drafts as you said", said[0])
+        seen = []
+        def fake(text):
+            seen.append(text)
+            return {"subject": "Steel savings for Example Architects", "body": "Dear Bhanu Naidu,\n\nShort text.\n\nKind regards,\n\nReply STOP and we won't email you again."}
+        real = ai_draft.revise_draft
+        with patch.dict(os.environ, env), patch.object(ai_draft, "revise_draft", lambda *a, **k: real(*a, **{**k, "ask": fake})):
+            self.assertEqual(playbook.rewrite_tick(server), 2)
+        self.assertIn("Customised subject with the company name", seen[0])
+        self.assertIn("Change ONLY what it asks", seen[0])
+        with server.connect() as db:
+            titles = {r["title"] for r in server.run(db, f"SELECT title FROM growth_items WHERE id IN ({ids[0]}, {ids[1]})")}
+            self.assertEqual(titles, {"Steel savings for Example Architects"})
+            self.assertTrue(playbook.queue_edits(db, server.run, "x", who="Nobody Here").startswith("could not edit drafts"))
+
     def test_no_gemini_limit_blocks_before_any_request(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "test"}, clear=True), patch.object(ai_draft, "write_draft") as write:
             code, body = self.draft()
