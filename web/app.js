@@ -13,8 +13,8 @@ const SERVICES = [
 const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["leads", "Leads"], ["accounts", "Named accounts"], ["emails", "Outreach"], ["content", "Content"], ["clients", "Existing clients"], ["visibility", "AI & search visibility"], ["events", "Events"]];
 // Each master page has sub-pages (sir, 27 Nov 2026: a master page to approve everything and see status, then one page per channel or format).
 const SUBS = { emails: [["email", "Email"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // no LinkedIn for now (sir, 30 Nov: Kunal Arora works LinkedIn)
-  content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["rhythm", "How we keep clients"]],
-  visibility: [["answers", "AI answers"], ["pages", "Answer pages"]] };
+  content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"]], clients: [["updates", "Weekly updates"], ["list", "Clients"], ["rhythm", "How we keep clients"]],
+  visibility: [["answers", "AI answers"], ["pages", "Answer pages"], ["sources", "Sources"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
 const STAGE_NAMES = { new: "New", engaged: "Engaged", meeting: "Meeting", proposal: "Proposal", negotiation: "Negotiation", won: "Won", lost: "Lost" };
@@ -1539,27 +1539,38 @@ function clientUpdatesCard() {
   const pending = out.filter((i) => i.state === "pending").length, ready = out.filter((i) => i.state === "approved" && i.channel !== "Email").length;
   return statCard("clients", "updates", "Weekly updates", pending + ready, pending ? "to approve" : "to send", `${out.filter((i) => i.state === "done" && (i.updated_at || "") > weekAgo()).length} sent this week`);
 }
+// Existing clients and AI visibility open like Outreach and Content (sir, 30 Nov): three cards in a row, each opening
+// its page, then what is waiting for your approval.
 function clientsMaster() {
   const sub = subOf(), pb = S.pb || {}, clients = pb.clients || [], updates = pb.client_updates || {};
   if (sub === "updates") return subPage("clients", "", clientsPage("week"));
+  if (sub === "list") return subPage("clients", "", clientsPage("clients"));
   if (sub === "rhythm") return subPage("clients", "", clientsPage("rhythm"));
-  const cards = clientUpdatesCard(), needs = clients.filter((c) => !c.channel || c.overdue_days).length;
-  return masterPage(cards + `<div class="pb-card static"><span class="pb-card-h">Clients</span><b class="${needs ? "" : "zero"}">${clients.length}</b><small>${needs ? `${needs} need attention` : "all up to date"}</small><span class="pb-card-l">Companies already working with us</span></div>`,
-    "Clients", clientsPage("clients"));
+  const needs = clients.filter((c) => !c.channel || c.overdue_days).length, overdue = clients.filter((c) => c.overdue_days).length;
+  const cards = clientUpdatesCard()
+    + statCard("clients", "list", "Clients", needs, needs ? "need attention" : "all up to date", `${clients.length} ${clients.length === 1 ? "company" : "companies"} working with us`)
+    + statCard("clients", "rhythm", "How we keep clients", overdue, overdue ? "updates overdue" : "none overdue", "A weekly update to every client");
+  const waiting = [...SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => updates[String(i.id)] && i.state === "pending" && (i.body || "").trim()).map((i) => ({ key: `e${i.id}`, i })),
+    ...clients.filter((c) => !c.channel).map((c) => ({ key: `c${c.id}`, c }))];
+  return masterPage(cards, `Waiting for your approval${waiting.length ? ` · ${waiting.length}` : ""}`,
+    waiting.length ? waiting.map((w, k) => pbWaitRow(w, (waiting[k + 1] || waiting[k - 1] || {}).key)).join("") : `<p class="pb-empty">Nothing to approve.</p>`);
 }
 function visibilityMaster() {
-  const sub = subOf(), pb = S.pb || {}, qs = pb.questions || [], pages = pb.pages || [];
+  const sub = subOf(), pb = S.pb || {}, pages = pb.pages || [];
   if (sub === "answers") return subPage("visibility", "", visibilityPage("questions"));
   if (sub === "pages") return subPage("visibility", "", visibilityPage("pages"));
-  const cards = visibilityCards();
-  return masterPage(cards, "", "", `<div class="pb-why"><b>What this is</b><p>Whether ChatGPT, Gemini and Google name Voxel1 when buyers ask about our work. Today the agent checks Gemini; ChatGPT, Perplexity and Google Search Console show up here once their keys are added.</p></div>`
-    + `<p class="pb-phase">Where AI tools get their answers</p>` + visibilityPage("sources").replace(/^<p class="pb-hint"[^>]*>.*?<\/p>/, ""));
+  if (sub === "sources") return subPage("visibility", "", visibilityPage("sources"));
+  const waiting = pages.filter((x) => x.status !== "Live");
+  return masterPage(visibilityCards(true), `Waiting for your approval${waiting.length ? ` · ${waiting.length}` : ""}`,
+    waiting.length ? waiting.map((x) => `<div class="pb-blk"><button type="button" class="pb-it" data-view="visibility" data-sub="pages"><span class="pb-ic">${pbSvg("file")}</span><span class="pb-rm"><b>${esc(x.title)}</b><small>Answer page · ${esc(x.status)}</small></span><span class="pb-chev">›</span></button></div>`).join("")
+      : `<p class="pb-empty">Nothing to approve.</p>`);
 }
-function visibilityCards() {
+function visibilityCards(sources = false) {
   const pb = S.pb || {}, qs = pb.questions || [], pages = pb.pages || [];
   const checked = qs.filter((q) => q.checks.Gemini), named = checked.filter((q) => q.checks.Gemini.named).length;
   return statCard("visibility", "answers", "AI answers", named, checked.length ? `of ${checked.length} name Voxel1` : "not checked yet", `${qs.length} questions tracked · checked every Monday`)
-    + statCard("visibility", "pages", "Answer pages", pages.filter((x) => x.status === "Live").length, "live", `${pages.filter((x) => x.status !== "Live").length} drafting or updating`);
+    + statCard("visibility", "pages", "Answer pages", pages.filter((x) => x.status === "Live").length, "live", `${pages.filter((x) => x.status !== "Live").length} drafting or updating`)
+    + (sources ? statCard("visibility", "sources", "Sources", VIS_SOURCES.length, "places AI tools read", "Not tracked yet") : "");
 }
 // The agent, docked on every screen.
 function pbDock() {
