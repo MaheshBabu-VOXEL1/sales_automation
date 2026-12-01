@@ -49,7 +49,7 @@ LIBRARY = [
     # The signature under every email (sir, 30 Nov): the sender's name in bold, their title, the company in bold, what we
     # do, their phone. Sellers' names, titles and phones are in their Sales team profiles; yours and the shared lines are here.
     ("default_sender", "Signature", "Who sends when no one is set", "", "text", "Sending",
-     "A seller's name. Emails from a play with no seller, your named accounts' play and client updates go from their mailbox, with their signature. Empty: the main mailbox.", ""),
+     "A seller's name. Emails from a play with no seller, your named accounts' play and client updates go from their mailbox, with their signature. Empty: those emails wait. Nothing automated goes from your own mailbox.", ""),
     ("sig_title", "Signature", "Title when a person has none", "Business Development Manager", "text", "Email signature", "Used under a seller's name when their profile has no title (sir, 1 Dec).", ""),
     ("sig_company", "Signature", "Company (bold)", "Voxel1 Construction Technologies", "text", "Email signature", "Every email says who it is from (anti-spam rules everywhere).", "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/"),
     ("sig_line", "Signature", "What we do", "BIM · XIM · Vitals · Rebar Studio", "text", "Email signature", "One line under the company name.", ""),

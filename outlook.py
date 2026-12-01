@@ -190,7 +190,11 @@ def queue(api, payload):
         # Lead emails go from the lead's seller's mailbox (sir, 28 Nov); client updates and leads with no seller from the main one.
         import sellers
         seller = sellers.seller_for_lead(db, api.run, item["lead_id"]) if item and item["lead_id"] is not None else sellers.default_seller(db, api.run)
-        account = sellers.account_of(seller["id"]) if seller else 1
+        if not seller:
+            # Sir, 1 Dec: "I'm not sending anything from my email": nothing automated goes from the main mailbox.
+            raise ValueError("No one from the sales team sends this email. Give its play to someone on the Sales team, or set "
+                             "Rules › Signature › Who sends when no one is set. Nothing goes from your own mailbox.")
+        account = sellers.account_of(seller["id"])
         row = api.run(db, "SELECT tested FROM outlook_account WHERE id=?", (account,)).fetchone()
         if seller and seller["state"] != "ready":
             raise ValueError(seller["name"] + "'s mailbox is " + ("warming up" if seller["state"] == "warming" else "paused") + ". The email waits until it is ready.")
@@ -372,12 +376,27 @@ def recover(api):
         api.run(db, "UPDATE outlook_queue SET state='uncertain', result='Server restarted during submission. Check Sent Items; this email will not be retried automatically.' WHERE state='sending'")
 
 
+def _from_sellers_only(db, run):
+    """An email queued on the main mailbox before 1 Dec moves to the seller who now sends it; with nobody, it waits there and
+    is never sent from the main mailbox (sir, 1 Dec: "if anything goes from my email, it's by my choice and manually done")."""
+    import sellers
+    for job in [dict(r) for r in run(db, "SELECT q.id, g.lead_id FROM outlook_queue q LEFT JOIN growth_items g ON g.id=q.item_id "
+                                         "WHERE q.state='queued' AND q.sender=1").fetchall()]:
+        seller = sellers.seller_for_lead(db, run, job["lead_id"]) if job["lead_id"] is not None else sellers.default_seller(db, run)
+        if seller:
+            run(db, "UPDATE outlook_queue SET sender=?, result='' WHERE id=?", (sellers.account_of(seller["id"]), job["id"]))
+        else:
+            run(db, "UPDATE outlook_queue SET result=? WHERE id=?", ("Waiting: give its play to someone on the Sales team.", job["id"]))
+
+
 def tick(api, instant=None):
     require_private(api)
     instant = instant or datetime.now(timezone.utc)
-    with closing(api.connect()) as db:
+    with closing(api.connect()) as db, db:
+        _from_sellers_only(db, api.run)
         tested = {r["id"] for r in api.run(db, "SELECT id FROM outlook_account WHERE tested=1").fetchall()}
-        jobs = [dict(r) for r in api.run(db, "SELECT * FROM outlook_queue WHERE state='queued' ORDER BY created_at") if int(r["sender"] or 1) in tested]
+        jobs = [dict(r) for r in api.run(db, "SELECT * FROM outlook_queue WHERE state='queued' AND sender<>1 ORDER BY created_at")
+                if int(r["sender"] or 1) in tested]
     if not jobs:
         return
     sr = sending_rules(api)

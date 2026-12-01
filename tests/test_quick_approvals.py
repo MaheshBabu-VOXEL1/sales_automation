@@ -45,8 +45,14 @@ class QuickApprovalsTest(unittest.TestCase):
             return [dict(r) for r in cursor] if cursor.description else []
 
     def connect_outlook(self):
+        # Sir, 1 Dec: automated emails go only from the sales team, so the default sender is a seller who is sending.
+        import sellers
         tokens = outlook.cipher().encrypt(json.dumps({"access_token": "a", "refresh_token": "r", "expires_at": time.time() + 3600}).encode()).decode()
-        self.sql("INSERT INTO outlook_account (id, email, tokens, tested) VALUES (1, ?, ?, 1)", (outlook.SENDER, tokens))
+        with closing(server.connect()) as db, db:
+            s = sellers.add(db, server.run, {"name": "Mirah Sen", "email": "mirah.s@voxel1.ai"})
+            server.run(db, "UPDATE pb_sellers SET state='ready', ready_at='2026-01-01T00:00:00+00:00' WHERE id=?", (s["id"],))
+            playbook.set_rule(db, server.run, {"key": "default_sender", "value": "Mirah"})
+        self.sql("INSERT INTO outlook_account (id, email, tokens, tested) VALUES (?, 'mirah.s@voxel1.ai', ?, 1)", (sellers.account_of(s["id"]), tokens))
 
     def draft(self, country="Saudi Arabia", approve=True):
         with closing(server.connect()) as db, db:
