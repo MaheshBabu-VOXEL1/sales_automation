@@ -453,7 +453,7 @@ def signature_block(db, run, seller=None, rule_rows=None):
     else:
         name, title, phone = r.get("owner_name", ""), r.get("owner_title", ""), r.get("owner_phone", "")
     lines = [f"**{name.strip()}**" if name.strip() else "", title.strip(),
-             f"**{r.get('sig_company', '')}**" if r.get("sig_company") else "", r.get("sig_line", ""), phone.strip()]
+             f"**{r.get('sig_company', '')}**" if r.get("sig_company") else "", r.get("sig_line", ""), phone.strip(), r.get("sig_website", "")]
     return "\n".join(x for x in lines if x)
 
 

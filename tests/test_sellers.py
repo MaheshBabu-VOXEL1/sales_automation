@@ -162,7 +162,7 @@ class SellersTest(unittest.TestCase):
         outlook.queue(server, payload)
         job = self.sql("SELECT * FROM outlook_queue WHERE item_id=?", (item["id"],))[0]
         self.assertEqual(job["sender"], sellers.account_of(m["id"]))
-        self.assertTrue(job["body"].endswith("**Mirah Sen**\nBusiness Development\n**Voxel1 Construction Technologies**\nBIM · XIM · Vitals · Rebar Studio\n+91 98480 12345"))
+        self.assertTrue(job["body"].endswith("**Mirah Sen**\nBusiness Development\n**Voxel1 Construction Technologies**\nBIM · XIM · Vitals · Rebar Studio\n+91 98480 12345\nwww.voxel1.com"))
         sent = []
         with patch.object(outlook, "send_threaded", lambda token, to, subject, body, reply_to="": sent.append(to) or ("M", "C")), \
                 patch("playbook.send_rules", return_value={"cap": 0}), patch("playbook.can_send_now", return_value=True):

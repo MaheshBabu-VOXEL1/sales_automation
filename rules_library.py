@@ -52,6 +52,7 @@ LIBRARY = [
     ("sig_title", "Signature", "Title when a person has none", "Business Development Manager", "text", "Email signature", "Used under a seller's name when their profile has no title (sir, 1 Dec).", ""),
     ("sig_company", "Signature", "Company (bold)", "Voxel1 Construction Technologies", "text", "Email signature", "Every email says who it is from (anti-spam rules everywhere).", "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/"),
     ("sig_line", "Signature", "What we do", "BIM · XIM · Vitals · Rebar Studio", "text", "Email signature", "One line under the company name.", ""),
+    ("sig_website", "Signature", "Website", "www.voxel1.com", "text", "Email signature", "Last line of every signature (sir, 29 Nov: the website, no email address).", ""),
     ("owner_name", "Signature", "Your name (bold)", "", "text", "Email signature", "For emails from your own mailbox (your named accounts).", ""),
     ("owner_title", "Signature", "Your title", "", "text", "Email signature", "Left out when empty.", ""),
     ("owner_phone", "Signature", "Your phone", "", "text", "Email signature", "Left out when empty.", ""),
