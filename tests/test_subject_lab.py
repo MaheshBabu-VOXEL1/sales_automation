@@ -152,8 +152,9 @@ class SubjectLabTest(unittest.TestCase):
     def test_subject_lines_come_from_the_email_and_each_email_opens_for_its_reader(self):
         # Sir, 1 Dec: "Unrelated subject and everything is copy pasted email body".
         import ai_draft
-        self.assertIn("ONE short opening line for this person", ai_draft.model_instruction({"subject": "Saving on structural steel", "body": "Dear X"}))
-        self.assertIn("ONE short opening line for this person", ai_draft.APPROVED)
+        # Sir, 1 Dec (later): no line about the person at all.
+        self.assertIn("NO opening line about the person", ai_draft.model_instruction({"subject": "Saving on structural steel", "body": "Dear X"}))
+        self.assertIn("NO opening line about the person", ai_draft.APPROVED)
         with closing(server.connect()) as db, db:
             server.run(db, "INSERT INTO pb_email_model (id, item_id, subject, body, at) VALUES (1, 0, 'Saving on structural steel', 'Bar Bending Schedules from a 3D model', '')")
             play = next(p for p in playbook.plays(db, server.run) if p["code"] == self.code)
@@ -258,6 +259,25 @@ class SubjectLabTest(unittest.TestCase):
         self.assertEqual(email_learn.learn(server, ask=lambda t: {"lessons": ["Keep it under 80 words."]}), 2)
         with closing(server.connect()) as db:
             self.assertIn("No personal opening", email_learn.lessons(db, server.run)[0])
+
+    def test_the_line_about_the_person_is_removed_from_every_unsent_email(self):
+        # Sir, 1 Dec: "remove that statement from all approved emails and in progress emails".
+        import email_learn
+        body = ("Dear Ravi Kumarc,\n\nAs Project Director at Builder c, the steel on your towers runs through your team.\n\n"
+                "On high-rise projects, steel wastage typically runs 3-5%.\n\nWould a free review of one zone help?\n\nKind regards,")
+        plain = "Dear Ravi Kumard,\n\nOn high-rise projects, steel wastage typically runs 3-5%.\n\nVoxel1 builds a 3D model.\n\nKind regards,"
+        _, a = self.lead_with_draft("c")
+        _, b = self.lead_with_draft("d")
+        self.run_sql("UPDATE growth_items SET body=?, state='approved' WHERE id=?", (body, a))
+        self.run_sql("UPDATE growth_items SET body=? WHERE id=?", (plain, b))
+        self.run_sql("""INSERT INTO outlook_queue (id, item_id, revision, service, recipient, subject, body, timezone, state, created_at)
+                        VALUES ('q1', ?, 1, 'rebar', 'r@b.example', 's', ?, 'UTC', 'queued', 'x')""", (a, body + "\n\nMirah Sen\nVoxel1"))
+        self.assertEqual(email_learn.strip_openings(server), 1)
+        self.assertEqual(self.run_sql("SELECT body FROM growth_items WHERE id=?", (a,))[0]["body"],
+                         "Dear Ravi Kumarc,\n\nOn high-rise projects, steel wastage typically runs 3-5%.\n\nWould a free review of one zone help?\n\nKind regards,")
+        self.assertNotIn("As Project Director", self.run_sql("SELECT body FROM outlook_queue WHERE id='q1'")[0]["body"])
+        self.assertEqual(self.run_sql("SELECT body FROM growth_items WHERE id=?", (b,))[0]["body"], plain)  # no such line: untouched
+        self.assertEqual(email_learn.strip_openings(server), 0)  # once
 
     def test_events_take_their_dates_from_the_web_and_are_never_doubled(self):
         # Sir, 1 Dec: Cityscape Global showed twice, one in Dubai, both with dates already past.

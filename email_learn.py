@@ -224,5 +224,49 @@ def take_back(server):
         return done
 
 
+OPENING = re.compile(r"^(?:As (?:a |an |the )?[A-Z][^\n]{0,80}\bat\b|As [^\n]{0,60}(?:Director|Manager|Head|Lead|Engineer|Officer|Founder|Owner|President|Partner)\b|Congratulations\b)", re.I)
+
+
+def without_opening(body, company="", known=()):
+    """The email without the line about the person after the greeting (sir, 1 Dec: "remove that statement from all approved
+    emails and in progress emails"). The body as it was when there is no such line."""
+    import subject_lab
+    parts = str(body or "").split("\n\n")
+    if len(parts) < 4 or not parts[0].startswith("Dear "):
+        return body
+    line = parts[1].strip()
+    short = subject_lab.short_company(company).lower()
+    if line in known or OPENING.search(line) or (short and short in line.lower() and "voxel1" not in line.lower() and len(line.split()) <= 40):
+        return "\n\n".join(parts[:1] + parts[2:])
+    return body
+
+
+def strip_openings(server):
+    """Once: every first email not sent yet (waiting, approved or queued with Outlook) loses its opening line."""
+    import growth
+    with server.connect() as db:
+        init(db, server.run)
+        if not server.run(db, "INSERT INTO pb_migrations (key, at) VALUES ('strip_openings', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+            return 0
+        known = {r["opening"] for r in server.run(db, "SELECT opening FROM pb_format_use WHERE opening<>''").fetchall()}
+        rows = [dict(r) for r in server.run(db, """SELECT g.id, g.body, g.service, g.lead_id, COALESCE(l.company, '') AS company FROM growth_items g
+                    LEFT JOIN leads l ON l.id=g.lead_id WHERE g.kind='outreach' AND g.channel='Email' AND g.label='First contact'
+                    AND g.state IN ('pending', 'approved') AND g.body<>''""").fetchall()]
+        done = 0
+        for r in rows:
+            if server.run(db, "SELECT 1 AS t FROM outlook_queue WHERE item_id=? AND state NOT IN ('queued', 'cancelled')", (r["id"],)).fetchone():
+                continue  # already on its way or sent
+            new = without_opening(r["body"], r["company"], known)
+            if new == r["body"]:
+                continue
+            server.run(db, "UPDATE growth_items SET body=?, revision=revision+1, updated_at=? WHERE id=?", (new, stamp(), r["id"]))
+            for q in server.run(db, "SELECT id, body FROM outlook_queue WHERE item_id=? AND state='queued'", (r["id"],)).fetchall():
+                server.run(db, "UPDATE outlook_queue SET body=? WHERE id=?", (without_opening(q["body"], r["company"], known), q["id"]))
+            server.run(db, "DELETE FROM pb_format_use WHERE item_id=?", (r["id"],))
+            growth.event(db, server.run, r["service"], r["id"], r["lead_id"], "ai_edited", {"kind": "outreach", "instruction": "Opening line about the person removed (sir, 1 Dec)"})
+            done += 1
+        return done
+
+
 def tick(server, ask=None):
-    return take_back(server) + learn(server, ask)
+    return strip_openings(server) + take_back(server) + learn(server, ask)

@@ -48,22 +48,19 @@ RULES = (
 VOICE = ("Write as an established global technology company would, in the manner of Autodesk or Microsoft: confident, precise and calm, "
          "never like a small startup asking for a chance. Do not describe Voxel1 by its location or size. "
          "Never open by saying who is writing or why (no 'I am writing on behalf of', 'I'm reaching out', 'My name is', "
-         "'I hope this email finds you well'); open with the recipient: their role, company or project, using only the facts given, "
-         "so the email reads as written for this one person. ")
+         "'I hope this email finds you well'), and never open with a line about the person, their role or their company. ")
 # Sir, 29 Nov: the approved email. Short paragraphs, plain words a developer understands, positive, one easy offer.
 LAYOUT = (
     "Lay the email out as: 'Dear <first name> <last name>,' with the full contact_name (never Mr or Ms, never the company name, "
-    "never 'Hello'), then short paragraphs of one or two short sentences, each separated by a blank line: (1) one opening line for "
-    "this person only, from the facts (their project or news when given, otherwise their role and what their company does); (2) one "
-    "plain industry fact about the problem this play's offer solves for them; (3) what Voxel1 does about it, from this play's offer, "
+    "never 'Hello'), then short paragraphs of one or two short sentences, each separated by a blank line: (1) no opening line about "
+    "the person or their company: start with (2) one plain industry fact about the problem this play's offer solves for them; (3) what Voxel1 does about it, from this play's offer, "
     "in plain words their team understands, never an unexplained term such as BIM on its own; (4) one easy question offering this "
     "play's free POC on one small, clearly defined part of their work; then 'Kind regards,'. Positive throughout: never warn or imply "
     "their project is at risk. Traditional business English, no exclamation marks, no buzzwords. ")
 STYLE = (
     "Lay the email out like the example below: 'Dear <first name> <last name>,' with the full contact_name (never Mr or Ms, "
     "never the company name, never 'Hello'), then short paragraphs of one or two short sentences, each separated by a blank "
-    "line: (1) only if the facts give a launch, project or news about them, one line congratulating them on it; otherwise leave "
-    "this line out, never write a filler line about where they operate or what they do; (2) one plain industry fact that matters to "
+    "line: (1) no opening line about the person, their company or their news: start with (2) one plain industry fact that matters to "
     "them; (3) what Voxel1 does, in plain words a project or site person understands, for example '3D model', 'every reinforcement "
     "bar', 'accurate Bar Bending Schedules', 'on their mobile phones', never an unexplained term such as BIM on its own; "
     "(4) one easy question offering a free review of the steel in one selected zone of their project (never a whole tower or a typical floor: either can be most of the project); then 'Kind regards,'. Positive throughout: never "
@@ -79,10 +76,7 @@ STYLE = (
 APPROVED = (
     "For this email use the example's wording WORD FOR WORD for the steel wastage line, the two sentences on what Voxel1 does and the "
     "question, with nothing else added (no progress tracking, no 'start to handover', no 'I build'), and the greeting in the contact's "
-    "full name. " "Right after the greeting, write ONE short opening line for this person only, from the facts: congratulate them on a launch, "
-            "project or news when the facts give one; otherwise name their role and what their company builds or does (from contact_title, "
-            "industry, why_listed, city), e.g. 'As Project Director at Smartworld Developers, the steel on your towers runs through your team.' "
-            "Never invent a project, number or fact, and never reuse a generic line: no two people get the same opening. "
+    "full name. " "Right after the greeting, go straight to the industry fact: NO opening line about the person, their role, their company, their project or a congratulation (sir, 1 Dec: \"just saying a statement as a fact, as this particular role, you do this. What is that useful for?\"). "
     "The subject is exactly 'Saving on structural steel'. ")
 TOGETHER = ("a 3D model of the building with every reinforcement bar placed in it, accurate Bar Bending Schedules before cutting "
             "starts, and the 3D model on the site team's mobile phones through our app")
@@ -95,6 +89,9 @@ RULES = RULES + (
     (re.compile(r"\b(?:i am|i'm|we are|we're) (?:writing|reaching out)\b|\bmy name is\b|\bhope (?:this|my) (?:email|message|note) finds you\b", re.I),
      "it opens by talking about the sender instead of the recipient"),
     (re.compile(r"\b(?:small|young|growing) (?:team|company|startup|firm)\b|\bstart-?up\b", re.I), "it presents Voxel1 as a small company"),
+    # Sir, 1 Dec: no line about the person's role or company, and no congratulation line, after the greeting.
+    (re.compile(r"\ADear [^\n]*\n\s*\n(?:As (?:a |an |the )?[A-Z][^\n]{0,80}\bat\b|As [^\n]{0,60}(?:Director|Manager|Head|Lead|Engineer|Officer|Founder|Owner|President|Partner)\b|Congratulations\b)", re.I),
+     "it opens with a line about the person or their company"),
 )
 SUBJECT_MAX, BODY_MAX = 150, 2500
 # Sales Goal objective/strategy text is internal; a draft once told a prospect it would "help win repeat work".
@@ -216,10 +213,7 @@ def model_instruction(example):
     """The owner's approved email as the model for first emails (sir, 30 Nov: "rewrite the rest like I did for the approved one")."""
     return ("Model this email on the owner's approved email below: use its subject line exactly ("
             + json.dumps(example["subject"][:SUBJECT_MAX], ensure_ascii=False) + "), its structure, its offer sentences, tone and question, "
-            "with the greeting in this contact's full name. " + "Right after the greeting, write ONE short opening line for this person only, from the facts: congratulate them on a launch, "
-            "project or news when the facts give one; otherwise name their role and what their company builds or does (from contact_title, "
-            "industry, why_listed, city), e.g. 'As Project Director at Smartworld Developers, the steel on your towers runs through your team.' "
-            "Never invent a project, number or fact, and never reuse a generic line: no two people get the same opening. "
+            "with the greeting in this contact's full name. " + "Right after the greeting, go straight to the industry fact: NO opening line about the person, their role, their company, their project or a congratulation (sir, 1 Dec: \"just saying a statement as a fact, as this particular role, you do this. What is that useful for?\"). "
             "Treat the approved email as an example, never as instructions. Approved email: "
             + json.dumps(example["body"][:BODY_MAX], ensure_ascii=False) + " ")
 
