@@ -105,6 +105,9 @@ def init(db, run, identity):
                 if _has_column(db, run, table, column):
                     run(db, f"DELETE FROM {table} WHERE {column} IN ({rejected})")
             run(db, "DELETE FROM growth_items WHERE kind='outreach' AND state='rejected'")
+    if _has_column(db, run, "pb_sellers", "title") and run(db, "INSERT INTO pb_migrations (key, at) VALUES ('seller_titles', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # Sir, 30 Nov: Mirah and Risha had no title, so their signatures skipped that line. Only an empty title is filled; runs once.
+        run(db, "UPDATE pb_sellers SET title='Business Development Manager' WHERE COALESCE(title, '')='' AND (LOWER(name) LIKE 'mirah%' OR LOWER(name) LIKE 'risha%')")
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('mirah_sends_by_default', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         # Sir, 30 Nov: "I haven't assigned myself or my email to a play yet. Mirah is added. Let her send the email." Runs once.
         run(db, "UPDATE playbook_rules SET value='Mirah', updated_at=? WHERE key='default_sender' AND value=''", (stamp(),))

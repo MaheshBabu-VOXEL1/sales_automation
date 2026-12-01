@@ -246,7 +246,7 @@ def with_signature(db, run, body, seller=None, sig=None):
         # (sir, 29 Nov: name, phone, email and website; no image). An old opt-out line becomes the short one (30 Nov).
         import ai_draft
         body = ai_draft.OPT_OUT_OLD.sub(ai_draft.OPT_OUT, body)
-        head, mark, tail = body.partition("Reply STOP and we won't email you again")
+        head, mark, tail = body.partition(ai_draft.OPT_OUT)
         lines = head.rstrip().split("\n")
         closes = [i for i, x in enumerate(lines) if x.strip().lower().rstrip(",") in ("kind regards", "best regards", "regards")]
         if closes:
@@ -272,7 +272,8 @@ def to_html(text):
     for p in paras:
         safe = html.escape(p).replace("\n", "<br>")
         if p.strip() == ai_draft.OPT_OUT:
-            out.append(f"<p><small>{safe}</small></p>")  # the opt-out line in small type (sir, 30 Nov)
+            # A footnote (sir, 30 Nov): set apart by a thin line, small and grey; the only styling in the email.
+            out.append(f'<p style="margin:22px 0 0;padding-top:10px;border-top:1px solid #e4e4e7;font-size:11px;line-height:15px;color:#8a8a8f">{safe}</p>')
             continue
         out.append("<p>" + _re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", safe) + "</p>")
     return "<html><body>" + "".join(out) + "</body></html>"

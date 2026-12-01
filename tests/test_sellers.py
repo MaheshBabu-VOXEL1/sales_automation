@@ -126,6 +126,18 @@ class SellersTest(unittest.TestCase):
             server.run(db, "DELETE FROM pb_play_seller WHERE code='R2'")
             self.assertIsNone(sellers.seller_for_lead(db, server.run, lead["id"]))  # empty: the main mailbox
 
+    def test_mirah_and_risha_get_a_title_once(self):
+        # Sir, 30 Nov: their signatures had no title line.
+        import playbook
+        self.sql("UPDATE pb_sellers SET title='Head of Sales' WHERE name='Risha Mehta'")  # a title someone set is kept
+        self.sql("DELETE FROM pb_migrations WHERE key='seller_titles'")
+        with closing(server.connect()) as db, db:
+            playbook.init(db, server.run, "INTEGER PRIMARY KEY AUTOINCREMENT")
+            team = {s["name"]: s for s in sellers.overview(db, server.run)}
+        self.assertEqual(team["Mirah Sen"]["title"], "Business Development Manager")
+        self.assertEqual(team["Risha Mehta"]["title"], "Head of Sales")
+        self.assertIn("**Mirah Sen**\nBusiness Development Manager\n**Voxel1 Construction Technologies**", team["Mirah Sen"]["signature"])
+
     def test_the_daily_cap_ramps_up(self):
         s = {"state": "warming", "ready_at": "", "daily_max": 50}
         self.assertEqual(sellers.cap_today(s), 0)

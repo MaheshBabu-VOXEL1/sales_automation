@@ -166,9 +166,11 @@ def focus_missing(text, focus):
 
 # The opt-out line (sir, 30 Nov: "make a simple statement that is shorter"). The old line, in drafts written before, is
 # changed to this one when the email is shown and sent (outlook.with_signature).
-OPT_OUT = "Reply STOP and we won't email you again."
-OPT_OUT_OLD = re.compile(r"If you would rather not hear from us,? reply and we will not contact you again\.?", re.I)
-OPT_OUT_START = re.compile(r"Reply STOP and we won.t email you again|If you would rather not hear from us", re.I)
+# Sent as a small grey footnote under the signature (sir, 30 Nov: "make it like a footnote").
+OPT_OUT = "If this isn't relevant, just reply STOP and we won't email you again."
+# Older lines in drafts written before, each on a line of its own, become the current one when shown and sent.
+OPT_OUT_OLD = re.compile(r"(?mi)^[ \t]*(?:If you would rather not hear from us,? reply and we will not contact you again\.?|Reply STOP and we won.t email you again\.?)[ \t]*$")
+OPT_OUT_START = re.compile(r"If this isn.t relevant, just reply STOP|Reply STOP and we won.t email you again|If you would rather not hear from us", re.I)
 
 
 def words_before_optout(body):

@@ -2745,3 +2745,5 @@ button.acc-top { cursor: pointer; }
 .acc-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0 0 52px; }
 .acc-acts { display: flex; gap: 16px; }
 .acc-acts .acc-del { color: var(--x-muted, #71717a); font-weight: 500; }
+/* The STOP line as a footnote, as in the email (sir, 30 Nov). */
+.em-text small.em-optout { display: block; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--v-line, #e4e4e7); font-size: 11.5px; line-height: 16px; color: #8a8a8f; }

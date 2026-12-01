@@ -248,7 +248,7 @@ class SignatureTest(unittest.TestCase):
         seller = {"name": "Mirah S", "title": "", "phone": "+91 81438 84043"}
         body = "Dear Mr. Ravi,\n\nWould a free review be of interest?\n\nKind regards,\nMirah\n\nIf you would rather not hear from us, reply and we will not contact you again."  # an old draft: the line becomes the short one
         out = outlook.with_signature(None, None, body, seller)
-        self.assertIn("Kind regards,\n**Mirah S**\n**Voxel1 Construction Technologies**\nBIM · XIM · Vitals · Rebar Studio\n+91 81438 84043\n\nReply STOP and we won't email you again.", out)
+        self.assertIn("Kind regards,\n**Mirah S**\n**Voxel1 Construction Technologies**\nBIM · XIM · Vitals · Rebar Studio\n+91 81438 84043\n\nIf this isn't relevant, just reply STOP and we won't email you again.", out)
         self.assertNotIn("rather not hear", out)
         self.assertEqual(out.count("Mirah"), 1)  # the name once
         self.assertEqual(outlook.with_signature(None, None, out, seller), out)
@@ -258,6 +258,8 @@ class SignatureTest(unittest.TestCase):
         self.assertEqual(out.count("Mirah"), 1)
         html = outlook.to_html(out)
         self.assertIn("<b>Mirah S</b><br><b>Voxel1 Construction Technologies</b><br>BIM · XIM · Vitals · Rebar Studio", html)  # the bold shows
-        self.assertNotIn("<img", html); self.assertNotIn("<a ", html); self.assertNotIn("style=", html)  # nothing else
+        self.assertNotIn("<img", html); self.assertNotIn("<a ", html)  # nothing else
         self.assertIn("<p>Dear Mr. Ravi,</p>", html)
-        self.assertIn("<p><small>Reply STOP and we won&#x27;t email you again.</small></p>", html)  # small type (sir, 30 Nov)
+        self.assertIn("font-size:11px;line-height:15px;color:#8a8a8f\">If this isn&#x27;t relevant, just reply STOP and we won&#x27;t email you again.</p>", html)  # a footnote (sir, 30 Nov)
+        self.assertEqual(html.count("style="), 1)  # the footnote's look is the only styling
+        self.assertEqual(outlook.with_signature(None, None, out, seller).count("reply STOP"), 1)  # never doubled

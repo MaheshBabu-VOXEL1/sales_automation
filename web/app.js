@@ -1093,7 +1093,7 @@ const emBody = (i) => (emPlan(i)?.body || i.body || "").trim();
 const emSendWhen = (i) => emPlan(i)?.when || emWhen(i);
 // The email as it reads in the inbox: paragraphs as written, **...** in bold (the name and company in the signature).
 const emBodyHtml = (i) => esc(emBody(i)).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
-  .replace(/Reply STOP and we won&#39;t email you again\./, '<small class="em-optout">$&</small>');  // in small type, as sent
+  .replace(/If this isn&#39;t relevant, just reply STOP and we won&#39;t email you again\./, '<small class="em-optout">$&</small>');  // a footnote, as sent
 // When it goes out, as a date (sir, 30 Nov: "put it in a way that it is considered as a date"): a calendar tile, the time
 // in their city and in India, and whether it is scheduled or waits for your approval.
 function emSchedule(i) {
