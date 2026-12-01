@@ -1287,6 +1287,10 @@ def more(db, run):
         meet = {}
     for e in events:
         e["to_meet"] = meet.get(str(e["id"]), [])
+    try:
+        event_search = events_agent.status(db, run)
+    except Exception:
+        event_search = {}
     clients = []
     for r in run(db, "SELECT * FROM pb_clients ORDER BY id").fetchall():
         c = dict(r)
@@ -1325,7 +1329,7 @@ def more(db, run):
         import logging
         logging.exception("LinkedIn list could not be read")
         linkedin = {"items": [], "waiting": 0, "cap": 0, "stage_of": {}, "error": f"{type(exc).__name__}: {exc}"[:300]}
-    return {"linkedin": linkedin, "events": events, "clients": clients, "client_updates": {str(k): v for k, v in updates.items()}, "questions": questions, "pages": pages,
+    return {"linkedin": linkedin, "events": events, "event_search": event_search, "clients": clients, "client_updates": {str(k): v for k, v in updates.items()}, "questions": questions, "pages": pages,
             "engines": [{"name": e, "connected": e == "Gemini" and bool(os.environ.get("GEMINI_API_KEY"))} for e in ENGINES]}
 
 

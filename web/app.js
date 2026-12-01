@@ -1616,7 +1616,10 @@ function eventsPage() {
   const row = (e) => pbRow(`data-act="ev-open" data-id="${e.id}"`, "calendar", e.name, [evWhen(e), e.where_text, e.plays].filter(Boolean).join(" · ") || "Details to add", EV_STATE[e.status], e.status === "booked" || e.status === "done");
   if (!sub) {
     const budget = evs.filter((e) => ["suggested", "budget"].includes(e.status)).sort((a, b) => (a.starts_on || "").localeCompare(b.starts_on || ""));
-    return masterPage(eventsCards(), `Waiting for your approval${budget.length ? ` · ${budget.length}` : ""}`, budget.length ? budget.map(row).join("") : `<p class="pb-empty">Nothing to approve.</p>`);
+    const es = S.pb?.event_search || {}, busy = es.result === "Searching" || !es.last;
+    const line = `<div class="em-day ev-search"><p class="em-day-n"><b>Searching</b> ${esc((es.countries || []).join(" · ") || "No running plays")}${es.last && !busy ? ` · ${esc(new Date(es.last).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }))}: ${esc(es.result || "")}` : busy ? " · now" : ""}</p>
+      <button type="button" class="pb-btn" data-act="ev-search" data-busy="…" ${busy ? "disabled" : ""}>${busy ? "Searching…" : "Search now"}</button></div>`;
+    return masterPage(eventsCards(), `Waiting for your approval${budget.length ? ` · ${budget.length}` : ""}`, line + (budget.length ? budget.map(row).join("") : `<p class="pb-empty">Nothing to approve.</p>`));
   }
   if (sub === "calendar") return subPage("events", "", evCalendar(evs, row));
   const tab = sub === "done" ? "done" : "up", list = evs.filter((e) => sub === "done" ? isDone(e) : sub === "booked" ? e.status === "booked" : !isDone(e));
@@ -4069,6 +4072,7 @@ async function act(el) {
     case "idea-add": S.pbChat = true; pbDock(); $("pb-in").value = "Post idea: "; $("pb-in").focus(); return;
     case "ev-open": S.evOpen = Number(d.id); S.evTab = "overview"; S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
     case "ev-tab": S.evTab = d.tab; S.pbForm = null; render(); return;
+    case "ev-search": await run(async () => { S.pb = await api("/api/playbook/events/search", { method: "POST" }); }, null).catch(() => {}); return;
     case "ev-meet-add": {
       const ev = (S.pb?.events || []).find((e) => e.id === S.evOpen); if (!ev) return;
       await run(async () => { S.pb = await api(`/api/playbook/events/${ev.id}`, { method: "POST", body: JSON.stringify({ meeting: { account: d.company, person: d.person || "", play: d.play || "", when: "" } }) }); S.evTab = "meetings"; }, null).catch(() => {});

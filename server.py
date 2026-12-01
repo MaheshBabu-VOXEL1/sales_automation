@@ -1425,6 +1425,10 @@ class Handler(BaseHTTPRequestHandler):
                         if os.environ.get("GEMINI_API_KEY"):
                             reserve_ai_draft(operation="client_update")
                         out = playbook.draft_update(db, run, int(rest[0]), payload)
+                    elif kind == "events" and rest == ["search"]:
+                        import events_agent
+                        events_agent.search_now(db, run)
+                        out = playbook.snapshot(db, run)
                     elif kind == "pages" and len(rest) == 1 and rest[0].isdigit():
                         # An answer page the agent wrote: {"action": "approve" | "save" | "live" | "redo"} (sir, 1 Dec).
                         import aeo_pages

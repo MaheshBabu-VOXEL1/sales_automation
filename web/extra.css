@@ -2819,6 +2819,8 @@ mark.fm-slot { font-style: italic; color: #92400e; }
 #ap-live input:focus, #ap-form input:focus, #ap-form textarea:focus { outline: none; border-color: var(--x-blue, #2563eb); box-shadow: 0 0 0 3px var(--x-blue-soft, rgba(37,99,235,.15)); }
 .pb-body .em-paper ~ .pb-hint { margin-left: 0; }
 .fm-lessons { margin: 8px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; color: #3f3f46; }
+.ev-search { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ev-search .pb-btn { flex: none; height: 36px; padding: 0 14px; }
 .em-day { margin: 12px 0 8px; padding: 12px 14px; border: 1px solid #e4e4e7; border-radius: 12px; background: #fafafa; }
 .em-day-n { margin: 0; font-size: 14px; color: #3f3f46; }
 .em-day-n b { color: #18181b; margin-right: 6px; }

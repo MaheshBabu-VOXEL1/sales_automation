@@ -290,6 +290,13 @@ class SubjectLabTest(unittest.TestCase):
                                     {"name": "Old Expo", "starts": "2020-01-01", "ends": "2020-01-02", "city": "Delhi"}]}
         self.assertEqual(events_agent.find(server, search=search, ask=ask), 1)  # the past one is dropped
         self.assertEqual(events_agent.find(server, search=search, ask=ask), 0)  # once a week, never twice
+        with closing(server.connect()) as db, db:
+            st = events_agent.status(db, server.run)
+            self.assertEqual((st["countries"], st["result"]), (["India"], "1 new"))
+            events_agent.search_now(db, server.run)  # Search now: the next round searches again
+        self.assertEqual(events_agent.find(server, search=search, ask=ask), 0)  # it ran; nothing new this time
+        with closing(server.connect()) as db:
+            self.assertEqual(events_agent.status(db, server.run)["result"], "Nothing new")
         ev = self.run_sql("SELECT * FROM pb_events")[0]
         self.assertEqual((ev["status"], ev["starts_on"], ev["where_text"]), ("suggested", future, "Bombay Exhibition Centre, Mumbai, India"))
         lead_id, _ = self.lead_with_draft("m")

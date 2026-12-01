@@ -12,7 +12,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 PER_WEEK = 6        # new suggestions a week at most
-QUERIES = 4         # web searches a week (each costs)
+QUERIES = 8         # web searches a week (each costs)
 AHEAD_DAYS = 270
 TOPIC = {"rebar": "precast concrete construction", "vitals": "real estate construction technology", "xim": "BIM construction technology",
          "agents": "BIM construction technology AI", "bim": "BIM MEP building design", "training": "BIM education"}
@@ -32,7 +32,7 @@ def _queries(db, run):
         if p["status"] != "live":
             continue
         service = playbook.OFFERING_SERVICE.get(p["offering"], "")
-        for country in (briefs.get(p["code"], {}).get("countries") or ["India"])[:2]:
+        for country in (briefs.get(p["code"], {}).get("countries") or ["India"])[:3]:
             key = (service, country.lower())
             if key in seen:
                 continue
@@ -51,14 +51,15 @@ def find(server, search=None, ask=None, now=None):
     import provider_search
     now = now or datetime.now(timezone.utc)
     key = os.environ.get("BRAVE_SEARCH_API_KEY", "")
-    if (search is None and not key) or (ask is None and not os.environ.get("GEMINI_API_KEY")):
-        return 0
     with server.connect() as db:
         row = server.run(db, "SELECT last FROM pb_ticks WHERE name='event_finder'").fetchone()
         if row and row["last"] > (now - timedelta(days=7)).isoformat():
             return 0
         server.run(db, "DELETE FROM pb_ticks WHERE name='event_finder'")
         server.run(db, "INSERT INTO pb_ticks (name, last) VALUES ('event_finder', ?)", (now.isoformat(),))
+        if (search is None and not key) or (ask is None and not os.environ.get("GEMINI_API_KEY")):
+            _result(db, server.run, "Web search is not connected")
+            return 0
         queries = _queries(db, server.run)[:QUERIES]
         known = {re.sub(r"\W+", "", str(r["name"]).lower()) for r in server.run(db, "SELECT name FROM pb_events").fetchall()}
     today, until = now.date().isoformat(), (now + timedelta(days=AHEAD_DAYS)).date().isoformat()
@@ -96,7 +97,28 @@ def find(server, search=None, ask=None, now=None):
                            (name, where, " · ".join(q["plays"])[:60], note, starts, ends, stamp(), stamp()))
             known.add(norm)
             added += 1
+    with server.connect() as db:
+        _result(db, server.run, f"{added} new" if added else "Nothing new")
     return added
+
+
+def _result(db, run, text):
+    run(db, "DELETE FROM pb_ticks WHERE name='event_finder_result'")
+    run(db, "INSERT INTO pb_ticks (name, last) VALUES ('event_finder_result', ?)", (text,))
+
+
+def status(db, run):
+    """Where the agent searches and when it last did (sir, 1 Dec: "Where in the world is it searching?")."""
+    countries = sorted({q["country"] for q in _queries(db, run)})
+    last = run(db, "SELECT last FROM pb_ticks WHERE name='event_finder'").fetchone()
+    said = run(db, "SELECT last FROM pb_ticks WHERE name='event_finder_result'").fetchone()
+    return {"countries": countries, "last": last["last"] if last else "", "result": said["last"] if said else ""}
+
+
+def search_now(db, run):
+    """The next background round (within a minute) searches again."""
+    run(db, "DELETE FROM pb_ticks WHERE name='event_finder'")
+    _result(db, run, "Searching")
 
 
 def to_meet(db, run, events, limit=15):
