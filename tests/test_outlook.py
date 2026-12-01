@@ -248,7 +248,7 @@ class SignatureTest(unittest.TestCase):
         seller = {"name": "Mirah S", "title": "", "phone": "+91 81438 84043"}
         body = "Dear Mr. Ravi,\n\nWould a free review be of interest?\n\nKind regards,\nMirah\n\nIf you would rather not hear from us, reply and we will not contact you again."  # an old draft: the line becomes the short one
         out = outlook.with_signature(None, None, body, seller)
-        self.assertIn("Kind regards,\n**Mirah S**\n**Voxel1 Construction Technologies**\nBIM · XIM · Vitals · Rebar Studio\n+91 81438 84043\n\nIf this isn't relevant, just reply STOP and we won't email you again.", out)
+        self.assertIn("Kind regards,\n**Mirah S**\nBusiness Development Manager\n**Voxel1 Construction Technologies**\nBIM · XIM · Vitals · Rebar Studio\n+91 81438 84043\n\nIf this isn't relevant, just reply STOP and we won't email you again.", out)
         self.assertNotIn("rather not hear", out)
         self.assertEqual(out.count("Mirah"), 1)  # the name once
         self.assertEqual(outlook.with_signature(None, None, out, seller), out)

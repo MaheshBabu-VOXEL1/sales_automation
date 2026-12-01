@@ -446,7 +446,7 @@ def signature_block(db, run, seller=None, rule_rows=None):
     source = rule_rows if rule_rows is not None else rules(db, run) if db is not None else RULES  # no database: the defaults
     r = {x["key"]: x["value"].strip() for x in source if x["area"] == "Signature"}
     if seller:
-        name, title, phone = seller.get("name", ""), seller.get("title", ""), seller.get("phone", "")
+        name, title, phone = seller.get("name", ""), seller.get("title", "") or r.get("sig_title", ""), seller.get("phone", "")
     else:
         name, title, phone = r.get("owner_name", ""), r.get("owner_title", ""), r.get("owner_phone", "")
     lines = [f"**{name.strip()}**" if name.strip() else "", title.strip(),
