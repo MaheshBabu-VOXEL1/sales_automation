@@ -233,3 +233,36 @@ def plans(db, run, now=None):
             plan["when"] = f"{plan['status']}: {_label(slot, zone)}"
             plan["tile"] = _parts(slot, zone)
     return out
+
+
+def day(db, run, plans, now=None):
+    """Today's sending (sir, 1 Dec: "how many planned for the day, how many gone, how many to go, and what makes sure
+    it meets"): planned is what the sellers' mailboxes may send today, sent is what went, to go is what is scheduled for
+    the rest of today, and short is the gap, with the reason and what the agent does about it."""
+    import sellers
+    now = now or datetime.now(timezone.utc)
+    today = now.date().isoformat()
+    team = sellers.overview(db, run)
+    ready = [s for s in team if s["state"] == "ready" and s["connected"]]
+    planned = sum(s["cap_today"] for s in ready)
+    try:
+        sent = run(db, "SELECT COUNT(*) AS n FROM outlook_queue WHERE sender>? AND state='accepted' AND attempted_at>=?",
+                   (sellers.ACCOUNT_BASE, today)).fetchone()["n"]
+    except Exception:
+        sent = 0
+    on_today = [p for p in plans.values() if (p.get("at") or "")[:10] == today]
+    to_go = sum(1 for p in on_today if p.get("status") == "Scheduled")
+    approve = sum(1 for p in on_today if p.get("status") == "Sends once you approve")
+    short = max(0, planned - sent - to_go)
+    expired = [s["name"] for s in ready if s.get("auth_error")]
+    if not short:
+        why = ""
+    elif expired:
+        why = f"{', '.join(expired)}'s Outlook sign-in has expired: their emails wait until they sign in again."
+    elif approve:
+        why = f"{min(approve, short)} more go today once you approve them in To approve."
+        if approve < short:
+            why += f" For the other {short - approve}, the agent is finding more people on the running plays."
+    else:
+        why = "Not enough people ready to email: the agent is finding more people on the running plays."
+    return {"planned": planned, "sent": sent, "to_go": to_go, "short": short, "why": why}

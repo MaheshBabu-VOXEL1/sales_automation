@@ -188,6 +188,34 @@ class SellersTest(unittest.TestCase):
             outlook.tick(server, datetime.now(timezone.utc))
         self.assertEqual(len(sent), 1)
 
+    def test_todays_numbers_say_planned_sent_to_go_and_why_short(self):
+        import email_plan
+        m = self.mirah()
+        with closing(server.connect()) as db, db:
+            sellers.save(db, server.run, m["id"], {"state": "ready", "daily_max": 10})
+        self.connect_mailbox(m["id"])
+        now = datetime.now(timezone.utc)
+        self.sql("""INSERT INTO outlook_queue (id, item_id, revision, service, recipient, subject, body, timezone, state, attempted_at, created_at, sender)
+                    VALUES ('j1', NULL, 1, 'rebar', 'a@b.example', 's', 'b', 'UTC', 'accepted', ?, ?, ?)""", (now.isoformat(), now.isoformat(), sellers.account_of(m["id"])))
+        today = now.isoformat()
+        plans = {1: {"status": "Scheduled", "at": today}, 2: {"status": "Sends once you approve", "at": today}, 3: {"status": "Scheduled", "at": "2000-01-01T00:00:00"}}
+        with closing(server.connect()) as db:
+            d = email_plan.day(db, server.run, plans, now)
+        self.assertEqual((d["planned"], d["sent"], d["to_go"]), (sellers.cap_today(self.mirah()), 1, 1))
+        self.assertEqual(d["short"], d["planned"] - 2)
+        self.assertIn("once you approve", d["why"])
+
+    def test_too_few_people_to_email_searches_the_running_plays_again(self):
+        import play_engine
+        m = self.mirah()
+        with closing(server.connect()) as db, db:
+            sellers.save(db, server.run, m["id"], {"state": "ready", "daily_max": 10})
+        self.connect_mailbox(m["id"])
+        self.sql("DELETE FROM pb_search_now")
+        self.assertGreater(play_engine.top_up(server), 0)
+        self.assertTrue(self.sql("SELECT code FROM pb_search_now"))
+        self.assertEqual(play_engine.top_up(server), 0)  # once every 6 hours
+
     def test_an_expired_sign_in_is_shown_and_the_emails_go_once_it_works_again(self):
         # Sir, 1 Dec: nothing went out; Mirah's Outlook renewal was refused (a password change) and the app only said
         # "authorization needs attention".

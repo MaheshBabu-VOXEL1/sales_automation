@@ -143,6 +143,36 @@ def search_flagged(server):
     return done
 
 
+def top_up(server, now=None):
+    """Enough people for the sending days ahead (sir, 1 Dec: "what are we doing to make sure this meets"). Every 6 hours:
+    when the emails waiting or approved plus the approved people still to be written to cover less than two days of
+    what the sellers' mailboxes may send, every running play is searched again on the next rounds (search_flagged)."""
+    import lead_fit
+    import sellers
+    now = now or datetime.now(timezone.utc)
+    with closing(server.connect()) as db, db:
+        row = server.run(db, "SELECT last FROM pb_ticks WHERE name='lead_top_up'").fetchone()
+        if row and row["last"] > (now - timedelta(hours=6)).isoformat():
+            return 0
+        server.run(db, "DELETE FROM pb_ticks WHERE name='lead_top_up'")
+        server.run(db, "INSERT INTO pb_ticks (name, last) VALUES ('lead_top_up', ?)", (now.isoformat(),))
+        daily = sum(s["cap_today"] or s["daily_max"] for s in sellers.overview(db, server.run) if s["state"] in ("ready", "warming") and s["connected"])
+        if not daily:
+            return 0
+        emails = server.run(db, """SELECT COUNT(*) AS n FROM growth_items WHERE kind='outreach' AND channel='Email' AND state IN ('pending', 'approved')
+                                   AND lead_id IS NOT NULL""").fetchone()["n"]
+        approved = {p for p, d in lead_fit.email_list(db, server.run).items() if d == "approved"}
+        unwritten = sum(1 for l in server.run(db, """SELECT company, contact_name FROM leads l WHERE l.review_decision='active' AND l.email IS NOT NULL AND l.email<>''
+                        AND NOT EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.channel='Email')""").fetchall()
+                        if lead_fit.person_key(l["company"], l["contact_name"]) in approved)
+        if emails + unwritten >= 2 * daily:
+            return 0
+        live = [p["code"] for p in _plays_raw(db, server.run) if p["status"] == "live"]
+        for code in live:
+            server.run(db, "INSERT INTO pb_search_now (code, at) VALUES (?, ?) ON CONFLICT(code) DO NOTHING", (code, stamp()))
+    return len(live)
+
+
 def _brief_row(r):
     return {"countries": json.loads(r["countries"] or "[]"), "words": json.loads(r["words"] or "[]"), "more_words": json.loads(r["more_words"] or "[]"),
             "leave_out": json.loads(r["leave_out"] or "[]"), "roles": json.loads(r["roles"] or "[]"), "size_min": r["size_min"] or 0,

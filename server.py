@@ -1196,7 +1196,7 @@ class Handler(BaseHTTPRequestHandler):
                 shared = leads_shared(db)
                 return self.respond(200, {"growth": growth_payload(db), "budget": budget_status(db), "playbook": playbook.snapshot(db, run),
                                           "icp": {s: get_icp(db, s) for s in SERVICES}, "leads": {s: leads_payload(db, s, shared) for s in SERVICES},
-                                          "lead_states": lead_status.states(db, run), "email_plans": email_plan.plans(db, run)})
+                                          "lead_states": lead_status.states(db, run), "email_plans": (plans := email_plan.plans(db, run)), "email_day": email_plan.day(db, run, plans)})
         if parts == ["api", "growth"]:
             with connect() as db:
                 return self.respond(200, growth_payload(db))
@@ -2005,7 +2005,7 @@ def record_heartbeat(error: str = "") -> None:
 def _playbook_tick() -> None:
     with connect() as db:
         growth.drop_nameless(db, run)  # a lead is a person: nameless ones are deleted (sir, 29 Nov)
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("email_formats", lambda api: __import__("email_format").tick(api)), ("event_dates", playbook.fill_event_dates), ("aeo_questions", playbook.seed_questions), ("search_flagged", play_engine.search_flagged), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("reply_drafts", play_engine.draft_replies), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("subject_lab", lambda api: __import__("subject_lab").tick(api)), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("email_formats", lambda api: __import__("email_format").tick(api)), ("event_dates", playbook.fill_event_dates), ("aeo_questions", playbook.seed_questions), ("lead_top_up", play_engine.top_up), ("search_flagged", play_engine.search_flagged), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("reply_drafts", play_engine.draft_replies), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("subject_lab", lambda api: __import__("subject_lab").tick(api)), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:

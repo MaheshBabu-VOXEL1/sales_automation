@@ -99,6 +99,7 @@ async function load() {
   S.budget = providerMode() ? boot.budget : null;
   S.pb = boot.playbook || S.pb || null;
   S.leadStates = boot.lead_states || null;
+  S.emailDay = boot.email_day || null;  // today: planned, sent, to go, short and why (email_plan.day)
   S.emailPlans = boot.email_plans || {};  // each email as it will be sent (signature included) and when (email_plan.py)  // every lead's status, decided once on the server (lead_status.py)
   if (S.lead && !lead(S.lead)) S.lead = null;
   S.history = S.lead ? { [S.lead]: await api(`/api/services/${S.sel}/leads/${S.lead}/history`).catch(() => []) } : {};
@@ -2089,10 +2090,11 @@ function emailsPage() {
         return `<div class="pb-blk"><button type="button" class="pb-it" ${l ? `data-act="px-lead" data-id="${l.id}" data-svc="${esc(l.service)}"` : ""}><span class="pb-ic">${PB_ICON.mail}</span><span class="pb-rm"><b>${esc(l ? `${l.contact_name || l.company}${l.contact_name ? ", " + l.company : ""}` : r.sender)}</b><small>"${esc((r.preview || r.subject || "").slice(0, 140))}"</small><small>${esc(new Date(r.received_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }))} · to ${esc((S.pb?.sellers || []).find((x) => x.id === r.seller_id)?.name || "the team")}</small></span><span class="pb-pill${k[1]}">${k[0]}</span></button></div>`; }).join("")
         : `<p class="pb-empty">No replies yet. Replies arrive in each seller's Outlook; the app reads them, sorts them and shows them here and on the lead.</p>`);
     }
+    const d = S.emailDay, dayLine = d && d.planned ? `<div class="px-card em-day"><p class="pl-sub"><b>Today</b> · ${d.planned} planned · ${d.sent} sent · ${d.to_go} to go${d.short ? ` · <span class="px-warnline">${d.short} short</span>` : " · on track"}</p>${d.why ? `<p class="px-hint">${esc(d.why)}</p>` : ""}</div>` : "";
     const body = t === "review" ? (waiting.length ? waiting.map((w, k) => pbWaitRow(w, (waiting[k + 1] || waiting[k - 1] || {}).key)).join("") : `<p class="pb-empty">No emails to approve.</p>`)
       : t === "going" ? (going.length ? going.map(outRow).join("") : `<p class="pb-empty">Nothing waiting to go out.</p>`)
       : (sent.length ? sent.slice(0, 80).map(outRow).join("") : `<p class="pb-empty">Nothing sent yet.</p>`);
-    return subPage("emails", tabs, body);
+    return subPage("emails", tabs, (t === "review" || t === "going" ? dayLine : "") + body);
   }
   if (sub === "linkedin") {
     // From your own LinkedIn: a connection request, then liking their posts. No notes or messages (sir, 30 Nov).
