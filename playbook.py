@@ -1185,6 +1185,8 @@ def init_more(db, run, identity):
     run(db, f"""CREATE TABLE IF NOT EXISTS pb_pages (
         id {identity} PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Drafting', created_at TEXT NOT NULL)""")
     run(db, """CREATE TABLE IF NOT EXISTS pb_ticks (name TEXT PRIMARY KEY, last TEXT NOT NULL)""")
+    import aeo_pages
+    aeo_pages.init(db, run)
 
 
 def _text(payload, key, limit, required=False):

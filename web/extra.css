@@ -2808,3 +2808,14 @@ mark.fm-slot { font-style: italic; color: #92400e; }
 .fm-var { background: #eef2ff; color: #1d4ed8; padding: 0 4px; border-radius: 4px; font-size: 13px; }
 .em-fmt { margin: 0 0 8px; font-size: 12.5px; color: #92400e; font-weight: 600; }
 #px-fmt-form textarea { width: 100%; font: inherit; font-size: 14px; line-height: 20px; }
+
+/* Answer page (sir, 1 Dec) */
+.pb-body #ap-live, .pb-body #ap-form { display: grid; gap: 10px; margin-top: 10px; }
+.pb-body > .pb-hint + #ap-live { margin-top: 0; }
+#ap-live .px-field, #ap-form .px-field { display: grid; gap: 4px; min-width: 0; }
+#ap-live .px-field > span, #ap-form .px-field > span { font-size: 11.5px; font-weight: 600; color: var(--x-muted, #6b7280); }
+#ap-live input, #ap-form input, #ap-form textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--x-line, #d6dbe4); border-radius: 11px; font: inherit; font-size: 14.5px; color: var(--x-ink, #111827); background: var(--x-phone, #fff); }
+#ap-form textarea { line-height: 1.5; resize: vertical; }
+#ap-live input:focus, #ap-form input:focus, #ap-form textarea:focus { outline: none; border-color: var(--x-blue, #2563eb); box-shadow: 0 0 0 3px var(--x-blue-soft, rgba(37,99,235,.15)); }
+.pb-body .em-paper ~ .pb-hint { margin-left: 0; }
+.em-day { margin: 10px 0 4px; }

@@ -1681,6 +1681,22 @@ function clientsPage(forceTab) {
 
 const VIS_SOURCES = [["Reddit", "Engineers ask and answer here; AI tools quote it often."], ["LinkedIn articles", "Long posts from our team are quoted for how-to questions."], ["YouTube", "Short walkthroughs are quoted for “how do I” questions."],
   ["Industry directories", "PCI, ICI and BIM directories are where AI tools look for who does what."], ["Trade press", "News items make us a named source."], ["Review sites", "G2 and Capterra profiles for XIM."]];
+// An answer page the agent wrote (sir, 1 Dec): you approve it, the team publishes it on voxel1.com and adds its link.
+function aeoPage(x) {
+  const open = S.apOpen === x.id, q = (S.pb?.questions || []).find((y) => y.id === x.question_id);
+  const pill = x.status === "Live" ? " on" : "";
+  let body = "";
+  if (open && S.apEdit === x.id) body = `<form class="pb-body" id="ap-form" data-id="${x.id}"><label class="px-field"><span>Title</span><input id="ap-title" maxlength="120" value="${esc(x.title)}"></label>
+      <label class="px-field"><span>Page</span><textarea id="ap-body" rows="16">${esc(x.body)}</textarea></label><p class="px-hint px-err" id="ap-err" hidden></p>
+      <div class="pb-btns"><button type="button" class="pb-btn" data-act="ap-cancel">Cancel</button><button type="submit" class="pb-btn pri" data-busy="Saving…">Save and approve</button></div></form>`;
+  else if (open) body = `<div class="pb-body">${q ? `<p class="pb-hint">Answers: “${esc(q.text)}”${q.checks?.Gemini?.named_instead ? ` · Gemini names ${esc(q.checks.Gemini.named_instead)} today` : ""}</p>` : ""}
+      <div class="em-paper"><div class="em-text"><b>${esc(x.title)}</b><br><br>${esc(x.body).replace(/\n/g, "<br>")}</div></div>
+      ${x.status === "To approve" ? `<div class="pb-btns"><button type="button" class="pb-btn" data-act="ap-edit" data-id="${x.id}">Edit</button><button type="button" class="pb-btn" data-act="ap-act" data-op="redo" data-id="${x.id}" data-busy="…">Write again</button><button type="button" class="pb-btn pri" data-act="ap-act" data-op="approve" data-id="${x.id}" data-busy="Approving…">Approve</button></div>`
+        : x.status === "Ready to publish" ? `<p class="pb-hint">Approved. The team puts this on voxel1.com, then adds the link here; the weekly Gemini check then shows if Voxel1 is named.</p>
+          <form id="ap-live" data-id="${x.id}"><label class="px-field" for="ap-url"><span>Link once published</span><input id="ap-url" placeholder="https://www.voxel1.com/…" inputmode="url" autocomplete="off"></label><div class="pb-btns"><button type="button" class="pb-btn" data-act="ap-copy" data-id="${x.id}">Copy page</button><button type="submit" class="pb-btn pri" data-busy="…">Mark live</button></div></form>`
+        : x.url ? `<p class="pb-hint"><a href="${esc(safeUrl(x.url) || "#")}" target="_blank" rel="noopener noreferrer">${esc(x.url)} ↗</a></p>` : ""}</div>`;
+  return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="ap-open" data-id="${x.id}"><span class="pb-ic">${pbSvg("file")}</span><span class="pb-rm"><b>${esc(x.title)}</b><small>Answer page${x.play ? " · " + esc(x.play) : ""}</small></span><span class="pb-pill${pill}">${esc(x.status)}</span></button>${body}</div>`;
+}
 function visibilityPage(forceTab) {
   const pb = S.pb || {}, qs = pb.questions || [], pages = pb.pages || [], engines = pb.engines || [];
   const tab = forceTab || (["questions", "pages", "sources", "search"].includes(S.visTab) ? S.visTab : "questions");
@@ -1696,7 +1712,7 @@ function visibilityPage(forceTab) {
             <div class="pb-btns one" style="margin-left:42px"><button type="button" class="pb-btn pri" data-act="vq-check" data-id="${q.id}" data-busy="Asking Gemini…">Check now in Gemini</button></div></div>` : ""}</div>`; }).join("")
         : `<p class="pb-empty">The agent is writing your buyers' questions for each running play; the first answers are checked within minutes. You can add your own with +.</p>`);
   } else if (tab === "pages") body = pbForm("page", "Add an answer page", [{ name: "title", label: "Title", req: true, ph: "BBS reconciliation, step by step" }, { name: "url", label: "Link", ph: "https://voxel1.com/…" }, { name: "status", label: "Status", options: [["Drafting", "Drafting"], ["Live", "Live"], ["Updating", "Updating"]] }])
-    + (pages.length ? pages.map((x) => `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${pbSvg("file")}</span><span class="pb-rm"><b>${esc(x.title)}</b>${x.url ? `<small><a href="${esc(safeUrl(x.url) || "#")}" target="_blank" rel="noopener noreferrer">${esc(x.url)} ↗</a></small>` : "<small>No link yet</small>"}</span><span class="pb-pill${x.status === "Live" ? " on" : ""}">${esc(x.status)}</span></div></div>`).join("") : `<p class="pb-empty">No answer pages yet. Tap + to add one.</p>`)
+    + (pages.length ? pages.map((x) => x.body ? aeoPage(x) : `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${pbSvg("file")}</span><span class="pb-rm"><b>${esc(x.title)}</b>${x.url ? `<small><a href="${esc(safeUrl(x.url) || "#")}" target="_blank" rel="noopener noreferrer">${esc(x.url)} ↗</a></small>` : "<small>No link yet</small>"}</span><span class="pb-pill${x.status === "Live" ? " on" : ""}">${esc(x.status)}</span></div></div>`).join("") : `<p class="pb-empty">The agent writes one page for each question where Gemini does not name Voxel1, a few minutes after it is checked.</p>`)
     + (S.pbForm === "page" ? "" : `<button type="button" class="pb-addline" data-act="pb-form" data-form="page">+ Add an answer page</button>`);
   else if (tab === "sources") body = `<p class="pb-hint" style="margin-top:12px">Where AI tools get their answers. Being here is how Voxel1 gets named. Not tracked automatically yet.</p>` + VIS_SOURCES.map(([n, why]) => `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${pbSvg("said")}</span><span class="pb-rm"><b>${n}</b><small>${why}</small></span><span class="pb-pill">Not tracked yet</span></div></div>`).join("");
   else body = `<div class="pb-why"><b>Google Search Console is not connected</b><p>Once it is, this shows clicks, how often we are shown, where we rank for each search, and pages that are slow on phones.</p></div>`;
@@ -1731,7 +1747,7 @@ function visibilityMaster() {
   if (sub === "answers") return subPage("visibility", "", visibilityPage("questions"));
   if (sub === "pages") return subPage("visibility", "", visibilityPage("pages"));
   if (sub === "sources") return subPage("visibility", "", visibilityPage("sources"));
-  const waiting = pages.filter((x) => x.status !== "Live");
+  const waiting = pages.filter((x) => x.status === "To approve");
   return masterPage(visibilityCards(true), `Waiting for your approval${waiting.length ? ` · ${waiting.length}` : ""}`,
     waiting.length ? waiting.map((x) => `<div class="pb-blk"><button type="button" class="pb-it" data-view="visibility" data-sub="pages"><span class="pb-ic">${pbSvg("file")}</span><span class="pb-rm"><b>${esc(x.title)}</b><small>Answer page · ${esc(x.status)}</small></span><span class="pb-chev">›</span></button></div>`).join("")
       : `<p class="pb-empty">Nothing to approve.</p>`);
@@ -1740,7 +1756,7 @@ function visibilityCards(sources = false) {
   const pb = S.pb || {}, qs = pb.questions || [], pages = pb.pages || [];
   const checked = qs.filter((q) => q.checks.Gemini), named = checked.filter((q) => q.checks.Gemini.named).length;
   return statCard("visibility", "answers", "AI answers", named, checked.length ? `of ${checked.length} name Voxel1` : "not checked yet", `${qs.length} questions tracked · checked every Monday`)
-    + statCard("visibility", "pages", "Answer pages", pages.filter((x) => x.status === "Live").length, "live", `${pages.filter((x) => x.status !== "Live").length} drafting or updating`)
+    + statCard("visibility", "pages", "Answer pages", pages.filter((x) => x.status === "Live").length, "live", `${pages.filter((x) => x.status === "To approve").length} to approve · ${pages.filter((x) => x.status === "Ready to publish").length} to publish`)
     + (sources ? statCard("visibility", "sources", "Sources", VIS_SOURCES.length, "places AI tools read", "Not tracked yet") : "");
 }
 // The agent, docked on every screen.
@@ -2052,7 +2068,9 @@ function ovBars(title, rows, note = "") {
 // Each section's graph has one bar per card on that section's page, with the card's number (sir, 30 Nov).
 function ovFromCards(title, cardsHtml) {
   const box = document.createElement("div"); box.innerHTML = cardsHtml;
-  return ovBars(title, [...box.querySelectorAll(".pb-card")].map((c) => ({ label: c.querySelector(".pb-card-h")?.firstChild?.textContent.trim() || "", v: Number((c.querySelector("b")?.textContent || "0").replace(/[^\d.]/g, "")) || 0, unit: c.querySelector("small")?.textContent || "" })));
+  return ovBars(title, [...box.querySelectorAll(".pb-card")].map((c) => ({ label: c.querySelector(".pb-card-h")?.firstChild?.textContent.trim() || "", v: Number((c.querySelector("b")?.textContent || "0").replace(/[^\d.]/g, "")) || 0, unit: c.querySelector("small")?.textContent || "",
+    // What the number counts, and the card's second line (sir, 1 Dec: "Leads 0" read as no leads; it was 0 to review).
+    sub: [c.querySelector("small")?.textContent || "", c.querySelector(".pb-card-l")?.textContent || ""].filter(Boolean).join(" · ") })));
 }
 // Overview (sir, 30 Nov): one card per section in the standard layout, then each section's own cards below it.
 function overviewPage() {
@@ -4097,6 +4115,13 @@ async function act(el) {
     case "cl-open": S.clOpen = S.clOpen === Number(d.id) ? null : Number(d.id); S.pbForm = null; render(); return;
     case "vis-tab": S.visTab = d.tab; S.pbForm = null; render(); return;
     case "vq-open": S.vqOpen = S.vqOpen === Number(d.id) ? null : Number(d.id); render(); return;
+    case "ap-open": S.apOpen = S.apOpen === Number(d.id) ? null : Number(d.id); S.apEdit = null; render(); return;
+    case "ap-edit": S.apEdit = Number(d.id); render(); return;
+    case "ap-cancel": S.apEdit = null; render(); return;
+    case "ap-act": await run(async () => { S.pb = await api(`/api/playbook/pages/${d.id}`, { method: "POST", body: JSON.stringify({ action: d.op }) }); }, d.op === "approve" ? null : "It is written again in a few minutes.").catch(() => {}); return;
+    case "ap-copy": { const x = (S.pb?.pages || []).find((y) => y.id === Number(d.id)); try { await navigator.clipboard.writeText(`${x.title}
+
+${x.body}`); notice("Page copied."); } catch { /* select by hand */ } return; }
     case "vq-check": await run(async () => { S.pb = await api(`/api/playbook/questions/${d.id}/check`, { method: "POST" }); S.vqOpen = Number(d.id); }, null).catch(() => {}); return;
     case "perf-plat": S.perfPlat = d.v; render(); return;
     case "perf-days": S.perfDays = Number(d.v); render(); return;
@@ -4569,6 +4594,14 @@ document.addEventListener("submit", async (e) => {
     const name = $("na-name").value.trim(), city = $("na-city").value.trim();
     if (!name) { $("na-name").focus(); return; }
     await run(async () => { S.pb = await api("/api/playbook/accounts", { method: "POST", body: JSON.stringify({ add: name, city }) }); }, null).catch(() => {});
+    return;
+  }
+  if (e.target.id === "ap-form" || e.target.id === "ap-live") {
+    e.preventDefault();
+    const id = e.target.dataset.id, live = e.target.id === "ap-live";
+    const payload = live ? { action: "live", url: $("ap-url").value } : { action: "save", title: $("ap-title").value, body: $("ap-body").value };
+    try { await run(async () => { S.pb = await api(`/api/playbook/pages/${id}`, { method: "POST", body: JSON.stringify(payload) }); }, null); S.apEdit = null; render(); }
+    catch (error) { const err = $("ap-err"); if (err) { err.textContent = error.message; err.hidden = false; } }
     return;
   }
   if (e.target.id === "px-fmt-form") {

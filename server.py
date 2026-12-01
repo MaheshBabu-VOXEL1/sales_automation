@@ -1413,6 +1413,11 @@ class Handler(BaseHTTPRequestHandler):
                         if os.environ.get("GEMINI_API_KEY"):
                             reserve_ai_draft(operation="client_update")
                         out = playbook.draft_update(db, run, int(rest[0]), payload)
+                    elif kind == "pages" and len(rest) == 1 and rest[0].isdigit():
+                        # An answer page the agent wrote: {"action": "approve" | "save" | "live" | "redo"} (sir, 1 Dec).
+                        import aeo_pages
+                        aeo_pages.act(db, run, int(rest[0]), payload)
+                        out = playbook.snapshot(db, run)
                     elif kind == "questions" and rest[1:] == ["check"] and rest[0].isdigit():
                         if os.environ.get("GEMINI_API_KEY"):
                             reserve_ai_draft(operation="visibility_check")
@@ -2005,7 +2010,7 @@ def record_heartbeat(error: str = "") -> None:
 def _playbook_tick() -> None:
     with connect() as db:
         growth.drop_nameless(db, run)  # a lead is a person: nameless ones are deleted (sir, 29 Nov)
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("email_formats", lambda api: __import__("email_format").tick(api)), ("event_dates", playbook.fill_event_dates), ("aeo_questions", playbook.seed_questions), ("lead_top_up", play_engine.top_up), ("search_flagged", play_engine.search_flagged), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("reply_drafts", play_engine.draft_replies), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("subject_lab", lambda api: __import__("subject_lab").tick(api)), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("email_formats", lambda api: __import__("email_format").tick(api)), ("event_dates", playbook.fill_event_dates), ("aeo_questions", playbook.seed_questions), ("aeo_pages", lambda api: __import__("aeo_pages").tick(api)), ("lead_top_up", play_engine.top_up), ("search_flagged", play_engine.search_flagged), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("reply_drafts", play_engine.draft_replies), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("subject_lab", lambda api: __import__("subject_lab").tick(api)), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:
