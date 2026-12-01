@@ -1115,7 +1115,15 @@ function emDetail(i) {
       <span class="em-headline"><span class="em-status ${cls}">${esc(p?.status || "Not scheduled")}</span><b>${when}</b></span>
       <small>${p?.from ? `From <b>${esc(p.from)}</b> to ` : "To "}<b>${esc(to)}</b>${role ? `, ${esc(role)}` : ""}</small>
       ${addr ? `<small class="em-addr">${esc(addr)}</small>` : ""}</div></div>
-    <div class="em-paper"><div class="em-text">${emBodyHtml(i)}</div></div></div>`;
+    ${emTheirs(i)}<div class="em-paper"><div class="em-text">${emBodyHtml(i)}</div></div></div>`;
+}
+// Our answer to someone's reply shows what they wrote first (sir, 1 Dec), so it can be checked against it.
+function emTheirs(i) {
+  if (i.label !== "Reply" || !i.lead_id) return "";
+  const r = (S.pb?.replies || []).filter((x) => x.lead_id === i.lead_id && !x.bounce).sort((a, b) => String(b.received_at).localeCompare(String(a.received_at)))[0];
+  if (!r) return "";
+  const when = new Date(r.received_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+  return `<div class="em-theirs"><small>Their reply · ${esc(when)}</small><p>${esc(r.preview || r.subject || "")}</p></div>`;
 }
 const emShortWhen = (i) => { const t = emPlan(i)?.tile; if (!t) return [emWhen(i).split(" · ")[0], emWhen(i).split(" · ")[1] || ""];
   return [`${t.weekday} ${t.day} ${t.month}`, `${t.time}${t.city ? " " + t.city : " IST"}`]; };
@@ -1168,7 +1176,7 @@ function pbWaitRow(w, next) {
   }
   if (w.i) {
     const i = w.i, l = i.lead_id ? lead(i.lead_id) : null, cl = pbClientOf(i.id), name = l?.contact_name || l?.company || (cl ? `${cl.contact || cl.name}${cl.contact ? ", " + cl.name : ""}` : "No lead linked");
-    ic = PB_ICON.mail; title = i.title; sub = `${cl ? `Client update${i.channel !== "Email" ? " by " + i.channel : ""}` : i.channel} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${emShortWhen(i).join(", ")}`;  // when it goes out, not the play code
+    ic = PB_ICON.mail; title = i.title; sub = `${cl ? `Client update${i.channel !== "Email" ? " by " + i.channel : ""}` : i.label === "Reply" ? "Reply" : i.channel} · to ${name}${l?.contact_name && l?.company ? `, ${l.company}` : ""} · ${emShortWhen(i).join(", ")}`;  // when it goes out, not the play code
     if (open) body = `<div class="pb-body">${emDetail(i)}
       <div class="pb-btns"><button type="button" class="pb-btn" data-item="reject" data-id="${i.id}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-item="approve" data-id="${i.id}" ${nx} data-busy="Approving…">Approve</button></div>
       <button type="button" class="pb-link" style="margin-top:10px" data-item="edit" data-id="${i.id}">Edit the wording</button></div>`;

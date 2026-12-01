@@ -46,6 +46,9 @@ def init(db, run, identity):
     # When a seller answers a lead in Outlook (read from Sent Items): how fast positive replies get an answer.
     run(db, """CREATE TABLE IF NOT EXISTS pb_answers (id TEXT PRIMARY KEY, seller_id BIGINT NOT NULL, lead_id BIGINT NOT NULL, sent_at TEXT NOT NULL)""")
     run(db, "CREATE TABLE IF NOT EXISTS pb_sent_read (seller_id BIGINT PRIMARY KEY, last_at TEXT NOT NULL)")
+    # Our answer to a reply (sir, 1 Dec): one draft per reply, sent threaded under their message.
+    run(db, """CREATE TABLE IF NOT EXISTS pb_reply_draft (reply_id TEXT PRIMARY KEY, lead_id BIGINT NOT NULL, item_id BIGINT,
+        state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at TEXT NOT NULL)""")
     drop_first_seed(db, run)
 
 

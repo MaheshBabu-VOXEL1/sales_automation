@@ -19,6 +19,8 @@ LIBRARY = [
      "Off: the agent approves a lead when it has a full name, a verified email, a Yes from Gemini for an offering, and is not a client or Kunal Arora's; the rest wait for you. It never rejects.", ""),
     ("subject_tests", "Emails", "Subject-line tests", "The agent tests subject lines on each running play and keeps what gets replies", "toggle", "Subject tests",
      "Up to 3 lines per play take turns; a line is dropped only after 30 sends each and when it has under a 5% chance of being the best. Every decision is in the play's Results.", ""),
+    ("reply_drafts", "Emails", "Answers to replies", "The agent drafts an answer when someone replies", "toggle", "Reply drafts",
+     "For positive replies, 'not now' and questions; never for STOP, not interested, wrong person or out of office. The answer goes in the same thread, from the same person, after your approval.", ""),
     ("approve_emails", "Approvals", "Emails need my approval", "Emails to leads wait for you before they go out", "toggle", "Sending", "Off: drafts that pass the email rules are approved on their own.", ""),
     ("approve_posts", "Approvals", "Social posts need my approval", "Posts wait for you before they are published", "toggle", "Post schedule", "Off: posts are approved on their own and published at their time.", ""),
     ("approve_updates", "Approvals", "Client updates need my approval", "Weekly client updates wait for you before they go out", "toggle", "Sending", "Off: updates are approved on their own.", ""),

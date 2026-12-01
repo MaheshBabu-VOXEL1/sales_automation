@@ -320,13 +320,16 @@ GRAPH = "https://graph.microsoft.com/v1.0/me/messages"
 IMMUTABLE = {"Prefer": 'IdType="ImmutableId"'}  # ids that stay the same after the message moves to Sent Items
 
 
-def send_threaded(token, recipient, subject, body, reply_to=""):
+def send_threaded(token, recipient, subject, body, reply_to="", quote=False):
     """A seller's email: a follow-up goes as a reply to the first email, so the buyer sees one conversation.
     Returns (message id, conversation id) so replies can be matched to it."""
     if reply_to:
         _, draft = http(f"{GRAPH}/{urllib.parse.quote(reply_to)}/createReply", token=token, data={}, extra=IMMUTABLE)
+        content = to_html(body)
+        if quote:  # an answer to their message keeps it quoted underneath
+            content += str(((draft.get("body") or {}).get("content")) or "")
         http(f"{GRAPH}/{urllib.parse.quote(draft['id'])}", token=token, method="PATCH", extra=IMMUTABLE,
-             data={"body": {"contentType": "HTML", "content": to_html(body)}, "toRecipients": [{"emailAddress": {"address": recipient}}]})
+             data={"body": {"contentType": "HTML", "content": content}, "toRecipients": [{"emailAddress": {"address": recipient}}]})
     else:
         _, draft = http(GRAPH, token=token, extra=IMMUTABLE, data={"subject": subject, "body": {"contentType": "HTML", "content": to_html(body)},
                                                                     "toRecipients": [{"emailAddress": {"address": recipient}}]})
@@ -337,10 +340,19 @@ def send_threaded(token, recipient, subject, body, reply_to=""):
 
 
 def thread_of(db, run, job):
-    """The first email sent to the same person from the same mailbox: a follow-up replies to it."""
-    item = run(db, "SELECT lead_id FROM growth_items WHERE id=?", (job["item_id"],)).fetchone()
+    """The first email sent to the same person from the same mailbox: a follow-up replies to it. Our answer to their
+    reply replies to their message itself (it is in this seller's inbox)."""
+    item = run(db, "SELECT lead_id, label FROM growth_items WHERE id=?", (job["item_id"],)).fetchone()
     if not item or item["lead_id"] is None:
         return ""
+    if item["label"] == "Reply":
+        try:
+            row = run(db, """SELECT d.reply_id FROM pb_reply_draft d JOIN pb_replies r ON r.id=d.reply_id
+                             WHERE d.item_id=? AND ?=r.seller_id + 1000""", (job["item_id"], int(job["sender"]))).fetchone()
+        except Exception:
+            row = None
+        if row:
+            return row["reply_id"]
     row = run(db, """SELECT q.graph_id FROM outlook_queue q JOIN growth_items g ON g.id=q.item_id WHERE g.lead_id=? AND q.sender=? AND q.state='accepted'
                      AND q.graph_id<>'' ORDER BY q.attempted_at LIMIT 1""", (item["lead_id"], job["sender"])).fetchone()
     return row["graph_id"] if row else ""
@@ -481,7 +493,7 @@ def tick(api, instant=None):
             else:
                 with closing(api.connect()) as db:
                     reply_to = thread_of(db, api.run, job)
-                ids = send_threaded(token, job["recipient"], job["subject"], job["body"], reply_to)
+                ids = send_threaded(token, job["recipient"], job["subject"], job["body"], reply_to, quote=item["label"] == "Reply")
         except Exception:
             with closing(api.connect()) as db, db:
                 api.run(db, "UPDATE outlook_queue SET state='uncertain', result='Submission failed or outcome unknown. Check Sent Items; no automatic retry.' WHERE id=?", (job["id"],))

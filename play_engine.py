@@ -516,6 +516,71 @@ def draft_followups(server, limit=3):
     return done
 
 
+REPLY_KINDS = ("positive", "not_now", "other")  # never STOP, not interested, wrong person, out of office or a bounce
+QUOTED = re.compile(r"^(from:|sent:|-{2,}\s*original message|on .{4,120} wrote:|_{5,})", re.I | re.M)
+
+
+def their_text(server, reply):
+    """What they wrote, without the quoted earlier emails: the full message from the seller's mailbox, else the preview."""
+    text = reply.get("preview") or ""
+    try:
+        import urllib.parse
+        import outlook
+        import sellers
+        token = outlook.access_token(server, sellers.account_of(reply["seller_id"]))
+        _, m = outlook.http("https://graph.microsoft.com/v1.0/me/messages/" + urllib.parse.quote(reply["id"]) + "?$select=body,uniqueBody",
+                            token=token, extra={"Prefer": 'outlook.body-content-type="text"'})
+        text = str(((m.get("uniqueBody") or m.get("body") or {}).get("content")) or text)
+    except Exception:
+        pass
+    cut = QUOTED.search(text)
+    return (text[:cut.start()] if cut else text).strip()[:1500]
+
+
+def draft_replies(server, limit=3, fetch=None):
+    """When someone answers (positive, not now, or a question), the agent drafts our answer for approval (sir, 1 Dec).
+    Only their newest message is answered, once; not when the seller already answered in Outlook or the person said stop."""
+    if not os.environ.get("GEMINI_API_KEY"):
+        return 0
+    import playbook
+    with closing(server.connect()) as db:
+        if not playbook.rule(db, server.run, "reply_drafts")[0]:
+            return 0
+        since = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
+        rows = [dict(r) for r in server.run(db, """SELECT r.*, l.service FROM pb_replies r JOIN leads l ON l.id=r.lead_id
+            WHERE r.bounce=0 AND r.received_at>=? AND l.review_decision='active' AND l.status<>'not_interested'
+              AND NOT EXISTS (SELECT 1 FROM pb_replies n WHERE n.lead_id=r.lead_id AND n.received_at>r.received_at)
+              AND NOT EXISTS (SELECT 1 FROM pb_reply_draft d WHERE d.reply_id=r.id AND (d.state<>'failed' OR d.at>?))
+              AND NOT EXISTS (SELECT 1 FROM pb_answers a WHERE a.lead_id=r.lead_id AND a.sent_at>r.received_at)
+            ORDER BY r.received_at""", (since, (datetime.now(timezone.utc) - timedelta(days=1)).isoformat())).fetchall()]
+    rows = [r for r in rows if r["kind"] in REPLY_KINDS]
+    done = 0
+    for r in rows[:limit]:
+        text = fetch(r) if fetch else their_text(server, r)
+        guidance = ""
+        try:
+            import sellers
+            with closing(server.connect()) as db:
+                writer = sellers.get(db, server.run, r["seller_id"])
+            if writer:
+                guidance = f"Write as {writer['name']}{', ' + writer['title'] if writer.get('title') else ''} at Voxel1, in the first person; end with 'Kind regards,' only (the name and signature are added). "
+        except Exception:
+            pass
+        try:
+            item = server.ai_draft_lead(r["service"], r["lead_id"], {"purpose": "Reply", "reply_text": text or r["preview"], "reply_subject": r["subject"], "guidance": guidance})
+            state, item_id, error = "drafted", item.get("id"), ""
+            done += 1
+        except Exception as exc:
+            state, item_id, error = "failed", None, str(exc)[:300]
+        with closing(server.connect()) as db, db:
+            server.run(db, """INSERT INTO pb_reply_draft (reply_id, lead_id, item_id, state, error, at) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(reply_id) DO UPDATE SET item_id=excluded.item_id, state=excluded.state, error=excluded.error, at=excluded.at""",
+                       (r["id"], r["lead_id"], item_id, state, error, stamp()))
+        if state == "failed" and "budget" in error.lower():
+            break
+    return done
+
+
 def first_drafts(db, run):
     try:
         return {str(r["lead_id"]): {"state": r["state"], "item_id": r["item_id"], "error": r["error"]} for r in run(db, "SELECT * FROM pb_first_draft").fetchall()}

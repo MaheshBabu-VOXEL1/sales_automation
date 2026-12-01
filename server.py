@@ -517,7 +517,7 @@ def ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
 def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
     purpose = payload.get("purpose")
     if purpose not in ai_draft.PURPOSES:
-        raise ValueError("Choose First contact or Follow-up.")
+        raise ValueError("Choose First contact, Follow-up or Reply.")
     guidance = payload.get("guidance") or ""
     if not isinstance(guidance, str) or len(guidance) > 500:
         raise ValueError("Keep the guidance under 500 characters.")
@@ -531,8 +531,11 @@ def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
             raise ValueError("Restore this company before drafting a message to it.")
         if growth.is_paused(db, run, service):
             raise ValueError("This workspace is paused. Resume it before drafting.")
-        if purpose == "First contact":
-            saved = run(db, "SELECT * FROM growth_items WHERE service=? AND lead_id=? AND kind='outreach' AND channel='Email' AND label='First contact' AND state IN ('pending','approved') ORDER BY id DESC LIMIT 1", (service, lead_id)).fetchone()
+        if purpose in ("First contact", "Reply"):
+            saved = run(db, "SELECT * FROM growth_items WHERE service=? AND lead_id=? AND kind='outreach' AND channel='Email' AND label=? AND state='pending' ORDER BY id DESC LIMIT 1"
+                        if purpose == "Reply" else
+                        "SELECT * FROM growth_items WHERE service=? AND lead_id=? AND kind='outreach' AND channel='Email' AND label=? AND state IN ('pending','approved') ORDER BY id DESC LIMIT 1",
+                        (service, lead_id, purpose)).fetchone()
             if saved:
                 return {**dict(saved), "reused": True}
         room = run(db, "SELECT room_notes FROM growth_leads WHERE lead_id=?", (lead_id,)).fetchone()
@@ -541,13 +544,22 @@ def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
         rules_text, max_words = playbook.writer_rules(db, run, "Email writer"), playbook.rule_int(db, run, "email_words", 150)
         earlier = [{"subject": r["title"], "status": r["state"], "text": r["body"][:600]}
                    for r in run(db, "SELECT title, body, state FROM growth_items WHERE lead_id=? AND kind='outreach' AND state IN ('approved', 'done') ORDER BY id DESC LIMIT 3", (lead_id,))]
-    if purpose in ("Follow-up", "Last follow-up") and not earlier:
+    if purpose in ("Follow-up", "Last follow-up", "Reply") and not earlier:
         raise ValueError("There is no approved or sent message to follow up on yet. Draft a first contact instead.")
+    their_subject = ""
+    if purpose == "Reply":
+        text = str(payload.get("reply_text") or "").strip()
+        if not text:
+            raise ValueError("There is no reply to answer.")
+        their_subject = __import__("re").sub(r"^\s*((re|fw|fwd)\s*:\s*)+", "", str(payload.get("reply_subject") or ""), flags=__import__("re").I).strip()
+        earlier = list(reversed(earlier)) + [{"subject": their_subject, "status": "their reply", "text": text[:1500]}]
     with connect() as db:
         example = playbook.email_model(db, run) if purpose == "First contact" else None
         news = playbook.account_note(db, run, lead["company"])
     reserve_ai_draft()
     draft = ai_draft.write_draft({**dict(lead), "recent_news": news}, service, purpose, room["room_notes"] if room else "", earlier, guidance.strip(), focus, rules_text, max_words, example)
+    if purpose == "Reply":
+        draft["title"] = ("Re: " + (their_subject or (earlier[0]["subject"] if earlier else "") or draft["title"]))[:ai_draft.SUBJECT_MAX]
     with connect() as db:
         item = growth.save_item(db, run, None, {"service": service, "kind": "outreach", "lead_id": lead_id, "title": draft["title"],
                                                 "body": draft["body"], "channel": "Email", "label": purpose, "due": datetime.now(timezone.utc).strftime("%Y-%m-%d")})
@@ -1937,7 +1949,7 @@ def record_heartbeat(error: str = "") -> None:
 def _playbook_tick() -> None:
     with connect() as db:
         growth.drop_nameless(db, run)  # a lead is a person: nameless ones are deleted (sir, 29 Nov)
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("subject_lab", lambda api: __import__("subject_lab").tick(api)), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("reply_drafts", play_engine.draft_replies), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("subject_lab", lambda api: __import__("subject_lab").tick(api)), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:

@@ -167,7 +167,7 @@ class SellersTest(unittest.TestCase):
         self.assertEqual(job["sender"], sellers.account_of(m["id"]))
         self.assertTrue(job["body"].endswith("**Mirah Sen**\nBusiness Development\n**Voxel1 Construction Technologies**\nBIM · XIM · Vitals · Rebar Studio\n+91 98480 12345\nwww.voxel1.com"))
         sent = []
-        with patch.object(outlook, "send_threaded", lambda token, to, subject, body, reply_to="": sent.append(to) or ("M", "C")), \
+        with patch.object(outlook, "send_threaded", lambda token, to, subject, body, reply_to="", quote=False: sent.append(to) or ("M", "C")), \
                 patch("playbook.send_rules", return_value={"cap": 0}), patch("playbook.can_send_now", return_value=True):
             outlook.tick(server, datetime.now(timezone.utc))
         self.assertEqual(sent, ["s@knr.example"])  # the main mailbox's cap (0 here) does not hold back a seller's email
@@ -183,10 +183,70 @@ class SellersTest(unittest.TestCase):
                 server.run(db, "UPDATE plays SET accounts_json=? WHERE code='R2'", (json.dumps([["Firm 0", ""], ["Firm 1", ""]]),))
             outlook.queue(server, {"item_id": item["id"], "revision": item["revision"], "recipient": lead["email"], "timezone": "UTC", "permission_confirmed": True})
         sent = []
-        with patch.object(outlook, "send_threaded", lambda token, to, subject, body, reply_to="": sent.append(to) or ("M", "C")), \
+        with patch.object(outlook, "send_threaded", lambda token, to, subject, body, reply_to="", quote=False: sent.append(to) or ("M", "C")), \
                 patch("playbook.send_rules", return_value={"cap": 99}), patch("playbook.can_send_now", return_value=True):
             outlook.tick(server, datetime.now(timezone.utc))
         self.assertEqual(len(sent), 1)
+
+    def test_a_reply_gets_an_answer_drafted_and_sent_under_their_message(self):
+        # Sir, 1 Dec: when they answer, the agent drafts our answer for approval; it goes in the same thread.
+        import ai_draft
+        import play_engine
+        item, lead = self.approved_r2_email()
+        m = self.mirah()
+        with closing(server.connect()) as db, db:
+            sellers.save(db, server.run, m["id"], {"state": "ready"})
+            server.run(db, "UPDATE growth_items SET state='done', label='First contact' WHERE id=?", (item["id"],))
+        now = datetime.now(timezone.utc)
+        self.sql("INSERT INTO pb_replies (id, seller_id, lead_id, sender, subject, preview, received_at, kind, created_at) VALUES ('their-msg', ?, ?, ?, 'RE: Steel on your next tower', 'Sounds good, can you share more?', ?, 'positive', ?)",
+                 (m["id"], lead["id"], lead["email"], now.isoformat(), now.isoformat()))
+        seen = []
+
+        def write(lead_, service, purpose, room, history, guidance, *rest):
+            seen.append((purpose, history, guidance))
+            return {"title": "anything", "body": "Dear S Reddy,\n\nThank you. Shall we speak on Thursday?\n\nKind regards,", "model": "m"}
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "g"}), patch.object(ai_draft, "write_draft", write), patch.object(server, "reserve_ai_draft", lambda **k: None):
+            n = play_engine.draft_replies(server, fetch=lambda r: "Sounds good, can you share more?\n\nOn Mon, Mirah wrote: old text")
+            self.assertEqual(n, 1)
+            self.assertEqual(play_engine.draft_replies(server, fetch=lambda r: "x"), 0)  # each reply is answered once
+        purpose, history, guidance = seen[0]
+        self.assertEqual((purpose, history[-1]["status"]), ("Reply", "their reply"))
+        self.assertIn("Write as Mirah Sen", guidance)
+        answer = self.sql("SELECT * FROM growth_items WHERE label='Reply'")[0]
+        self.assertEqual((answer["state"], answer["title"], answer["lead_id"]), ("pending", "Re: Steel on your next tower", lead["id"]))
+        # Approved and sent: a reply to their message, with it quoted underneath.
+        self.connect_mailbox(m["id"])
+        with closing(server.connect()) as db, db:
+            answer = growth.save_item(db, server.run, answer["id"], {"action": "approve", "revision": answer["revision"]})
+        outlook.queue(server, {"item_id": answer["id"], "revision": answer["revision"], "recipient": lead["email"], "timezone": "UTC", "permission_confirmed": True})
+        sent = []
+        with patch.object(outlook, "send_threaded", lambda token, to, subject, body, reply_to="", quote=False: sent.append((to, reply_to, quote)) or ("M", "C")), \
+                patch("playbook.can_send_now", return_value=True):
+            outlook.tick(server, datetime.now(timezone.utc))
+        self.assertEqual(sent, [(lead["email"], "their-msg", True)])
+
+    def test_no_answer_is_drafted_after_stop_or_when_the_seller_already_answered(self):
+        import play_engine
+        item, lead = self.approved_r2_email()
+        m = self.mirah()
+        self.sql("UPDATE growth_items SET state='done', label='First contact'")
+        now = datetime.now(timezone.utc)
+        for rid, kind, at in (("a", "positive", now - timedelta(hours=2)), ("b", "unsubscribe", now - timedelta(hours=1))):
+            self.sql("INSERT INTO pb_replies (id, seller_id, lead_id, sender, subject, preview, received_at, kind, created_at) VALUES (?, ?, ?, 'x', 'Re', 'p', ?, ?, '')",
+                     (rid, m["id"], lead["id"], at.isoformat(), kind))
+        calls = []
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "g"}), patch.object(server, "ai_draft_lead", lambda *a: calls.append(a) or {"id": 1}):
+            self.assertEqual(play_engine.draft_replies(server, fetch=lambda r: "t"), 0)  # their newest message says stop
+            self.sql("DELETE FROM pb_replies WHERE id='b'")
+            self.sql("INSERT INTO pb_answers (id, seller_id, lead_id, sent_at) VALUES ('ans', ?, ?, ?)", (m["id"], lead["id"], now.isoformat()))
+            self.assertEqual(play_engine.draft_replies(server, fetch=lambda r: "t"), 0)  # Mirah already answered in Outlook
+            self.sql("DELETE FROM pb_answers")
+            self.assertEqual(play_engine.draft_replies(server, fetch=lambda r: "t"), 1)
+            with closing(server.connect()) as db, db:
+                playbook_mod = __import__("playbook")
+                playbook_mod.set_rule(db, server.run, {"key": "reply_drafts", "on": False})
+            self.sql("DELETE FROM pb_reply_draft")
+            self.assertEqual(play_engine.draft_replies(server, fetch=lambda r: "t"), 0)  # switched off in Rules
 
     def test_replies_are_matched_sorted_and_bounces_pause_the_mailbox(self):
         item, lead = self.approved_r2_email()

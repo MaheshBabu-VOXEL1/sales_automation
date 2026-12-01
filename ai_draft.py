@@ -15,12 +15,18 @@ from urllib.parse import urlparse
 import knowledge
 from provider_search import DEFAULT_GEMINI_MODEL, GEMINI, ProviderError, gemini_config, gemini_json, DraftGenerationError, draft_failure
 
-PURPOSES = ("First contact", "Follow-up", "Last follow-up")
+PURPOSES = ("First contact", "Follow-up", "Last follow-up", "Reply")
 # Three emails, then stop (sir, 29 Nov): day 0, day 3 and day 7, all in one thread.
 SEQUENCE = {
     "First contact": "Plain text: no links, attachments or images. Open with one real thing about their company taken from the facts. ",
     "Follow-up": "This is a reply in the same thread as our first email: two or three short lines, one new useful point, then the same easy question. Do not introduce Voxel1 again. ",
     "Last follow-up": "This is the last email, a reply in the same thread: two short lines that close the loop politely, say we will not write again about this, and leave the door open. ",
+    # Sir, 1 Dec: when they answer, the agent drafts our answer for approval, in the same thread.
+    "Reply": ("This answers the person's reply, in the same thread; their reply is the last item of earlier_messages (status 'their reply'). "
+              "Answer exactly what they said or asked, in two to four short paragraphs. If they are interested, thank them and propose a short "
+              "call or a visit, asking which day this week or next suits them. If they ask a question, answer it using only Voxel1's facts; "
+              "if a fact is not given, say we will confirm it. If they say not now, thank them, respect it and ask when it would be better to "
+              "write again. Do not repeat the first email, do not introduce Voxel1 again, never invent prices, dates, people or results. "),
 }
 OFFER = {
     # From Voxel1's new website (voxel1-main-one.vercel.app), shared by the owner on 2026-10-31.
