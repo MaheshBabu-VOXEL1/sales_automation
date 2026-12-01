@@ -47,6 +47,12 @@ def _parts(at_utc, zone):
             "city": "" if zone == "Asia/Kolkata" else CITY.get(zone, zone), "ist": "" if zone == "Asia/Kolkata" else clock(ist) + (" " + ist.strftime("%a") if ist.date() != local.date() else "")}
 
 
+def _signed_by(body):
+    """The name under "Kind regards," in an email already handed to Outlook."""
+    after = body.split("Kind regards,")[-1].strip().splitlines() if "Kind regards," in body else []
+    return after[0].strip("* ") if after else ""
+
+
 def plans(db, run, now=None):
     """{item_id: {"body": the email as it will be sent, "when": words, "at": UTC ISO or "", "zone": tz}} for every email to
     a lead or client that is waiting, approved, queued or sent."""
@@ -80,11 +86,13 @@ def plans(db, run, now=None):
             country = (client or {}).get("country")
         if q and q["state"] in ("accepted", "sending", "uncertain"):
             body, zone = q["body"], q["timezone"]  # already handed to Outlook: exactly what went
+            seller = None
         else:
             seller = seller_of.get(r["lead_id"]) if r["lead_id"] is not None else sellers.default_seller(db, run)
             body = outlook.with_signature(db, run, r["body"], seller, sig(seller))
             zone = (q or {}).get("timezone") if q and q["state"] == "queued" else playbook.COUNTRY_TZ.get(str(country or "").strip().lower(), "")
-        plan = {"body": body, "zone": zone, "at": "", "when": "", "status": "", "tile": None}
+        plan = {"body": body, "zone": zone, "at": "", "when": "", "status": "", "tile": None,
+                "from": (seller or {}).get("name") or _signed_by(body)}
         if r["state"] == "done":
             sent = (q or {}).get("attempted_at") or r["updated_at"]
             plan["status"] = "Sent"

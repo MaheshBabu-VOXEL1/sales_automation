@@ -2747,3 +2747,19 @@ button.acc-top { cursor: pointer; }
 .acc-acts .acc-del { color: var(--x-muted, #71717a); font-weight: 500; }
 /* The STOP line as a footnote, as in the email (sir, 30 Nov). */
 .em-text small.em-optout { display: block; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--v-line, #e4e4e7); font-size: 11.5px; line-height: 16px; color: #8a8a8f; }
+
+/* An opened email (sir, 1 Dec: "you couldn't design this better"): one header (date, time, from, to), then the email on
+   its own sheet as it will look in their inbox. The row above keeps only the subject once it is open. */
+.pb-blk.em-blk.open > .pb-it .pb-rm small, .em-item.open .em-mid small { display: none; }
+.em-detail { display: grid; gap: 12px; margin-top: 6px; }
+.em-head { display: flex; align-items: flex-start; gap: 14px; }
+.em-head-t { display: grid; gap: 3px; min-width: 0; }
+.em-headline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.em-headline b { font-size: 15.5px; font-weight: 700; color: var(--v-ink, #18181b); }
+.em-head-t small { font-size: 13px; line-height: 18px; color: var(--v-muted, #71717a); }
+.em-head-t small b { font-weight: 600; color: var(--v-ink-2, #3f3f46); }
+.em-head-t .em-addr { color: var(--x-blue, #2563eb); overflow-wrap: anywhere; }
+.em-head .em-tile { margin-top: 2px; }
+.em-paper { padding: 16px 16px 14px; border: 1px solid var(--v-line, #e4e4e7); border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+.em-paper .em-text { font-size: 15px; line-height: 23px; color: var(--v-ink-2, #27272a); }
+.em-card .em-subj { margin: 14px 0 6px; }
