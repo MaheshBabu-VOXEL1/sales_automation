@@ -114,15 +114,80 @@ def write(server, play, ask=None):
     return {"subject": subject, "body": body}
 
 
+def approved_subject(db, run, code, service):
+    """The subject you already approved (sir, 1 Dec: "I already approved several emails with proper subject lines ... just give
+    same subject line for everything"): the one used most on this play's approved or sent first emails, else on the same
+    offering's; the person's company becomes {company}. None when you have approved none for this offering."""
+    import playbook
+    import subject_lab
+    plays = playbook.play_links(db, run).get("lead_plays", {})
+    never = subject_lab.banned(db, run)
+    rows = run(db, """SELECT g.title, g.lead_id, l.company, l.service FROM growth_items g LEFT JOIN leads l ON l.id=g.lead_id
+                      WHERE g.kind='outreach' AND g.channel='Email' AND g.label='First contact' AND g.state IN ('approved', 'done')
+                      AND g.title<>''""").fetchall()
+    mine, same = {}, {}
+    for r in rows:
+        title = str(r["title"]).strip()
+        company = subject_lab.short_company(r["company"])
+        if company and company.lower() in title.lower():
+            title = re.sub(re.escape(company), "{company}", title, flags=re.I)
+        if subject_lab.valid(title) or subject_lab.has_banned(title, never):
+            continue
+        if service != "rebar" and STEEL.search(title):
+            continue
+        if plays.get(str(r["lead_id"])) == code:
+            mine[title] = mine.get(title, 0) + 1
+        if r["service"] == service:
+            same[title] = same.get(title, 0) + 1
+    pick = mine or same
+    return max(pick, key=lambda t: (pick[t], -len(t))) if pick else None
+
+
+def rewrite_pending(db, run, code):
+    """Every first email still waiting on this play is made again from its format."""
+    for r in run(db, """SELECT g.id FROM growth_items g WHERE g.kind='outreach' AND g.channel='Email' AND g.label='First contact'
+                        AND g.state='pending' AND g.lead_id IN (SELECT lead_id FROM pb_lead_play WHERE play=?)""", (code,)).fetchall():
+        run(db, """INSERT INTO pb_rewrite (item_id, state, error, at, instruction) VALUES (?, 'queued', '', ?, '')
+                   ON CONFLICT(item_id) DO UPDATE SET state='queued', error='', at=excluded.at, instruction=''""", (r["id"], stamp()))
+
+
+def adopt(db, run, code, subject, body, service, by="agent"):
+    """The play's format, in use at once (sir, 1 Dec: no QC of subjects): the subject you approved before when there is one."""
+    subject = approved_subject(db, run, code, service) or subject
+    why = problems(subject, body, service)
+    if why:
+        raise ValueError(why)
+    store(db, run, code, subject, body, "approved", by)
+    rewrite_pending(db, run, code)
+
+
 def store(db, run, code, subject, body, status, by, note=""):
     run(db, """INSERT INTO pb_play_format (code, subject, body, status, by_, note, at) VALUES (?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(code) DO UPDATE SET subject=excluded.subject, body=excluded.body, status=excluded.status, by_=excluded.by_,
                note=excluded.note, at=excluded.at""", (code, subject, body, status, by, note, stamp()))
 
 
+def _once(db, run):
+    """Sir, 1 Dec: no more subject QC. Subject tests stop; each play's waiting format is put in use with the subject he
+    approved before; its waiting first emails are made again from it and then go without review. Runs once."""
+    import playbook
+    if not run(db, "INSERT INTO pb_migrations (key, at) VALUES ('one_subject_per_play', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        return
+    playbook.set_rule(db, run, {"key": "subject_tests", "on": False})
+    for f in [dict(r) for r in run(db, "SELECT * FROM pb_play_format WHERE status='draft'").fetchall()]:
+        play = next((p for p in playbook.plays(db, run) if p["code"] == f["code"]), None)
+        if play:
+            try:
+                adopt(db, run, f["code"], f["subject"], f["body"], playbook.OFFERING_SERVICE.get(play["offering"], ""))
+            except ValueError:
+                run(db, "DELETE FROM pb_play_format WHERE code=?", (f["code"],))  # written again, then put in use
+
+
 def tick(server, ask=None):
     """A running play without a format gets one written (one a round: each is an AI request)."""
     import playbook
+    with server.connect() as db:
+        _once(db, server.run)
     with server.connect() as db:
         have = {r["code"] for r in server.run(db, "SELECT code FROM pb_play_format").fetchall()}
         todo = [p for p in playbook.plays(db, server.run) if p["status"] == "live" and p["code"] not in have]
@@ -130,7 +195,7 @@ def tick(server, ask=None):
         try:
             f = write(server, p, ask)
             with server.connect() as db:
-                store(db, server.run, p["code"], f["subject"], f["body"], "draft", "agent")
+                adopt(db, server.run, p["code"], f["subject"], f["body"], playbook.OFFERING_SERVICE.get(p["offering"], ""))
             return 1
         except ValueError as exc:
             with server.connect() as db:  # kept with its reason; written again on the next round
@@ -162,11 +227,7 @@ def act(db, run, code, payload):
         raise ValueError(why)
     if action in ("approve", "save"):
         store(db, run, code, subject, body, "approved", "you" if action == "save" else (f or {}).get("by_", "agent"))
-        # Every first email still waiting on this play is made again from the format.
-        for r in run(db, """SELECT g.id FROM growth_items g WHERE g.kind='outreach' AND g.channel='Email' AND g.label='First contact'
-                            AND g.state='pending' AND g.lead_id IN (SELECT lead_id FROM pb_lead_play WHERE play=?)""", (code,)).fetchall():
-            run(db, """INSERT INTO pb_rewrite (item_id, state, error, at, instruction) VALUES (?, 'queued', '', ?, '')
-                       ON CONFLICT(item_id) DO UPDATE SET state='queued', error='', at=excluded.at, instruction=''""", (r["id"], stamp()))
+        rewrite_pending(db, run, code)
         return "approved"
     raise ValueError("Choose approve, save or redo.")
 

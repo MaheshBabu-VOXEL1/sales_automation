@@ -226,7 +226,7 @@ class SubjectLabTest(unittest.TestCase):
         self.assertEqual(email_format.tick(server, ask=lambda text: seen.append(text) or good), 1)
         self.assertIn("Study the owner's approved and sent first emails", seen[0])
         with closing(server.connect()) as db:
-            self.assertEqual(email_format.get(db, server.run, self.code)["status"], "draft")
+            self.assertEqual(email_format.get(db, server.run, self.code)["status"], "approved")  # in use at once: no subject QC (sir, 1 Dec)
         lead_id, item = self.lead_with_draft("f")
         with closing(server.connect()) as db, db:
             self.assertEqual(email_format.act(db, server.run, self.code, {"action": "approve"}), "approved")
@@ -239,6 +239,10 @@ class SubjectLabTest(unittest.TestCase):
         self.assertTrue(row["body"].startswith("Dear Ravi Kumarf,\n\nAs Project Director at Builder f"))
         self.assertIn("Would a free POC on one zone be of interest?", row["body"])
         self.assertEqual(self.run_sql("SELECT code FROM pb_format_use WHERE item_id=?", (item,))[0]["code"], self.code)
+        self.assertEqual(playbook.format_emails_go(server), 0)  # still queued to be written again: it waits
+        self.run_sql("UPDATE pb_rewrite SET state='done' WHERE item_id=?", (item,))
+        self.assertEqual(playbook.format_emails_go(server), 1)  # made from the format: approved without review
+        self.assertEqual(self.run_sql("SELECT state FROM growth_items WHERE id=?", (item,))[0]["state"], "approved")
 
     def test_events_take_their_dates_from_the_web_and_are_never_doubled(self):
         # Sir, 1 Dec: Cityscape Global showed twice, one in Dubai, both with dates already past.

@@ -2156,11 +2156,31 @@ def agent_approves_leads(server):
         return done
 
 
+def format_emails_go(server):
+    """A first email made from its play's format (your approved subject, the fixed body, one opening line the app checked)
+    is approved by itself (sir, 1 Dec: "if you're gonna ask me for QCing 30 more subjects, I'm gonna lose it")."""
+    import growth
+    with server.connect() as db:
+        rows = [dict(r) for r in server.run(db, """SELECT g.id, g.revision FROM growth_items g JOIN pb_format_use u ON u.item_id=g.id
+                    JOIN pb_play_format f ON f.code=u.code AND f.status='approved'
+                    WHERE g.kind='outreach' AND g.channel='Email' AND g.label='First contact' AND g.state='pending' AND g.body<>''
+                    AND NOT EXISTS (SELECT 1 FROM pb_rewrite w WHERE w.item_id=g.id AND w.state='queued')""").fetchall()]
+    done = 0
+    for r in rows:
+        try:
+            with server.connect() as db:
+                growth.save_item(db, server.run, r["id"], {"action": "approve", "revision": r["revision"]})
+            done += 1
+        except Exception:
+            continue  # a draft that breaks a rule stays for you
+    return done
+
+
 def auto_approve(server):
     """Channels you switched to 'no approval needed': their drafts are approved on their own."""
     import growth
     import own_posts
-    done = agent_approves_leads(server)
+    done = agent_approves_leads(server) + format_emails_go(server)
     with server.connect() as db:
         emails, updates, posts = (not rule(db, server.run, k)[0] for k in ("approve_emails", "approve_updates", "approve_posts"))
         client_items = {r["item_id"] for r in server.run(db, "SELECT item_id FROM pb_client_updates").fetchall()}
