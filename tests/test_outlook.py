@@ -105,6 +105,36 @@ class OutlookTest(unittest.TestCase):
             send.assert_not_called()
         self.assertEqual(self.sql("SELECT state FROM outlook_queue")[0]["state"], "cancelled")
 
+    def test_the_last_check_before_sending_fixes_a_bad_subject_and_a_bad_thread_is_not_continued(self):
+        # Sir, 1 Dec: "A shit subject went to a very important potential client" (AFCONS, "Hand made ... Group Company").
+        item, lead = self.approved(1)
+        long_name = "AFCONS Infrastructure Limited - A Shapoorji Pallonji Group Company"
+        self.sql("UPDATE leads SET company=? WHERE id=?", (long_name, lead["id"]))
+        self.sql("UPDATE growth_items SET title=?, label='First contact' WHERE id=?", (f"Hand made Bar Bending Schedules at {long_name}", item["id"]))
+        item = self.sql("SELECT * FROM growth_items WHERE id=?", (item["id"],))[0]
+        self.queue(item, lead)
+        self.sql("UPDATE outlook_queue SET subject=?", (f"Hand made Bar Bending Schedules at {long_name}",))
+        sent = []
+        with patch.object(outlook, "send_threaded", lambda token, to, subject, body, reply_to="", quote=False: sent.append((subject, reply_to)) or ("M1", "C1")):
+            outlook.tick(server, self.instant)
+        self.assertEqual(sent[0], ("Saving on structural steel", ""))  # "hand made" is ruled out: the approved subject went
+        with closing(server.connect()) as db:
+            self.assertEqual(outlook.safe_subject(db, server.run, f"Bar Bending Schedules for {long_name}", {"company": long_name}),
+                             "Bar Bending Schedules for AFCONS Infrastructure")
+            self.assertEqual(outlook.safe_subject(db, server.run, "Re: Steel at AFCONS Infrastructure Limited", {"company": long_name}),
+                             "Re: Steel at AFCONS Infrastructure")
+        # A first email that went with a bad subject is not replied to: the follow-up starts a fresh, clean email.
+        self.sql("UPDATE outlook_queue SET subject=?", (f"Hand made Bar Bending Schedules at {long_name}",))
+        with closing(server.connect()) as db, db:
+            follow = growth.save_item(db, server.run, None, {"service": "bim", "kind": "outreach", "title": "Re: Hand made Bar Bending Schedules", "body": "A short follow-up.",
+                                                             "channel": "Email", "label": "Follow-up", "lead_id": lead["id"]})
+            follow = growth.save_item(db, server.run, follow["id"], {"action": "approve", "revision": follow["revision"]})
+        self.queue(follow, lead)
+        from datetime import timedelta
+        with patch.object(outlook, "send_threaded", lambda token, to, subject, body, reply_to="", quote=False: sent.append((subject, reply_to)) or ("M2", "C2")):
+            outlook.tick(server, self.instant + timedelta(minutes=10))
+        self.assertEqual(sent[1], ("Saving on structural steel", ""))
+
     def test_nothing_automated_goes_from_the_main_mailbox(self):
         # Sir, 1 Dec: "If anything goes from my email, it's by my choice and manually done."
         item, lead = self.approved()

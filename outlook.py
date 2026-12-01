@@ -362,6 +362,38 @@ def send_threaded(token, recipient, subject, body, reply_to="", quote=False):
     return draft.get("id", ""), draft.get("conversationId", "")
 
 
+APPROVED_SUBJECT = "Saving on structural steel"
+
+
+def safe_subject(db, run, subject, lead=None):
+    """The subject as it may go out: the company name cut to how people say it, sentence case, and never a word the owner
+    ruled out (then the owner's approved subject is used, kept as a reply's "Re:" when it is one)."""
+    import subject_lab
+    company = ""
+    try:
+        company = (dict(lead) if lead is not None else {}).get("company") or ""
+    except (TypeError, ValueError):
+        company = ""
+    text = str(subject or "").strip()
+    reply = re.match(r"^\s*re:\s*", text, re.I)
+    core = text[reply.end():] if reply else text
+    core = subject_lab.clean(core, company)
+    if company:
+        # A long name written another way (e.g. "AFCONS Infrastructure Limited - A Shapoorji Pallonji Group Company").
+        short = subject_lab.short_company(company)
+        tail = company[len(short):] if company.lower().startswith(short.lower()) else ""
+        if tail.strip(" ,.-"):
+            core = core.replace(tail.strip(), "").replace(tail, "").strip(" ,.-") or core
+    if subject_lab.has_banned(core, subject_lab.banned(db, run)) or not core:
+        core = APPROVED_SUBJECT
+    return ("Re: " if reply else "") + core
+
+
+def _subject_ok(db, run, subject, lead_id):
+    lead = run(db, "SELECT company FROM leads WHERE id=?", (lead_id,)).fetchone()
+    return safe_subject(db, run, subject, lead) == str(subject or "").strip()
+
+
 def thread_of(db, run, job):
     """The first email sent to the same person from the same mailbox: a follow-up replies to it. Our answer to their
     reply replies to their message itself (it is in this seller's inbox)."""
@@ -376,8 +408,12 @@ def thread_of(db, run, job):
             row = None
         if row:
             return row["reply_id"]
-    row = run(db, """SELECT q.graph_id FROM outlook_queue q JOIN growth_items g ON g.id=q.item_id WHERE g.lead_id=? AND q.sender=? AND q.state='accepted'
+    row = run(db, """SELECT q.graph_id, q.subject FROM outlook_queue q JOIN growth_items g ON g.id=q.item_id WHERE g.lead_id=? AND q.sender=? AND q.state='accepted'
                      AND q.graph_id<>'' ORDER BY q.attempted_at LIMIT 1""", (item["lead_id"], job["sender"])).fetchone()
+    if row and not _subject_ok(db, run, row["subject"], item["lead_id"]):
+        # The first email went with a subject that breaks the owner's rules (sir, 1 Dec: AFCONS): the follow-up starts a
+        # fresh email with a clean subject instead of repeating "RE: <that subject>" to the same person.
+        return ""
     return row["graph_id"] if row else ""
 
 
@@ -524,6 +560,12 @@ def tick(api, instant=None):
             if fresh != job["body"]:
                 api.run(db, "UPDATE outlook_queue SET body=? WHERE id=?", (fresh, job["id"]))
                 job["body"] = fresh
+            # The last check before anything leaves (sir, 1 Dec: "a shit subject went to a very important potential
+            # client"): whoever wrote it, the subject goes with the company as people say it and without a word you ruled out.
+            subject = safe_subject(db, api.run, job["subject"], lead)
+            if subject != job["subject"]:
+                api.run(db, "UPDATE outlook_queue SET subject=? WHERE id=?", (subject, job["id"]))
+                job["subject"] = subject
         ids = ("", "")
         try:
             if sender == 1:
@@ -531,6 +573,8 @@ def tick(api, instant=None):
             else:
                 with closing(api.connect()) as db:
                     reply_to = thread_of(db, api.run, job)
+                if not reply_to and str(job["subject"]).lower().startswith("re:") and item["label"] in ("Follow-up", "Last follow-up"):
+                    job["subject"] = job["subject"][3:].strip()  # a fresh email, not a reply: no "Re:"
                 ids = send_threaded(token, job["recipient"], job["subject"], job["body"], reply_to, quote=item["label"] == "Reply")
         except Exception:
             with closing(api.connect()) as db, db:

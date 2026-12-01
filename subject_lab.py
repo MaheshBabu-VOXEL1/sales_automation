@@ -245,6 +245,8 @@ def clean(subject, company=""):
     full, short = str(company or "").strip(), short_company(company)
     if full and short and full != short:
         s = re.sub(re.escape(full), short, s, flags=re.I)
+        # The short name with a legal ending written another way ("AFCONS Infrastructure Limited") is cut too.
+        s = re.sub(re.escape(short) + r"\s*,?\s+(?:pvt\.?\s*ltd\.?|private\s+limited|limited|ltd\.?|llp)(?![\w])\.?", short, s, flags=re.I)
     return tidy(s)
 
 
