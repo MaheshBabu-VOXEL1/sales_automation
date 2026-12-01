@@ -53,7 +53,7 @@ class SubjectLabTest(unittest.TestCase):
         self.assertIsNone(subject_lab.render("A question for {first_name}", {"company": "Vajra"}))
         self.assertEqual(subject_lab.render("steel review for {company}'s new towers", {"company": "Aliens Group Pvt. Ltd."}),
                          "Steel review for Aliens Group's new towers")
-        self.assertEqual(subject_lab.render("bar bending schedules from your 3d model", {}), "Bar bending schedules from your 3D model")
+        self.assertEqual(subject_lab.render("bar bending schedules from your 3d model", {}), "Bar Bending Schedules from your 3D model")
         for name, short in (("Keerthi Estates Pvt Ltd.", "Keerthi Estates"), ("Rajapushpa Properties Pvt.Ltd.", "Rajapushpa Properties"),
                             ("Modi Builders Private Limited", "Modi Builders"), ("Om Sree Builders and Developers", "Om Sree Builders and Developers")):
             self.assertEqual(subject_lab.short_company(name), short)
@@ -72,13 +72,37 @@ class SubjectLabTest(unittest.TestCase):
         self.assertEqual(titles, {a: "Saving 3% steel at Builder a", b: "My own subject"})
         self.assertEqual(self.run_sql("SELECT template FROM pb_subject_variants")[0]["template"], "Saving 3% steel at {company}")
 
+    def test_bar_bending_schedules_keeps_its_capitals(self):
+        # Sir, 1 Dec: "Bar Bending Schedules ... use this type of caps for subjects and wherever the term is used".
+        self.assertEqual(subject_lab.tidy("bar bending schedules for {company}"), "Bar Bending Schedules for {company}")
+        self.assertEqual(subject_lab.valid("Bar Bending Schedules for {company}"), "")  # a name, not title case
+        self.assertTrue(subject_lab.valid("Steel Review For Every Single Tower"))
+        self.assertEqual(subject_lab.terms("accurate bar bending schedules before cutting"), "accurate Bar Bending Schedules before cutting")
+        _, item = self.lead_with_draft("t")
+        self.run_sql("UPDATE growth_items SET body='We produce accurate bar bending schedules.' WHERE id=?", (item,))
+        self.run_sql("DELETE FROM pb_migrations WHERE key='bbs_caps'")
+        server.init_db()
+        self.assertEqual(self.run_sql("SELECT body FROM growth_items WHERE id=?", (item,))[0]["body"], "We produce accurate Bar Bending Schedules.")
+
+    def test_the_agent_approves_emails_when_told(self):
+        # Sir, 1 Dec: "Approve all emails". A draft still being changed as he asked waits.
+        _, a = self.lead_with_draft("a1")
+        _, b = self.lead_with_draft("b1")
+        self.run_sql("INSERT INTO pb_rewrite (item_id, state, error, at, instruction) VALUES (?, 'queued', '', '', 'x')", (b,))
+        with closing(server.connect()) as db, db:
+            said = playbook._apply(db, server.run, [{"type": "approve_emails"}], set())
+        self.assertIn("approved 1 email", said[0])
+        self.assertIn("1 still being changed", said[0])
+        states = {r["id"]: r["state"] for r in self.run_sql("SELECT id, state FROM growth_items WHERE id IN (?, ?)", (a, b))}
+        self.assertEqual(states, {a: "approved", b: "pending"})
+
     def test_every_waiting_draft_is_corrected_once_at_start(self):
         lead_id, item = self.lead_with_draft("w")
         self.run_sql("UPDATE leads SET company='Keerthi Estates Pvt Ltd.' WHERE id=?", (lead_id,))
         self.run_sql("UPDATE growth_items SET title='bar bending schedules for keerthi estates pvt ltd.' WHERE id=?", (item,))
         self.run_sql("DELETE FROM pb_migrations WHERE key='subjects_sentence_case'")
         server.init_db()
-        self.assertEqual(self.run_sql("SELECT title FROM growth_items WHERE id=?", (item,))[0]["title"], "Bar bending schedules for Keerthi Estates")
+        self.assertEqual(self.run_sql("SELECT title FROM growth_items WHERE id=?", (item,))[0]["title"], "Bar Bending Schedules for Keerthi Estates")
 
     def test_the_subject_style_rule_reaches_every_writer(self):
         # Rules › Emails › Subject style goes to the subject tests' agent and the email writers, whatever the model.

@@ -57,14 +57,14 @@ STYLE = (
     "line: (1) only if the facts give a launch, project or news about them, one line congratulating them on it; otherwise leave "
     "this line out, never write a filler line about where they operate or what they do; (2) one plain industry fact that matters to "
     "them; (3) what Voxel1 does, in plain words a project or site person understands, for example '3D model', 'every reinforcement "
-    "bar', 'accurate bar bending schedules', 'on their mobile phones', never an unexplained term such as BIM on its own; "
+    "bar', 'accurate Bar Bending Schedules', 'on their mobile phones', never an unexplained term such as BIM on its own; "
     "(4) one easy question offering a free review of the steel in one selected zone of their project (never a whole tower or a typical floor: either can be most of the project); then 'Kind regards,'. Positive throughout: never "
     "warn or imply their project is at risk. Traditional business English, no exclamation marks, no buzzwords. "
-    "Industry facts you may use: steel wastage on high-rise sites typically runs 3-5% of structural steel; bar bending schedules "
-    "produced from a 3D model typically save around 3% of it.\n"
+    "Industry facts you may use: steel wastage on high-rise sites typically runs 3-5% of structural steel; Bar Bending Schedules "
+    "(always written 'Bar Bending Schedules', with capitals) produced from a 3D model typically save around 3% of it.\n"
     "Example:\nDear Ravi Kumar,\n\nCongratulations on the launch of Navanaami One.\n\nOn high-rise projects, steel wastage typically runs "
     "3-5% of structural steel.\n\nVoxel1 builds a 3D model of the building with every reinforcement bar placed in it, and produces "
-    "accurate bar bending schedules before cutting starts. Your site team can open the 3D model on their mobile phones through our "
+    "accurate Bar Bending Schedules before cutting starts. Your site team can open the 3D model on their mobile phones through our "
     "app.\n\nWould a free review of the steel in one selected zone of your project be of interest?\n\nKind regards,\n")
 # Sir approved this text word for word (29 Nov): for developers and contractors only the greeting changes, plus a
 # congratulation line when the facts give real news. Subject: 'Saving on structural steel'.
@@ -73,7 +73,7 @@ APPROVED = (
     "question, exactly as written, with nothing added (no progress tracking, no 'start to handover', no 'I build'). Change only "
     "the greeting to the contact's full name, and add the congratulation line only when the facts give a launch, project or news. "
     "The subject is exactly 'Saving on structural steel'. ")
-TOGETHER = ("a 3D model of the building with every reinforcement bar placed in it, accurate bar bending schedules before cutting "
+TOGETHER = ("a 3D model of the building with every reinforcement bar placed in it, accurate Bar Bending Schedules before cutting "
             "starts, and the 3D model on the site team's mobile phones through our app")
 # Follow-ups keep the same manner: 'Dear <first name> <last name>,', short paragraphs, positive, traditional, 'Kind regards,'.
 STYLE_REPLY = ("Open with 'Dear <first name> <last name>,' (never Mr or Ms, never 'Hello'), keep each paragraph to one or two short sentences separated by blank "
@@ -238,6 +238,7 @@ def revise_draft(lead, service, subject, body, instruction, rules="", max_words=
         raise DraftGenerationError("Gemini returned an empty draft; it was left as it was.")
     import subject_lab
     new_subject = subject_lab.clean(new_subject, (lead or {}).get("company"))  # the subject style holds whatever model wrote it
+    new_body = subject_lab.terms(new_body)
     broken = check_rules(new_subject, new_body)
     if not broken and words_before_optout(new_body) > max_words + 15:
         broken = f"it is longer than {max_words} words"
@@ -297,6 +298,7 @@ def write_draft(lead, service, purpose, room_notes="", history=(), guidance="", 
         raise DraftGenerationError("Gemini returned an empty draft; nothing was saved.")
     import subject_lab
     subject = subject_lab.clean(subject, (lead or {}).get("company"))  # the subject style holds whatever model wrote it
+    body = subject_lab.terms(body)
     broken = check_rules(subject, body)
     if not broken and words_before_optout(body) > max_words + 15:
         broken = f"it is longer than {max_words} words"

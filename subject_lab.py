@@ -27,7 +27,7 @@ SPAMMY = re.compile(r"\b(free|guarantee[d]?|act now|urgent|limited time|risk[- ]
 PRACTICE = """Established practice for B2B cold-email subject lines (use it, do not quote it):
 - Short: 2 to 7 words, under 45 characters; it is read on a phone, next to the sender's name.
 - Sentence case, like the owner's approved subject "Saving on structural steel": a capital first letter, names and
-  acronyms as written (3D, BBS, BIM), everything else small. Never all lowercase, never title case on every word.
+  acronyms as written (3D, BBS, BIM, Bar Bending Schedules), everything else small. Never all lowercase, never title case on every word.
 - It must read like one person writing to another, not a campaign: no exclamation marks,
   no prices, no "free", no "RE:" or "FW:" pretending to be a thread, no emojis, no clickbait.
 - Relevant and specific beats clever: the buyer's own situation (their project, their steel, their site), a concrete
@@ -62,12 +62,22 @@ def _on(db, run):
 
 # Sentence case (sir, 1 Dec: no all-lowercase subjects): these words are always written this way.
 ACRONYMS = {"3d": "3D", "bbs": "BBS", "bim": "BIM", "xim": "XIM", "rcc": "RCC"}
+# Names written with capitals wherever they appear (sir, 1 Dec: "Bar Bending Schedules ... use this type of caps").
+TERMS = ((re.compile(r"\bbar[ -]bending[ -]schedules\b", re.I), "Bar Bending Schedules"),
+         (re.compile(r"\bbar[ -]bending[ -]schedule\b", re.I), "Bar Bending Schedule"))
+
+
+def terms(text):
+    """Text with the named terms written as the owner writes them."""
+    for pattern, name in TERMS:
+        text = pattern.sub(name, str(text or ""))
+    return text
 LEGAL = re.compile(r"[\s,]*\b(pvt\.?\s*ltd\.?|private\s+limited|pvt\.?|ltd\.?|limited|llp|inc\.?|llc|co\.)\s*$", re.I)
 
 
 def tidy(text):
     """A subject in sentence case: capital first letter, known acronyms in capitals, the rest as written."""
-    t = re.sub(r"\b[A-Za-z0-9]+\b", lambda m: ACRONYMS.get(m.group(0).lower(), m.group(0)), str(text or "").strip())
+    t = re.sub(r"\b[A-Za-z0-9]+\b", lambda m: ACRONYMS.get(m.group(0).lower(), m.group(0)), terms(str(text or "").strip()))
     i = next((k for k, c in enumerate(t) if c.isalpha() or c == "{"), None)
     if i is not None and t[i].isalpha():
         t = t[:i] + t[i].upper() + t[i + 1:]
@@ -98,6 +108,10 @@ def valid(template):
     """Why a proposed subject line is refused, or ''."""
     t = str(template or "").strip()
     words = re.sub(r"\{(company|first_name)\}", "X", t).split()
+    plain = re.sub(r"\{(company|first_name)\}", "X", t)
+    for pattern, _ in TERMS:  # a named term's capitals are not title case
+        plain = pattern.sub("term", plain)
+    case_words = plain.split()
     if not t:
         return "empty"
     if len(re.sub(r"\{(company|first_name)\}", "Company", t)) > 60 or not 2 <= len(words) <= 9:
@@ -108,7 +122,7 @@ def valid(template):
         return "starts with a small letter"
     if re.search(r"\{(?!company\}|first_name\})[^}]*\}", t):
         return "unknown placeholder"
-    if sum(1 for w in words if w[:1].isupper()) > max(3, len(words) // 2 + 1) and not t.isupper():
+    if sum(1 for w in case_words[1:] if w[:1].isupper() and w.upper() not in {v.upper() for v in ACRONYMS.values()}) > max(2, len(case_words) // 2) and not t.isupper():
         return "title case on every word"
     return ""
 
