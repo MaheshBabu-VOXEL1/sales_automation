@@ -382,13 +382,47 @@ def search_play(server, code, want=None):
 
     # Named accounts: this play's own, and (for a team play) the named companies, looked up for this play's job titles
     # until someone from that company is on this play.
+    import lead_fit
     with closing(server.connect()) as db:
-        here = {str(r["company"]).strip().lower() for r in server.run(db, "SELECT l.company FROM leads l JOIN pb_lead_play p ON p.lead_id=l.id WHERE p.play=?", (code,)).fetchall()}
+        decided = lead_fit.email_list(db, server.run)
+        # A company counts as done only when someone you did not reject is on this play (sir, 1 Dec: after rejecting two
+        # people at VR, V1 never looked for anyone else there).
+        here = {str(r["company"]).strip().lower() for r in server.run(db, "SELECT l.company, l.contact_name FROM leads l JOIN pb_lead_play p ON p.lead_id=l.id WHERE p.play=?", (code,)).fetchall()
+                if decided.get(lead_fit.person_key(r["company"], r["contact_name"])) != "rejected"}
         owner = playbook.owner_play(db, server.run)
         named = [a[0] for a in (next((p for p in _plays_raw(db, server.run) if p["code"] == owner), {}).get("accounts_raw", []))] if owner and owner != code else []
-    accounts = [a for a in dict.fromkeys([a[0] for a in play["accounts_raw"]] + named) if a.strip().lower() not in here][:2]
+        # A company looked up in the last 14 days with nobody found is not asked again yet (each lookup costs).
+        since = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
+        empty = set()
+        for r in server.run(db, "SELECT steps FROM pb_search_runs WHERE play=? AND at>=?", (code, since)).fetchall():
+            for s in json.loads(r["steps"] or "[]"):
+                if str(s.get("label", "")).startswith("Named account: ") and not s.get("found"):
+                    empty.add(s["label"][len("Named account: "):].strip().lower())
+    is_owner = code == owner
+    todo = [a for a in dict.fromkeys([a[0] for a in play["accounts_raw"]] + named) if a.strip().lower() not in here]
+    accounts = [a for a in todo if a.strip().lower() not in empty][:want if is_owner else 2]
     for name in accounts:
         step(f"Named account: {name}", "account", {**base, "lookup_name": name, "keywords": "", "exclusions": ""}, 1, f"name:{code}")
+    if is_owner:
+        # The owner play only looks up the companies you named, by name; a search on its own words finds nobody (sir, 1 Dec).
+        note = ""
+        if not ids:
+            waiting = [a for a in todo if a.strip().lower() in empty]
+            done = len(play["accounts_raw"]) - len(todo)
+            note = ("Nobody new found" + (f" at {', '.join(accounts)}" if accounts else "") + ". "
+                    + (f"{done} of your {len(play['accounts_raw'])} named accounts already have someone on {code}. " if play["accounts_raw"] else "")
+                    + (f"{', '.join(waiting[:3])} had nobody last time and are asked again after 14 days. " if waiting else "")
+                    + "Add more companies in Playbook › Named accounts.")
+            if warnings:
+                note += " The database reported: " + str(warnings[0])[:120]
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO pb_search_runs (play, at, found, with_email, steps, note, lead_ids) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       (code, stamp(), len(ids), emails, json.dumps(steps), note, json.dumps(ids)))
+        try:
+            lead_fit.check(server, min(len(ids), 5))
+        except Exception:
+            pass
+        return {"play": code, "found": len(ids), "with_email": emails, "steps": steps, "note": note}
     if len(ids) < want:
         step("Search with the brief", "search", base, want - len(ids), f"play:{code}")
     if len(ids) < want and (b["size_min"] or b["size_max"]):

@@ -131,6 +131,28 @@ class PlayEngineTest(unittest.TestCase):
         self.assertEqual(out["found"], 0)
         self.assertIn("Singapore", out["note"])
 
+    def test_the_owner_play_only_looks_up_named_accounts(self):
+        # Sir, 1 Dec: V1's Search now found nothing; it searched its own name's words and skipped companies whose
+        # only person he had rejected.
+        with closing(server.connect()) as db, db:
+            for name in ("Navanaami", "VR Bharat", "Aparna"):
+                playbook.add_named_account(db, server.run, {"add": name})
+            code = playbook.owner_play(db, server.run)
+            nav = growth.add_company(db, server.run, {"service": "rebar", "company": "Navanaami", "contact_name": "Naveen G", "email": "n@nav.in"}, server.log_event)
+            vr = growth.add_company(db, server.run, {"service": "rebar", "company": "VR Bharat", "contact_name": "L N", "email": "l@vr.in"}, server.log_event)
+            play_engine.link(db, server.run, nav["id"], code, "account")
+            play_engine.link(db, server.run, vr["id"], code, "account")
+            lead_fit.decide(db, server.run, {"person": lead_fit.person_key("VR Bharat", "L N"), "decision": "rejected"})
+        discover, calls = self.fake_discover([])
+        env = {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}
+        with patch.dict(os.environ, env), patch.object(provider_search, "discover", discover), patch.object(lead_fit, "check", lambda *a: 0):
+            out = play_engine.search_play(server, code, want=5)
+            self.assertEqual([c.get("lookup_name") for c in calls], ["VR Bharat", "Aparna"])  # by name only, no search on its own words
+            self.assertIn("1 of your 3 named accounts already have someone", out["note"])
+            again = play_engine.search_play(server, code, want=5)
+        self.assertEqual(len(calls), 2)  # nobody found 14 days ago: not asked again yet
+        self.assertIn("asked again after 14 days", again["note"])
+
     def test_named_accounts_are_looked_up_by_name_first(self):
         with closing(server.connect()) as db, db:
             playbook.account_action(db, server.run, "R2", {"add": "G R Infraprojects"})
