@@ -9,6 +9,8 @@ import re
 from datetime import datetime, timezone
 
 WORDS = (250, 700)
+SITE = "https://voxel1.com/answers/"  # where the website puts each approved page (sir, 1 Dec: published on voxel1.com by itself)
+CHECKER = "Voxel1-GrowthEngine/1.0 (+https://voxel1-growthengine.vercel.app)"  # the site lets this reader in to confirm a page is up
 
 
 def stamp():
@@ -18,11 +20,86 @@ def stamp():
 def init(db, run):
     import playbook
     for column, kind in (("question_id", "BIGINT NOT NULL DEFAULT 0"), ("body", "TEXT NOT NULL DEFAULT ''"), ("play", "TEXT NOT NULL DEFAULT ''"),
-                         ("by_", "TEXT NOT NULL DEFAULT ''")):
+                         ("by_", "TEXT NOT NULL DEFAULT ''"), ("slug", "TEXT NOT NULL DEFAULT ''"), ("updated_at", "TEXT NOT NULL DEFAULT ''"),
+                         ("checked_at", "TEXT NOT NULL DEFAULT ''")):
         if os.environ.get("DATABASE_URL"):
             run(db, f"ALTER TABLE pb_pages ADD COLUMN IF NOT EXISTS {column} {kind}")
         elif not playbook._has_column(db, run, "pb_pages", column):
             run(db, f"ALTER TABLE pb_pages ADD COLUMN {column} {kind}")
+
+
+def slug_of(title):
+    words = re.sub(r"[^a-z0-9]+", " ", str(title).lower()).split()
+    return "-".join(w for w in words if w not in ("a", "an", "the", "of", "for", "and", "in", "to", "who", "which", "what", "do", "does", "can"))[:70].strip("-") or "page"
+
+
+def _slug(db, run, page_id, title):
+    base, n = slug_of(title), 1
+    slug = base
+    while run(db, "SELECT 1 AS t FROM pb_pages WHERE slug=? AND id<>?", (slug, page_id)).fetchone():
+        n += 1
+        slug = f"{base}-{n}"
+    return slug
+
+
+def markdown(title, body):
+    """The page as Markdown for the website: short standalone lines become headings, short questions sub-headings."""
+    out = [f"# {title}"]
+    for block in re.split(r"\n\s*\n", body.strip()):
+        lines = block.strip().split("\n")
+        head = lines[0].strip()
+        if len(lines) > 1 and len(head) <= 90 and not head.endswith((".", ",", ";")):
+            out.append(("### " if head.endswith("?") else "## ") + head)
+            out.append("\n".join(l.strip() for l in lines[1:]))
+        elif len(lines) == 1 and len(head) <= 90 and not head.endswith((".", ",", ";", ":")):
+            out.append(("### " if head.endswith("?") else "## ") + head)
+        else:
+            out.append("\n".join(l.strip() for l in lines))
+    return "\n\n".join(out) + "\n"
+
+
+def feed(db, run):
+    """Approved answer pages for the website to publish (GET /api/public/answers.json, no sign-in: the pages are public)."""
+    init(db, run)
+    pages = []
+    for r in run(db, "SELECT * FROM pb_pages WHERE status IN ('Ready to publish', 'Live') AND body<>'' ORDER BY id").fetchall():
+        q = run(db, "SELECT text FROM pb_questions WHERE id=?", (r["question_id"],)).fetchone()
+        first = re.split(r"(?<=[.!?])\s", r["body"].strip(), maxsplit=2)
+        pages.append({"slug": r["slug"], "url": SITE + r["slug"], "title": r["title"], "question": q["text"] if q else "",
+                      "description": " ".join(first[:2])[:300], "markdown": markdown(r["title"], r["body"]), "text": r["body"],
+                      "play": r["play"], "status": r["status"], "updated_at": r["updated_at"] or r["created_at"]})
+    return {"site": SITE, "pages": pages}
+
+
+def check_live(server, fetch=None, now=None):
+    """Every 30 minutes, an approved page not yet seen on the site is looked for at voxel1.com/answers/<slug>.md; once it
+    is there with its title, it is Live (sir, 1 Dec: "make sure it goes live")."""
+    from datetime import timedelta
+    now = now or datetime.now(timezone.utc)
+    with server.connect() as db:
+        init(db, server.run)
+        due = [dict(r) for r in server.run(db, "SELECT id, slug, title, checked_at FROM pb_pages WHERE status='Ready to publish' AND slug<>''").fetchall()
+               if (r["checked_at"] or "") < (now - timedelta(minutes=30)).isoformat()]
+    if fetch is None:
+        import urllib.request
+
+        def fetch(url):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": CHECKER, "Accept": "text/markdown, text/plain, */*"}), timeout=15) as r:
+                    return r.status, r.read(200000).decode("utf-8", "replace")
+            except Exception:
+                return 0, ""
+    done = 0
+    for p in due[:5]:
+        status, text = fetch(SITE + p["slug"] + ".md")
+        live = status == 200 and p["title"].strip().lower()[:60] in text.lower()
+        with server.connect() as db:
+            if live:
+                server.run(db, "UPDATE pb_pages SET status='Live', url=?, checked_at=? WHERE id=?", (SITE + p["slug"], now.isoformat(), p["id"]))
+                done += 1
+            else:
+                server.run(db, "UPDATE pb_pages SET checked_at=? WHERE id=?", (now.isoformat(), p["id"]))
+    return done
 
 
 def problems(title, body, rivals=()):
@@ -112,13 +189,14 @@ def act(db, run, page_id, payload):
         raise ValueError("Page not found.")
     action = payload.get("action")
     if action == "approve":
-        run(db, "UPDATE pb_pages SET status='Ready to publish' WHERE id=?", (page["id"],))
+        run(db, "UPDATE pb_pages SET status='Ready to publish', slug=?, updated_at=? WHERE id=?", (_slug(db, run, page["id"], page["title"]), stamp(), page["id"]))
     elif action == "save":
         title, body = str(payload.get("title") or "").strip(), str(payload.get("body") or "").strip()
         bad = problems(title, body)
         if bad:
             raise ValueError("Not saved: " + "; ".join(bad) + ".")
-        run(db, "UPDATE pb_pages SET title=?, body=?, status='Ready to publish' WHERE id=?", (title, body, page["id"]))
+        run(db, "UPDATE pb_pages SET title=?, body=?, status='Ready to publish', slug=?, updated_at=?, checked_at='' WHERE id=?",
+            (title, body, page["slug"] or _slug(db, run, page["id"], title), stamp(), page["id"]))
     elif action == "live":
         url = str(payload.get("url") or "").strip()
         if not re.fullmatch(r"https?://\S+", url):

@@ -52,6 +52,29 @@ class AeoPagesTest(unittest.TestCase):
             aeo_pages.act(db, server.run, page["id"], {"action": "live", "url": "https://www.voxel1.com/precast"})
         self.assertEqual(self.pages()[0]["status"], "Live")
 
+    def test_an_approved_page_is_in_the_sites_feed_and_turns_live_once_seen_there(self):
+        aeo_pages.tick(server, ask=lambda prompt: {"title": "Precast rebar detailing in India", "body": BODY})
+        page = self.pages()[0]
+        with closing(server.connect()) as db:
+            self.assertEqual(aeo_pages.feed(db, server.run)["pages"], [])  # not approved yet: not public
+        with closing(server.connect()) as db, db:
+            aeo_pages.act(db, server.run, page["id"], {"action": "approve"})
+        with closing(server.connect()) as db:
+            out = aeo_pages.feed(db, server.run)["pages"][0]
+        self.assertEqual(out["url"], "https://voxel1.com/answers/precast-rebar-detailing-india")
+        self.assertTrue(out["markdown"].startswith("# Precast rebar detailing in India"))
+        self.assertEqual(aeo_pages.check_live(server, fetch=lambda url: (404, "")), 0)
+        self.assertEqual(self.pages()[0]["status"], "Ready to publish")
+        self.sql_clear_checked()
+        seen = []
+        self.assertEqual(aeo_pages.check_live(server, fetch=lambda url: seen.append(url) or (200, out["markdown"])), 1)
+        self.assertEqual(seen, ["https://voxel1.com/answers/precast-rebar-detailing-india.md"])
+        self.assertEqual((self.pages()[0]["status"], self.pages()[0]["url"]), ("Live", "https://voxel1.com/answers/precast-rebar-detailing-india"))
+
+    def sql_clear_checked(self):
+        with closing(server.connect()) as db, db:
+            server.run(db, "UPDATE pb_pages SET checked_at=''")
+
     def test_a_page_naming_a_rival_or_missing_voxel1_is_not_kept(self):
         self.assertEqual(aeo_pages.tick(server, ask=lambda prompt: {"title": "T", "body": BODY + " Unlike Neilsoft."}), 0)
         self.assertEqual(aeo_pages.tick(server, ask=lambda prompt: {"title": "T", "body": BODY.replace("Voxel1", "We")}), 0)
