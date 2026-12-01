@@ -37,7 +37,8 @@ def init(db, run):
         attempted_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
     # Which mailbox: 1 is the main mailbox; a seller's is sellers.ACCOUNT_BASE + their id (sir, 28 Nov).
     for table, column, kind in (("outlook_queue", "sender", "BIGINT NOT NULL DEFAULT 1"), ("outlook_states", "account", "BIGINT NOT NULL DEFAULT 1"),
-                                ("outlook_queue", "graph_id", "TEXT NOT NULL DEFAULT ''"), ("outlook_queue", "conversation_id", "TEXT NOT NULL DEFAULT ''")):
+                                ("outlook_queue", "graph_id", "TEXT NOT NULL DEFAULT ''"), ("outlook_queue", "conversation_id", "TEXT NOT NULL DEFAULT ''"),
+                                ("outlook_account", "auth_error", "TEXT NOT NULL DEFAULT ''")):
         if os.environ.get("DATABASE_URL"):
             run(db, f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {kind}")
         elif column not in [c[1] for c in run(db, f"PRAGMA table_info({table})").fetchall()]:
@@ -100,8 +101,16 @@ def http(url, *, form=None, token=None, data=None, method=None, extra=None):
             content = response.read()
             return response.status, json.loads(content) if content else {}
     except urllib.error.HTTPError as exc:
-        # Never expose provider responses containing credentials, codes, or messages.
-        raise ValueError(f"Microsoft request failed (HTTP {exc.code}). Check account permissions and reconnect if needed.") from None
+        # Never expose provider responses containing credentials, codes, or messages; only Microsoft's error name and code.
+        code = ""
+        try:
+            data = json.loads(exc.read() or b"{}")
+            name = re.sub(r"[^a-z_]", "", str(data.get("error") if isinstance(data.get("error"), str) else (data.get("error") or {}).get("code", "")).lower())[:40]
+            nums = [str(n) for n in (data.get("error_codes") or []) if str(n).isdigit()][:2]
+            code = ", ".join([name] + [f"AADSTS{n}" for n in nums] if name else [f"AADSTS{n}" for n in nums])
+        except Exception:
+            pass
+        raise ValueError(f"Microsoft request failed (HTTP {exc.code}{': ' + code if code else ''}). Check account permissions and reconnect if needed.") from None
     except (OSError, ValueError):
         raise RuntimeError("Microsoft response was unavailable. Check Sent Items before retrying a send.") from None
 
@@ -145,8 +154,12 @@ def callback(api, query, browser):
     tokens["expires_at"] = time.time() + int(tokens.get("expires_in", 3600))
     encrypted = cipher().encrypt(json.dumps(tokens).encode()).decode()
     with LOCK, closing(api.connect()) as db, db:
-        api.run(db, """INSERT INTO outlook_account (id, email, tokens, tested) VALUES (?, ?, ?, 0)
-            ON CONFLICT(id) DO UPDATE SET email=excluded.email, tokens=excluded.tokens, tested=0""", (account, email, encrypted))
+        reconnect = api.run(db, "SELECT tested FROM outlook_account WHERE id=? AND email=?", (account, email)).fetchone()
+        # Signing the same mailbox in again keeps its tested state, so emails held by an expired sign-in go out at once.
+        api.run(db, """INSERT INTO outlook_account (id, email, tokens, tested) VALUES (?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET email=excluded.email, tokens=excluded.tokens, tested=excluded.tested, auth_error=''""",
+                (account, email, encrypted, int(bool(reconnect and reconnect["tested"]))))
+        api.run(db, "UPDATE outlook_queue SET result='' WHERE sender=? AND state='queued'", (account,))
         growth.event(db, api.run, "global", None, None, "outlook_connected", {"sender": email})
 
 
@@ -163,13 +176,19 @@ def access_token(api, account=1):
         except Exception:
             raise ValueError("Stored Outlook connection cannot be decrypted. Restore its encryption key or reconnect.") from None
         if tokens.get("expires_at", 0) < time.time() + 90:
-            _, fresh = http(settings() + "/token", form={"client_id": os.environ["OUTLOOK_CLIENT_ID"],
-                "client_secret": os.environ["OUTLOOK_CLIENT_SECRET"], "grant_type": "refresh_token",
-                "refresh_token": tokens["refresh_token"], "scope": scopes})
+            try:
+                _, fresh = http(settings() + "/token", form={"client_id": os.environ["OUTLOOK_CLIENT_ID"],
+                    "client_secret": os.environ["OUTLOOK_CLIENT_SECRET"], "grant_type": "refresh_token",
+                    "refresh_token": tokens["refresh_token"], "scope": scopes})
+            except ValueError as exc:
+                # Sir, 1 Dec: Mirah's renewal failed after a password change and nothing said so. It shows on her card now.
+                with closing(api.connect()) as db, db:
+                    api.run(db, "UPDATE outlook_account SET auth_error=? WHERE id=?", (str(exc)[:300], int(account)))
+                raise
             tokens.update(fresh)
             tokens["expires_at"] = time.time() + int(fresh.get("expires_in", 3600))
             with closing(api.connect()) as db, db:
-                api.run(db, "UPDATE outlook_account SET tokens=? WHERE id=?", (cipher().encrypt(json.dumps(tokens).encode()).decode(), int(account)))
+                api.run(db, "UPDATE outlook_account SET tokens=?, auth_error='' WHERE id=?", (cipher().encrypt(json.dumps(tokens).encode()).decode(), int(account)))
         return tokens["access_token"]
 
 
@@ -432,7 +451,10 @@ def tick(api, instant=None):
             token = access_token(api, sender)
         except (ValueError, RuntimeError):
             with closing(api.connect()) as db, db:
-                api.run(db, "UPDATE outlook_queue SET result='Outlook authorization needs attention. Reconnect and test the mailbox.' WHERE state='queued' AND sender=?", (sender,))
+                import sellers as _s
+                who = (_s.get(db, api.run, _s.seller_of_account(sender)) or {}).get("name", "This mailbox") if sender != 1 else "The main mailbox"
+                api.run(db, "UPDATE outlook_queue SET result=? WHERE state='queued' AND sender=?",
+                        (f"Waits: {who}'s Outlook sign-in has expired; it goes out as soon as {who.split()[0]} signs in again", sender))
             continue
         with LOCK, closing(api.connect()) as db, db:
             if growth.is_paused(db, api.run, job["service"]):

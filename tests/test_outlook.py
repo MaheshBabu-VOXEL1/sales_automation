@@ -238,7 +238,7 @@ class OutlookTest(unittest.TestCase):
             outlook.callback(server, query, browser)
         stored = self.sql("SELECT * FROM outlook_account")[0]
         self.assertNotIn("new-refresh", stored["tokens"])
-        self.assertEqual(stored["tested"], 0)
+        self.assertEqual(stored["tested"], 1)  # the same mailbox signed in again keeps its test (sir, 1 Dec: held emails go at once)
         self.assertEqual(outlook.access_token(server), "new-access")
         with closing(server.connect()) as db:
             public = outlook.status(db, server.run)

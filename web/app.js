@@ -1131,7 +1131,8 @@ function emTheirs(i) {
   const when = new Date(r.received_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
   return `<div class="em-theirs"><small>Their reply · ${esc(when)}</small><p>${esc(r.preview || r.subject || "")}</p></div>`;
 }
-const emShortWhen = (i) => { const t = emPlan(i)?.tile; if (!t) return [emWhen(i).split(" · ")[0], emWhen(i).split(" · ")[1] || ""];
+const emShortWhen = (i) => { const p = emPlan(i), t = p?.tile; if (!t && p?.when) return [p.when.replace(/^(Waits|Not sent|Sending is stopped): /, (m, k) => k === "Waits" ? "Waiting: " : m)];
+  if (!t) return [i.state === "pending" ? "Sends once you approve" : "Not scheduled yet"];
   return [`${t.weekday} ${t.day} ${t.month}`, `${t.time}${t.city ? " " + t.city : " IST"}`]; };
 const emWhen = (i) => { if (!i.due) return "No time set"; const d = new Date(`${i.due}T${i.due_time || "10:00"}:00+05:30`);
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -3233,7 +3234,7 @@ const pxInitials = (n) => String(n || "?").split(/\s+/).filter(Boolean).slice(0,
 function pxStatePill(s) {
   return s.state === "ready" ? `<span class="px-pill ok">Sending · ${s.cap_today} a day</span>` : s.state === "paused" ? `<span class="px-pill warn">Paused</span>` : `<span class="px-pill run">Warming up</span>`;
 }
-const pxMailState = (s) => !s.connected ? "Mailbox not connected" : !s.tested ? "Mailbox connected · test needed" : "Mailbox connected";
+const pxMailState = (s) => s.connected && s.auth_error ? "Sign-in expired: nothing goes out" : !s.connected ? "Mailbox not connected" : !s.tested ? "Mailbox connected · test needed" : "Mailbox connected";
 function pxField(id, label, value, attrs = "", hint = "") {
   return `<label class="px-field" for="${id}"><span>${label}</span><input id="${id}" name="${id.replace(/^tm-/, "")}" value="${esc(value || "")}" autocomplete="off" ${attrs}>${hint ? `<small>${hint}</small>` : ""}</label>`;
 }
@@ -3278,7 +3279,10 @@ function teamPage() {
 function personPage(s, plays, owned, team) {
   const o = S.growth.outlook || { missing: [] }, first = s.name.split(" ")[0], names = Object.fromEntries(team.map((x) => [x.id, x.name.split(" ")[0]]));
   const ask = S.teamConfirm;
-  const action = !s.connected
+  const action = s.connected && s.auth_error
+    ? `<button type="button" class="px-btn pri" data-act="seller-connect" data-id="${s.id}" ${o.missing.length ? "disabled" : ""}>Sign in again</button>
+       <p class="px-hint px-warnline">${esc(first)}'s Outlook sign-in has expired (usually after a password change), so nothing goes out from ${esc(s.email)}. ${esc(first)} signs in once on Microsoft's page; every waiting email then goes out on its own.</p>`
+    : !s.connected
     ? `<button type="button" class="px-btn pri" data-act="seller-connect" data-id="${s.id}" ${o.missing.length ? "disabled" : ""}>Connect mailbox</button>
        <p class="px-hint">${o.missing.length ? "Your Microsoft 365 admin has to add the app keys on the server first." : `${esc(first)} signs in on Microsoft's page with ${esc(s.email)} and its password. Growth Engine never sees or stores the password.`}</p>`
     : !s.tested ? `<button type="button" class="px-btn pri" data-act="seller-test" data-id="${s.id}" data-busy="Sending…">Send test email</button><p class="px-hint">One email to ${esc(s.email)} confirms sending works.</p>`

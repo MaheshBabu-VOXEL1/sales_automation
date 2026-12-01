@@ -188,6 +188,34 @@ class SellersTest(unittest.TestCase):
             outlook.tick(server, datetime.now(timezone.utc))
         self.assertEqual(len(sent), 1)
 
+    def test_an_expired_sign_in_is_shown_and_the_emails_go_once_it_works_again(self):
+        # Sir, 1 Dec: nothing went out; Mirah's Outlook renewal was refused (a password change) and the app only said
+        # "authorization needs attention".
+        item, lead = self.approved_r2_email()
+        m = self.mirah()
+        with closing(server.connect()) as db, db:
+            sellers.save(db, server.run, m["id"], {"state": "ready"})
+        tokens = outlook.cipher().encrypt(json.dumps({"access_token": "old", "refresh_token": "r", "expires_at": time.time() - 10}).encode()).decode()
+        self.sql("INSERT INTO outlook_account (id, email, tokens, tested) VALUES (?, 'mirah.s@voxel1.ai', ?, 1)", (sellers.account_of(m["id"]), tokens))
+        outlook.queue(server, {"item_id": item["id"], "revision": item["revision"], "recipient": lead["email"], "timezone": "UTC", "permission_confirmed": True})
+
+        def refused(*a, **k):
+            raise ValueError("Microsoft request failed (HTTP 400: invalid_grant, AADSTS50173). Check account permissions and reconnect if needed.")
+        with patch.object(outlook, "http", refused), patch("playbook.can_send_now", return_value=True):
+            outlook.tick(server, datetime.now(timezone.utc))
+        with closing(server.connect()) as db:
+            card = next(s for s in sellers.overview(db, server.run) if s["id"] == m["id"])
+        self.assertIn("AADSTS50173", card["auth_error"])
+        self.assertIn("Mirah Sen's Outlook sign-in has expired", self.sql("SELECT result FROM outlook_queue")[0]["result"])
+        sent = []
+        with patch.object(outlook, "http", lambda *a, **k: (200, {"access_token": "new", "refresh_token": "r2", "expires_in": 3600})), \
+                patch.object(outlook, "send_threaded", lambda token, to, subject, body, reply_to="", quote=False: sent.append(to) or ("M", "C")), \
+                patch("playbook.can_send_now", return_value=True):
+            outlook.tick(server, datetime.now(timezone.utc))
+        self.assertEqual(sent, [lead["email"]])
+        with closing(server.connect()) as db:
+            self.assertEqual(next(s for s in sellers.overview(db, server.run) if s["id"] == m["id"])["auth_error"], "")
+
     def test_a_reply_gets_an_answer_drafted_and_sent_under_their_message(self):
         # Sir, 1 Dec: when they answer, the agent drafts our answer for approval; it goes in the same thread.
         import ai_draft

@@ -276,7 +276,7 @@ def sent_today(db, run, seller_id, day=None):
 def overview(db, run):
     """For the app: each seller, their mailbox state, today's sending, replies and bounces, and their plays."""
     try:
-        accounts = {r["id"]: dict(r) for r in run(db, "SELECT id, email, tested FROM outlook_account WHERE id>?", (ACCOUNT_BASE,)).fetchall()}
+        accounts = {r["id"]: dict(r) for r in run(db, "SELECT id, email, tested, auth_error FROM outlook_account WHERE id>?", (ACCOUNT_BASE,)).fetchall()}
     except Exception:
         accounts = {}
     week = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
@@ -295,7 +295,7 @@ def overview(db, run):
                 counts[x["kind"] if x["kind"] in counts else "other"] += 1
         out.append({"id": s["id"], "name": s["name"], "email": s["email"], "title": s["title"], "phone": s["phone"], "linkedin": s["linkedin"],
                     "signature": _signature(db, run, s), "state": s["state"], "note": s["note"], "ready_at": s["ready_at"], "daily_max": s["daily_max"],
-                    "connected": bool(acct), "tested": bool(acct and acct["tested"]), "cap_today": cap_today(s), "sent_today": sent_today(db, run, s["id"]),
+                    "connected": bool(acct), "tested": bool(acct and acct["tested"]), "auth_error": (acct or {}).get("auth_error") or "", "cap_today": cap_today(s), "sent_today": sent_today(db, run, s["id"]),
                     "sent_7d": sent7, "replies_7d": counts, "bounces_7d": bounces, "plays": sorted(c for c, sid in plays.items() if sid == s["id"])})
     return out
 
