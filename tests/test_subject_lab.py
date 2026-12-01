@@ -100,6 +100,19 @@ class SubjectLabTest(unittest.TestCase):
         self.assertEqual(self.run_sql("SELECT title FROM growth_items WHERE id=?", (item,))[0]["title"], right)
         self.assertEqual(self.run_sql("SELECT subject, state FROM outlook_queue WHERE id='q'")[0], {"subject": right, "state": "queued"})
 
+    def test_an_agent_edit_never_loses_the_company_in_the_subject(self):
+        # Sir, 1 Dec: "If your AI wrote a shit subject line, it's not my problem to fix."
+        import ai_draft
+        lead_id, item = self.lead_with_draft("e")
+        self.run_sql("UPDATE leads SET company='Aliens Group Pvt. Ltd.' WHERE id=?", (lead_id,))
+        self.run_sql("UPDATE growth_items SET title='Steel review for Aliens Group''s new towers' WHERE id=?", (item,))
+        bad = {"title": "Steel review for Bar Bending Schedules", "body": "Dear X,\n\nText.\n\nKind regards,"}
+        with patch.object(ai_draft, "revise_draft", lambda *a, **k: dict(bad)), patch.object(server, "reserve_ai_draft", lambda **k: None):
+            server.edit_draft(item, "Write Bar Bending Schedules with capitals")
+            self.assertEqual(self.run_sql("SELECT title FROM growth_items WHERE id=?", (item,))[0]["title"], "Steel review for Aliens Group's new towers")
+            server.edit_draft(item, "Make the body shorter")  # not about the subject: it stays
+            self.assertEqual(self.run_sql("SELECT title FROM growth_items WHERE id=?", (item,))[0]["title"], "Steel review for Aliens Group's new towers")
+
     def test_the_agent_approves_emails_when_told(self):
         # Sir, 1 Dec: "Approve all emails". A draft still being changed as he asked waits.
         _, a = self.lead_with_draft("a1")

@@ -578,6 +578,14 @@ def edit_draft(item_id: int, instruction: str) -> dict:
         rules_text, max_words = playbook.writer_rules(db, run, "Email writer"), playbook.rule_int(db, run, "email_words", 150)
     reserve_ai_draft()
     draft = ai_draft.revise_draft(dict(lead) if lead else {}, item["service"], item["title"], item["body"], instruction, rules_text, max_words)
+    # Sir, 1 Dec: an edit about capitals turned "Steel review for Aliens Group's new towers" into "Steel review for Bar
+    # Bending Schedules". The subject only changes when the instruction is about it, and never loses the company it named.
+    import subject_lab
+    company = dict(lead).get("company", "") if lead else ""
+    short = subject_lab.short_company(company).lower()
+    about_subject = __import__("re").search(r"subject|title|heading|re:|caps|capital", instruction, __import__("re").I)
+    if not about_subject or (short and short in str(item["title"]).lower() and short not in draft["title"].lower()):
+        draft["title"] = subject_lab.clean(item["title"], company)
     with connect() as db:
         changed = run(db, "UPDATE growth_items SET title=?, body=?, revision=revision+1, updated_at=? WHERE id=? AND state='pending'",
                       (draft["title"], draft["body"], now(), item_id))
