@@ -210,6 +210,58 @@ class SubjectLabTest(unittest.TestCase):
         self.assertEqual(self.run_sql("SELECT state FROM outlook_queue WHERE id='qo'")[0]["state"], "cancelled")
         self.assertEqual(self.run_sql("SELECT state FROM pb_rewrite WHERE item_id=?", (item,))[0]["state"], "queued")
 
+    def test_a_plays_format_is_written_approved_once_and_each_email_only_gets_its_opening_line(self):
+        # Sir, 1 Dec: "build the required formats for each play ... I'm having to read everything carefully".
+        import email_format
+        good = {"subject": "Saving steel on {company}'s towers",
+                "body": "Dear {full_name},\n\n{opening}\n\nOn high-rise projects, steel wastage typically runs 3-5%.\n\nWould a free POC on one zone be of interest?\n\nKind regards,"}
+        self.assertIn("exactly one {opening}", email_format.problems("Saving steel", "Dear {full_name},\n\nText.\n\nKind regards,", "rebar"))
+        self.assertIn("does not sell Rebar Studio", email_format.problems(good["subject"], good["body"], "vitals"))
+        self.assertEqual(email_format.problems(good["subject"], good["body"], "rebar"), "")
+        with closing(server.connect()) as db, db:
+            server.run(db, "UPDATE plays SET offering='Rebar Studio' WHERE code=?", (self.code,))
+        seen = []
+        with closing(server.connect()) as db, db:
+            server.run(db, "UPDATE plays SET status='draft' WHERE code<>?", (self.code,))  # only this play is running
+        self.assertEqual(email_format.tick(server, ask=lambda text: seen.append(text) or good), 1)
+        self.assertIn("Study the owner's approved and sent first emails", seen[0])
+        with closing(server.connect()) as db:
+            self.assertEqual(email_format.get(db, server.run, self.code)["status"], "draft")
+        lead_id, item = self.lead_with_draft("f")
+        with closing(server.connect()) as db, db:
+            self.assertEqual(email_format.act(db, server.run, self.code, {"action": "approve"}), "approved")
+        self.assertEqual(self.run_sql("SELECT state FROM pb_rewrite WHERE item_id=?", (item,))[0]["state"], "queued")
+        with patch.object(playbook, "ask_gemini", lambda text, *a: {"line": "As Project Director at Builder f, the steel on your towers runs through your team."}), \
+                patch.dict(os.environ, {"GEMINI_API_KEY": "g"}), patch.object(server, "reserve_ai_draft", lambda **k: None):
+            server.rewrite_draft(item)
+        row = self.run_sql("SELECT title, body FROM growth_items WHERE id=?", (item,))[0]
+        self.assertEqual(row["title"], "Saving steel on Builder f's towers")
+        self.assertTrue(row["body"].startswith("Dear Ravi Kumarf,\n\nAs Project Director at Builder f"))
+        self.assertIn("Would a free POC on one zone be of interest?", row["body"])
+        self.assertEqual(self.run_sql("SELECT code FROM pb_format_use WHERE item_id=?", (item,))[0]["code"], self.code)
+
+    def test_events_take_their_dates_from_the_web_and_are_never_doubled(self):
+        # Sir, 1 Dec: Cityscape Global showed twice, one in Dubai, both with dates already past.
+        search = lambda q: {"web": {"results": [{"title": "Cityscape Global 2027", "description": "17-20 November 2027, Riyadh", "url": "https://cityscape.example"}]}}
+        facts = playbook.event_facts("Cityscape Global", search=search,
+                                     ask=lambda t: {"starts": "2027-11-17", "ends": "2027-11-20", "city": "Riyadh", "venue": "Riyadh Exhibition Center", "source": "https://cityscape.example"})
+        self.assertEqual((facts["starts"], facts["city"]), ("2027-11-17", "Riyadh"))
+        past = playbook.event_facts("Cityscape Global", search=search, ask=lambda t: {"starts": "2025-11-17", "ends": "2025-11-20", "city": "Riyadh"})
+        self.assertEqual(past["starts"], "")  # a past edition is not the next one
+        with closing(server.connect()) as db, db:
+            playbook.add_event(db, server.run, {"name": "Cityscape Global", "where": "Dubai Exhibition Centre", "starts": "2026-02-12"})
+            playbook.add_event(db, server.run, {"name": "cityscape global", "where": "Riyadh", "starts": "2027-11-17", "ends": "2027-11-20"})
+        rows = self.run_sql("SELECT where_text, starts_on FROM pb_events")
+        self.assertEqual(rows, [{"where_text": "Riyadh", "starts_on": "2027-11-17"}])  # one event, updated; the past date never stored
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO pb_events (name, when_text, where_text, kind, plays, who, cost, note, status, starts_on, ends_on, created_at, updated_at) "
+                           "VALUES ('Cityscape Global', '', 'Dubai', 'Event', '', '', '', '', 'planned', '2026-02-12', '2026-02-12', '', '')")
+            server.run(db, "DELETE FROM pb_migrations WHERE key='events_clean'")
+        server.init_db()
+        rows = self.run_sql("SELECT where_text, starts_on FROM pb_events")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["where_text"], "Riyadh")
+
     def test_the_agent_approves_emails_when_told(self):
         # Sir, 1 Dec: "Approve all emails". A draft still being changed as he asked waits.
         _, a = self.lead_with_draft("a1")

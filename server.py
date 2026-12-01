@@ -514,6 +514,29 @@ def ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
         return _ai_draft_lead(service, lead_id, payload)
 
 
+def _format_draft(lead, service):
+    """A first email from the lead's play's approved format (sir, 1 Dec), or None when the play has no approved format."""
+    import email_format
+    with connect() as db:
+        code = email_format.play_of(db, run, lead)
+        fmt = email_format.approved(db, run, code) if code else None
+        news = playbook.account_note(db, run, lead["company"]) if fmt else ""
+    if not fmt:
+        return None
+    reserve_ai_draft()
+    line = email_format.opening_line({**dict(lead), "recent_news": news}, service, fmt)
+    subject, body = email_format.fill(fmt, dict(lead), line)
+    return {"title": subject, "body": body, "model": "format " + code, "code": code, "line": line}
+
+
+def _note_format(item_id, draft):
+    if draft.get("code"):
+        with connect() as db:
+            run(db, """INSERT INTO pb_format_use (item_id, code, opening, at) VALUES (?, ?, ?, ?)
+                       ON CONFLICT(item_id) DO UPDATE SET code=excluded.code, opening=excluded.opening, at=excluded.at""",
+                (item_id, draft["code"], draft["line"], now()))
+
+
 def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
     purpose = payload.get("purpose")
     if purpose not in ai_draft.PURPOSES:
@@ -556,8 +579,10 @@ def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
     with connect() as db:
         example = playbook.email_model(db, run) if purpose == "First contact" else None
         news = playbook.account_note(db, run, lead["company"])
-    reserve_ai_draft()
-    draft = ai_draft.write_draft({**dict(lead), "recent_news": news}, service, purpose, room["room_notes"] if room else "", earlier, guidance.strip(), focus, rules_text, max_words, example)
+    draft = _format_draft(lead, service) if purpose == "First contact" else None
+    if draft is None:
+        reserve_ai_draft()
+        draft = ai_draft.write_draft({**dict(lead), "recent_news": news}, service, purpose, room["room_notes"] if room else "", earlier, guidance.strip(), focus, rules_text, max_words, example)
     if purpose == "Reply":
         draft["title"] = ("Re: " + (their_subject or (earlier[0]["subject"] if earlier else "") or draft["title"]))[:ai_draft.SUBJECT_MAX]
     with connect() as db:
@@ -565,6 +590,7 @@ def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
                                                 "body": draft["body"], "channel": "Email", "label": purpose, "due": datetime.now(timezone.utc).strftime("%Y-%m-%d")})
         growth.event(db, run, service, item["id"], lead_id, "ai_drafted", {"title": item["title"], "kind": "outreach", "model": draft["model"], "purpose": purpose,
                                                                             "knowledge_pack": draft.get("knowledge_pack", "")})
+    _note_format(item["id"], draft)
     return item
 
 
@@ -605,24 +631,29 @@ def rewrite_draft(item_id: int) -> dict:
         if not lead or lead["review_decision"] != "active":
             raise ValueError("The lead is no longer active.")
         example = playbook.email_model(db, run)
-        if not example:
-            raise ValueError("There is no approved email to copy yet.")
         service = item["service"]
         room = run(db, "SELECT room_notes FROM growth_leads WHERE lead_id=?", (lead["id"],)).fetchone()
         campaign = run(db, "SELECT config FROM agent_campaigns WHERE service=?", (service,)).fetchone()
         focus = ai_draft.campaign_focus(json.loads(campaign["config"]) if campaign else {})
         rules_text, max_words = playbook.writer_rules(db, run, "Email writer"), playbook.rule_int(db, run, "email_words", 150)
         news = playbook.account_note(db, run, lead["company"])
-    reserve_ai_draft()
-    draft = ai_draft.write_draft({**dict(lead), "recent_news": news}, service, "First contact", room["room_notes"] if room else "", [], "", focus, rules_text, max_words, example)
+    draft = _format_draft(lead, service)
+    if draft is None:
+        if not example:
+            raise ValueError("There is no approved email to copy yet.")
+        reserve_ai_draft()
+        draft = ai_draft.write_draft({**dict(lead), "recent_news": news}, service, "First contact", room["room_notes"] if room else "", [], "", focus, rules_text, max_words, example)
     with connect() as db:
-        tested = run(db, "SELECT subject FROM pb_subject_use WHERE item_id=?", (item_id,)).fetchone()  # the subject test's line stays
+        tested = None if draft.get("code") else run(db, "SELECT subject FROM pb_subject_use WHERE item_id=?", (item_id,)).fetchone()  # a tested line stays, except under a format
+        if draft.get("code"):
+            run(db, "DELETE FROM pb_subject_use WHERE item_id=?", (item_id,))
         title = tested["subject"] if tested else draft["title"]
         changed = run(db, "UPDATE growth_items SET title=?, body=?, revision=revision+1, updated_at=? WHERE id=? AND state='pending'",
                       (title, draft["body"], now(), item_id))
         if changed.rowcount != 1:
             raise ValueError("That draft was approved or changed meanwhile; it was left as it is.")
         growth.event(db, run, service, item_id, lead["id"], "ai_redrafted", {"title": title, "kind": "outreach", "model": draft["model"]})
+    _note_format(item_id, draft)
     return draft
 
 
@@ -1461,6 +1492,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(404, {"error": str(exc)})
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
+        if parts[:3] == ["api", "playbook", "plays"] and len(parts) == 5 and parts[4] == "format":
+            # A play's email format: {"action": "approve" | "save" | "redo", "subject", "body"} (sir, 1 Dec).
+            import email_format
+            try:
+                payload = self.read_json()
+                with connect() as db:
+                    email_format.act(db, run, parts[3], payload)
+                    return self.respond(200, playbook.snapshot(db, run))
+            except LookupError as exc:
+                return self.respond(404, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
         if parts[:3] == ["api", "playbook", "plays"] and len(parts) == 5 and parts[4] == "seller":
             # Who runs the play: {"seller": id or name, or "none"}.
             import sellers
@@ -1962,7 +2005,7 @@ def record_heartbeat(error: str = "") -> None:
 def _playbook_tick() -> None:
     with connect() as db:
         growth.drop_nameless(db, run)  # a lead is a person: nameless ones are deleted (sir, 29 Nov)
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("search_flagged", play_engine.search_flagged), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("reply_drafts", play_engine.draft_replies), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("subject_lab", lambda api: __import__("subject_lab").tick(api)), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("email_formats", lambda api: __import__("email_format").tick(api)), ("event_dates", playbook.fill_event_dates), ("search_flagged", play_engine.search_flagged), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("reply_drafts", play_engine.draft_replies), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("subject_lab", lambda api: __import__("subject_lab").tick(api)), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:

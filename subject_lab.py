@@ -308,6 +308,9 @@ def assign(db, run):
     done = 0
     for item in pending:
         play = lead_plays.get(str(item["lead_id"])) or lead_plays.get(item["lead_id"])
+        import email_format
+        if play and email_format.approved(db, run, play):
+            continue  # the play's approved format sets its subject
         live = [v for v in variants(db, run, play) if v["status"] in ("active", "leader")] if play else []
         if not live:
             continue

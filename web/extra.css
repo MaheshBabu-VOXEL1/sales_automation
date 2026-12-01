@@ -2797,3 +2797,14 @@ button.acc-top { cursor: pointer; }
 
 /* A lead whose fit is not checked yet, or on the LinkedIn route (sir, 1 Dec: every lead is in a Leads tab). */
 .lr-tag.lr-wait { background: #fff7ed; color: #b45309; border-radius: 5px; padding: 0 6px; font-size: 11px; font-weight: 600; }
+
+/* A play's email format and the one line written for each person (sir, 1 Dec). */
+.fm-subj { display: grid; gap: 2px; margin: 6px 0 8px; }
+.fm-subj small { font-size: 11.5px; color: var(--v-muted, #71717a); font-weight: 600; }
+.fm-subj b { font-size: 15px; }
+.fm-body .em-text { font-size: 14px; line-height: 20px; }
+mark.fm-slot, mark.em-new { background: #fff3c4; color: inherit; padding: 1px 3px; border-radius: 4px; }
+mark.fm-slot { font-style: italic; color: #92400e; }
+.fm-var { background: #eef2ff; color: #1d4ed8; padding: 0 4px; border-radius: 4px; font-size: 13px; }
+.em-fmt { margin: 0 0 8px; font-size: 12.5px; color: #92400e; font-weight: 600; }
+#px-fmt-form textarea { width: 100%; font: inherit; font-size: 14px; line-height: 20px; }
