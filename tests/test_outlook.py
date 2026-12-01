@@ -254,10 +254,10 @@ class SignatureTest(unittest.TestCase):
         self.assertEqual(outlook.with_signature(None, None, out, seller), out)
         # A writer that signs "Mirah S / Voxel1" itself still gets the signature once.
         out = outlook.with_signature(None, None, body.replace("Kind regards,\nMirah", "Kind regards,\nMirah S\nVoxel1"), seller)
-        self.assertIn("Kind regards,\n**Mirah S**\n**Voxel1", out)
+        self.assertIn("Kind regards,\n**Mirah S**\nBusiness Development Manager\n**Voxel1", out)
         self.assertEqual(out.count("Mirah"), 1)
         html = outlook.to_html(out)
-        self.assertIn("<b>Mirah S</b><br><b>Voxel1 Construction Technologies</b><br>BIM · XIM · Vitals · Rebar Studio", html)  # the bold shows
+        self.assertIn("<b>Mirah S</b><br>Business Development Manager<br><b>Voxel1 Construction Technologies</b><br>BIM · XIM · Vitals · Rebar Studio", html)  # the bold shows
         self.assertNotIn("<img", html); self.assertNotIn("<a ", html)  # nothing else
         self.assertIn("<p>Dear Mr. Ravi,</p>", html)
         self.assertIn("font-size:11px;line-height:15px;color:#8a8a8f\">If this isn&#x27;t relevant, just reply STOP and we won&#x27;t email you again.</p>", html)  # a footnote (sir, 30 Nov)
