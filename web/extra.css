@@ -2777,3 +2777,12 @@ button.acc-top { cursor: pointer; }
 .pbx .sl-log small { color: var(--x-muted, #71717a); margin-right: 4px; }
 .pbx .sl-ph { display: inline-block; padding: 0 6px; border-radius: 5px; background: #eef2ff; color: var(--x-blue, #2563eb); font-size: 13px; font-weight: 600; line-height: 20px; }
 .pbx .sl-h { margin: 6px 0 -4px !important; padding-top: 12px; border-top: 1px solid var(--x-line, #ececef); }
+
+/* Play and sender on every email row (sir, 1 Dec). */
+.em-tags { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; margin-top: 6px; font-size: 12px; line-height: 18px; color: var(--v-muted, #71717a); min-width: 0; }
+.em-play { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
+.em-play i { font-style: normal; font-weight: 600; font-size: 11px; padding: 0 6px; border-radius: 5px; background: #eef2ff; color: var(--x-blue, #2563eb); flex: none; }
+.em-play span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.em-from { font-weight: 600; color: var(--v-ink2, #3f3f46); white-space: nowrap; flex: none; }
+.em-from.none { color: #b45309; }
+.pb-blk.em-blk.open > .pb-it .em-tags { display: none; }

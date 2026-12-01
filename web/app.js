@@ -1151,6 +1151,14 @@ function pbWaiting() {
   const contacts = (S.pb?.clients || []).filter((c) => !c.channel).map((c) => ({ key: `c${c.id}`, c }));
   return [...emails, ...posts, ...contacts];
 }
+// Each email row says which play it belongs to and who sends it (sir, 1 Dec): the play's code and name, then the sender.
+function emTags(i) {
+  const code = i.lead_id ? S.pb?.lead_plays?.[String(i.lead_id)] : null, p = code ? (S.pb?.plays || []).find((x) => x.code === code) : null;
+  const from = emPlan(i)?.from || "";
+  const play = p ? `<span class="em-play"><i>${esc(p.code)}</i><span>${esc(String(p.name || "").split(" · ")[0])}</span></span>` : "";
+  const who = from ? `<span class="em-from">From ${esc(from)}</span>` : `<span class="em-from none">No sender yet</span>`;
+  return `<span class="em-tags">${who}${play}</span>`;
+}
 function pbWaitRow(w, next) {
   const open = S.pbOpen === w.key, nx = `data-next="${esc(next || "")}"`;
   let ic, title, sub, body = "";
@@ -1171,7 +1179,7 @@ function pbWaitRow(w, next) {
     if (open) body = `<div class="pb-body rf">${ownCard(p, true)}
       <div class="pb-btns"><button type="button" class="pb-btn" data-act="pb-post-reject" data-id="${esc(p.id)}" ${nx} data-busy="Rejecting…">Reject</button><button type="button" class="pb-btn pri" data-act="pb-post-approve" data-id="${esc(p.id)}" ${nx} data-busy="Approving…">Approve</button></div></div>`;
   }
-  return `<div class="pb-blk${w.i ? " em-blk" : ""}${open ? " open" : ""}"><button type="button" class="pb-it" data-act="pb-open" data-key="${w.key}" aria-expanded="${open}"><span class="pb-ic${w.p && ownPic(w.p) ? " pb-thumb" : ""}">${ic}</span><span class="pb-rm"><b>${esc(title)}</b><small>${esc(sub)}</small></span><span class="pb-chev">›</span></button>${body}</div>`;
+  return `<div class="pb-blk${w.i ? " em-blk" : ""}${open ? " open" : ""}"><button type="button" class="pb-it" data-act="pb-open" data-key="${w.key}" aria-expanded="${open}"><span class="pb-ic${w.p && ownPic(w.p) ? " pb-thumb" : ""}">${ic}</span><span class="pb-rm"><b>${esc(title)}</b><small>${esc(sub)}</small>${w.i ? emTags(w.i) : ""}</span><span class="pb-chev">›</span></button>${body}</div>`;
 }
 const pbStats = (code) => S.pb?.play_stats?.[code] || { leads: 0, waiting: 0, drafts: 0, sent: 0, meetings: 0, linkedin: 0, finds: 0, sources: {}, weeks: [] };
 // Plays run the lead search (sir, 28 Nov 2026). These screens follow the approved mock exactly (class .pbx).
@@ -1913,7 +1921,7 @@ function phoneList() {
 function outRow(i) {
   const open = S.outOpen === i.id, l = i.lead_id ? lead(i.lead_id) : null, name = l?.contact_name || l?.company || "No lead linked";
   const when = i.state === "done" ? (i.updated_at ? new Date(i.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "Sent") : emShortWhen(i).join(", ");
-  return `<div class="pb-blk em-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="out-open" data-id="${i.id}" aria-expanded="${open}"><span class="pb-ic">${PB_ICON.mail}</span><span class="pb-rm"><b>${esc(i.title)}</b><small>To ${esc(name)}${l?.contact_name && l?.company ? `, ${esc(l.company)}` : ""} · ${esc(when)}</small></span><span class="pb-chev">›</span></button>
+  return `<div class="pb-blk em-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="out-open" data-id="${i.id}" aria-expanded="${open}"><span class="pb-ic">${PB_ICON.mail}</span><span class="pb-rm"><b>${esc(i.title)}</b><small>To ${esc(name)}${l?.contact_name && l?.company ? `, ${esc(l.company)}` : ""} · ${esc(when)}</small>${emTags(i)}</span><span class="pb-chev">›</span></button>
     ${open ? `<div class="pb-body">${emDetail(i)}${i.state === "approved" ? itemButtons(i) : ""}</div>` : ""}</div>`;
 }
 const subTabs = (list, def) => { const t = list.some(([id]) => id === S.subTab) ? S.subTab : def; return [t, `<nav class="own-seg" aria-label="Show">${list.map(([id, label, n]) => `<button type="button" data-act="sub-tab" data-tab="${id}" aria-pressed="${t === id}">${label}${n ? `<span>${n}</span>` : ""}</button>`).join("")}</nav>`]; };
