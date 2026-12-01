@@ -128,8 +128,7 @@ def assign(db, run, code, who):
     if who in (None, "", "none"):
         run(db, "DELETE FROM pb_play_seller WHERE code=?", (code,))
         return None
-    if (run(db, "SELECT kind FROM plays WHERE code=?", (code,)).fetchone() or {"kind": ""})["kind"] == "owner":
-        raise ValueError("The owner play's emails go from your own mailbox, not a seller's.")
+    # Any play can have a seller, the named accounts' play too (sir, 1 Dec: V1 given to Risha); without one, the default sender sends.
     seller = find(db, run, who)
     if not seller:
         raise ValueError("No seller by that name. Add them first.")

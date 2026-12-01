@@ -93,6 +93,9 @@ class SellersTest(unittest.TestCase):
             self.assertEqual(sellers.play_sellers(db, server.run)["R2"], team[1]["id"])
             with self.assertRaises(ValueError):
                 sellers.assign(db, server.run, "R2", "nobody")
+            server.run(db, "UPDATE plays SET kind='owner' WHERE code='R2'")  # the named accounts' play can be given to a seller too
+            sellers.assign(db, server.run, "R2", "risha")
+            self.assertEqual(sellers.play_sellers(db, server.run)["R2"], team[1]["id"])
 
     def test_the_first_deploys_placeholders_go_unless_used(self):
         with closing(server.connect()) as db, db:
