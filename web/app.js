@@ -481,10 +481,11 @@ const contacted = (l) => S.growth.items.some((i) => i.lead_id === l.id && i.kind
 const byPerson = (l) => /^(manual|post)\//.test(String(l.source_id || ""));
 // Which Leads tab a lead is in comes from the server, decided in one place for every screen (lead_status.py; sir, 30 Nov:
 // the dashboard said 0 approved while Leads showed 37, because each screen worked it out its own way).
-const LEAD_TAB_STATE = { active: "to_review", approved: "approved", rejected: "rejected", nocontact: "no_contact" };
+// Each Leads tab and the statuses it holds; a play's list uses the same statuses (sir, 1 Dec: the two did not match).
+const LEAD_TAB_STATE = { active: ["to_review", "checking"], approved: ["approved"], rejected: ["rejected"], nocontact: ["no_contact", "linkedin"] };
 const leadState = (l) => S.leadStates?.states?.[l.id] || "checking";
-function leadsIn(tab) { return mergedLeads().filter((l) => leadState(l) === LEAD_TAB_STATE[tab]); }
-function leadFilter(l) { return leadState(l) === LEAD_TAB_STATE[S.lf || "active"]; }
+function leadsIn(tab) { return mergedLeads().filter((l) => LEAD_TAB_STATE[tab].includes(leadState(l))); }
+function leadFilter(l) { return LEAD_TAB_STATE[S.lf || "active"].includes(leadState(l)); }
 
 // The leads in a section (To review by default), in the list's order, with the filters that are on.
 function reviewQueue(section = "active") {
@@ -673,7 +674,7 @@ function leadRow(l) {
   const quick = "";  // decisions are made inside the profile (sir, 26 Nov), not from the list
   // A new lead nobody has opened yet: bold name and a green dot, like an unread chat.
   return `<div class="lr-wrap${quick ? " has-quick" : ""}"><button type="button" class="lead-row${l.new ? " is-new" : ""}" data-lopen="${l.id}" aria-label="Open ${esc(l.contact_name || l.company)}${l.new ? ", new" : ""}">${leadAvatar(l)}
-    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small>${reach}</span><span class="lr-tags">${S.pb?.lead_plays?.[String(l.id)] ? `<span class="pb-pill">${esc(S.pb.lead_plays[String(l.id)])}${(S.pb.lead_play_list?.[String(l.id)] || []).length > 1 ? ` +${S.pb.lead_play_list[String(l.id)].length - 1}` : ""}</span>` : ""}</span><span class="lr-go" aria-hidden="true">›</span></button>${quick}</div>`;
+    <span class="lr-main"><b>${esc(l.contact_name || l.company)}${l.new ? '<i class="lr-dot" title="New: not opened yet"></i>' : ""}</b><small>${esc(sub)}</small>${reach}</span><span class="lr-tags">${leadState(l) === "checking" ? `<span class="lr-tag lr-wait" title="The AI has not checked which offering fits yet">Checking fit</span>` : leadState(l) === "linkedin" ? `<span class="lr-tag lr-wait">LinkedIn</span>` : ""}${S.pb?.lead_plays?.[String(l.id)] ? `<span class="pb-pill">${esc(S.pb.lead_plays[String(l.id)])}${(S.pb.lead_play_list?.[String(l.id)] || []).length > 1 ? ` +${S.pb.lead_play_list[String(l.id)].length - 1}` : ""}</span>` : ""}</span><span class="lr-go" aria-hidden="true">›</span></button>${quick}</div>`;
 }
 // The same lead row anywhere else in the app (sir, 30 Nov: one standard format for a lead, on every screen).
 // Tapping it opens the lead in Leads. Takes the full lead when the list has it, else what the caller knows.

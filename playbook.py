@@ -1583,16 +1583,23 @@ def play_links(db, run):
     by_id = {l["id"]: l for l in leads}
     # Active leads first, then older leads still waiting for an email or phone: the play finds both (owner call, 27 Nov 2026).
     import lead_fit
+    import lead_status
     try:
-        decided = lead_fit.email_list(db, run)
+        status = lead_status.states(db, run)["states"]
     except Exception:
-        decided = {}
+        status = {}
+    seen = set()
     for l in sorted(leads, key=lambda x: x.get("review_decision") != "active"):
         if l.get("review_decision") == "rejected":
             continue
-        # A person you rejected is off the play's lists and numbers (sir, 1 Dec: "I already rejected them and still showing up").
-        if decided.get(lead_fit.person_key(l.get("company"), l.get("contact_name"))) == "rejected":
+        # One status per person, the same the Leads tabs use (sir, 1 Dec: the play's list and Leads did not match): someone
+        # you rejected, judged no fit, or set aside is off the play's list and numbers, and a person saved twice is listed once.
+        if status.get(l["id"]) in ("rejected", "no_fit", "hidden"):
             continue
+        person = lead_fit.person_key(l.get("company"), l.get("contact_name"))
+        if person in seen:
+            continue
+        seen.add(person)
         waiting = l.get("review_decision") != "active"
         for x in lists.get(l["id"], []):
             code = x["code"]

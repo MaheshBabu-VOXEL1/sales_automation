@@ -2794,3 +2794,6 @@ button.acc-top { cursor: pointer; }
 
 /* The website in an email preview, a link as it is sent (sir, 1 Dec). */
 .em-text a.em-link { color: #1662a5; text-decoration: underline; }
+
+/* A lead whose fit is not checked yet, or on the LinkedIn route (sir, 1 Dec: every lead is in a Leads tab). */
+.lr-tag.lr-wait { background: #fff7ed; color: #b45309; border-radius: 5px; padding: 0 6px; font-size: 11px; font-weight: 600; }

@@ -230,6 +230,20 @@ class PlayEngineTest(unittest.TestCase):
         with closing(server.connect()) as db:
             self.assertEqual(play_engine.first_drafts(db, server.run)[str(lead["id"])]["state"], "drafted")
 
+    def test_a_plays_list_matches_the_leads_tabs(self):
+        # Sir, 1 Dec: "some leads show up under a specific play which are not visible in the main lead section".
+        import lead_status
+        with closing(server.connect()) as db, db:
+            people = [growth.add_company(db, server.run, {"service": s, "company": c, "contact_name": n, "email": e}, server.log_event)
+                      for s, c, n, e in (("rebar", "Twin Co", "A One", "a@twin.in"), ("bim", "Twin Co", "A One", "a@twin.in"), ("rebar", "Nofit Co", "B Two", "b@nofit.in"))]
+            for p in people:
+                play_engine.link(db, server.run, p["id"], "R2", "search")
+            fake = {"states": {people[0]["id"]: "checking", people[1]["id"]: "checking", people[2]["id"]: "no_fit"}, "counts": {}}
+            with patch.object(lead_status, "states", lambda *a: fake):
+                listed = [x["company"] for x in playbook.play_links(db, server.run)["play_leads"].get("R2", [])]
+        self.assertEqual(listed.count("Twin Co"), 1)  # one person, once
+        self.assertNotIn("Nofit Co", listed)  # judged no fit: in no Leads tab, so not on the play either
+
     def test_a_rejected_person_is_off_the_plays_list(self):
         # Sir, 1 Dec: "I already rejected them and still showing up" (V1 › Prospects).
         with closing(server.connect()) as db, db:
