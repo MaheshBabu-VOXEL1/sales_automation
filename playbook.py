@@ -662,6 +662,38 @@ def _play_code(db, run, given, codes):
     return near[0] if len(near) == 1 else ""
 
 
+# What each field may hold when the agent adds something; longer text is cut, not refused.
+SOFT_LIMITS = {
+    "add_event": {"name": 200, "when": 120, "where": 120, "kind": 60, "plays": 60, "who": 120, "cost": 120, "note": 1000},
+    "add_client": {"name": 200, "project": 200, "contact": 120, "email": 200, "phone": 60, "linkedin": 300, "note": 1000},
+    "add_question": {"text": 300, "play": 20},
+}
+
+
+def _soften(kind, a):
+    """The agent's action made to fit: lists become text, numbers become words, long text is cut, and a date that is not
+    a plain YYYY-MM-DD is left out instead of failing the whole action."""
+    out = {}
+    for k, v in a.items():
+        if isinstance(v, (list, tuple)) and k != "accounts":
+            v = ", ".join(str(x).strip() for x in v if str(x).strip())
+        elif isinstance(v, (int, float)) and not isinstance(v, bool) and k not in ("on",):
+            v = str(v)
+        out[k] = v
+    for k, limit in SOFT_LIMITS.get(kind, {}).items():
+        if isinstance(out.get(k), str) and len(out[k]) > limit:
+            out[k] = out[k][:limit].rsplit(" ", 1)[0].rstrip(" ,;") if " " in out[k][:limit] else out[k][:limit]
+    if kind == "add_event":
+        for k in ("starts", "ends"):
+            v = str(out.get(k) or "").strip()[:10]
+            try:
+                datetime.strptime(v, "%Y-%m-%d")
+                out[k] = v
+            except ValueError:
+                out[k] = ""
+    return out
+
+
 def _apply(db, run, actions, codes):
     done = []
     for a in actions if isinstance(actions, list) else []:
@@ -733,6 +765,7 @@ def _apply(db, run, actions, codes):
             removed = remove_account(db, run, code, a["company"])
             done.append(f"removed {removed} from {code}" if removed else f"could not remove account: {a['company']} is not on {code}")
         elif kind in ("add_play", "add_client", "add_event", "add_question", "set_rule"):
+            a = _soften(kind, a)  # whatever form the agent used, it fits (sir, 1 Dec: "it's not AI if it asks me for a standard format")
             try:
                 if kind == "add_play":
                     done.append(f"play {add_play(db, run, a)}")
@@ -821,7 +854,10 @@ def prompt(context, history, text):
             "assign_play {play, seller} (seller by first name, or 'none'), add_seller {name, email, title}, "
             "set_seller {seller, state: warming|ready|paused, title, signature, phone, linkedin, daily_max}, "
             "add_play {name, offering (one of Rebar Studio, VITALS, XIM, Building Services, AI Agents, Academy), offer, channels, accounts: [company names]}, "
-            "add_client {name, project, offering, contact, email, phone, linkedin}, add_event {name, when, where, kind, plays, cost, note}, "
+            "add_client {name, project, offering, contact, email, phone, linkedin}, add_event {name, when, where, kind, plays, starts, ends, cost, note}: when the owner names an event, fill every field yourself "
+            "from what you know of it (its city and venue in where, trade show or conference in kind, the play codes it suits as one "
+            "comma-separated text in plays, starts and ends as YYYY-MM-DD, who attends, the usual cost, why it matters for Voxel1 in note); "
+            "never ask the owner for a format. If you are not sure of this year's dates, leave starts and ends empty and say so. "
             "add_question {text, play}, set_rule {key, value} or {key, on} using the rule keys given in context, "
             "rewrite_drafts {play (optional code)} when the owner asks to rewrite, restyle or redo the email drafts like an email he approved: "
             "his most recently approved first email becomes the model (subject, wording, style) and every first email waiting for approval is written again from it in the background, "

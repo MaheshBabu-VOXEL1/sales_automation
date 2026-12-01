@@ -135,6 +135,18 @@ class SubjectLabTest(unittest.TestCase):
         self.assertEqual(titles, {a: "Steel review for Builder ha's new towers", b: "Steel review for AFCONS Infrastructure's new towers"})
         self.assertEqual(self.run_sql("SELECT subject FROM outlook_queue WHERE id='qb'")[0]["subject"], "Steel review for AFCONS Infrastructure's new towers")
 
+    def test_the_agent_adds_an_event_in_whatever_form_it_writes_it(self):
+        # Sir, 1 Dec: "Add Cityscape Global event" failed with "Enter plays (up to 60 characters)".
+        with closing(server.connect()) as db, db:
+            said = playbook._apply(db, server.run, [{"type": "add_event", "name": "Cityscape Global", "where": "Riyadh, Malham", "kind": "Trade show",
+                                                    "plays": ["X1", "B1", "R1", "V1", "V2", "V3", "R2", "R3", "R4", "B2", "B3", "X2", "A1", "C1", "C2"],
+                                                    "starts": "November 2026", "ends": "", "cost": 0, "note": "Big Saudi real estate show. " * 60}], set())
+        self.assertEqual(said, ["event Cityscape Global"])
+        ev = self.run_sql("SELECT name, plays, starts_on, note FROM pb_events")[0]
+        self.assertTrue(ev["plays"].startswith("X1, B1, R1") and len(ev["plays"]) <= 60)
+        self.assertEqual(ev["starts_on"], "")  # an unclear date is left out, not a failure
+        self.assertLessEqual(len(ev["note"]), 1000)
+
     def test_the_agent_approves_emails_when_told(self):
         # Sir, 1 Dec: "Approve all emails". A draft still being changed as he asked waits.
         _, a = self.lead_with_draft("a1")
