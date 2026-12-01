@@ -253,12 +253,19 @@ def day(db, run, plans, now=None):
     on_today = [p for p in plans.values() if (p.get("at") or "")[:10] == today]
     to_go = sum(1 for p in on_today if p.get("status") == "Scheduled")
     approve = sum(1 for p in on_today if p.get("status") == "Sends once you approve")
+    # Approved emails whose slot is after today (sir, 1 Dec: "Going out 12" beside "not enough people" read as false).
+    later = [p for p in plans.values() if p.get("status") == "Scheduled" and (p.get("at") or "")[:10] > today]
+    first = min((p["at"] for p in later), default="")
     short = max(0, planned - sent - to_go)
     expired = [s["name"] for s in ready if s.get("auth_error")]
     if not short:
         why = ""
     elif expired:
         why = f"{', '.join(expired)}'s Outlook sign-in has expired: their emails wait until they sign in again."
+    elif later:
+        when = _label(datetime.fromisoformat(first), "Asia/Kolkata") if first else "tomorrow"
+        why = (f"{len(later)} approved {'email is' if len(later) == 1 else 'emails are'} scheduled from {when}: each goes in working hours "
+               "in the reader's time zone, a few minutes apart, and one a week per company. Today's other slots stay unused.")
     elif approve:
         why = f"{min(approve, short)} more go today once you approve them in To approve."
         if approve < short:

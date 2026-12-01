@@ -204,6 +204,10 @@ class SellersTest(unittest.TestCase):
         self.assertEqual((d["planned"], d["sent"], d["to_go"]), (sellers.cap_today(self.mirah()), 1, 1))
         self.assertEqual(d["short"], d["planned"] - 2)
         self.assertIn("once you approve", d["why"])
+        tomorrow = (now + timedelta(days=1)).replace(hour=4, minute=0).isoformat()
+        with closing(server.connect()) as db:
+            d = email_plan.day(db, server.run, {1: {"status": "Scheduled", "at": tomorrow}}, now)
+        self.assertIn("1 approved email is scheduled from", d["why"])  # not "not enough people"
 
     def test_too_few_people_to_email_searches_the_running_plays_again(self):
         import play_engine

@@ -2818,4 +2818,8 @@ mark.fm-slot { font-style: italic; color: #92400e; }
 #ap-form textarea { line-height: 1.5; resize: vertical; }
 #ap-live input:focus, #ap-form input:focus, #ap-form textarea:focus { outline: none; border-color: var(--x-blue, #2563eb); box-shadow: 0 0 0 3px var(--x-blue-soft, rgba(37,99,235,.15)); }
 .pb-body .em-paper ~ .pb-hint { margin-left: 0; }
-.em-day { margin: 10px 0 4px; }
+.em-day { margin: 12px 0 8px; padding: 12px 14px; border: 1px solid #e4e4e7; border-radius: 12px; background: #fafafa; }
+.em-day-n { margin: 0; font-size: 14px; color: #3f3f46; }
+.em-day-n b { color: #18181b; margin-right: 6px; }
+.em-day-short { color: #b45309; font-weight: 600; }
+.em-day-why { margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: #52525b; }
