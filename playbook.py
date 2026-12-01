@@ -116,6 +116,20 @@ def init(db, run, identity):
         import rules_library
         new = next(r[3] for r in rules_library.LIBRARY if r[0] == "subject")
         run(db, "UPDATE playbook_rules SET value=?, updated_at=? WHERE key='subject' AND value=?", (new, stamp(), '2–6 plain words, no hype'))
+    if all(_has_column(db, run, "leads", c) for c in ("id", "company")) and all(_has_column(db, run, "growth_items", c) for c in ("title", "lead_id", "channel", "kind", "state")) and \
+            run(db, "INSERT INTO pb_migrations (key, at) VALUES ('subjects_sentence_case', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # Sir, 1 Dec: "fix the issues with the subjects right now": every email draft still waiting gets sentence case and the
+        # short company name at once (the same correction every new subject gets). Runs once.
+        import subject_lab
+        drafts = [dict(r) for r in run(db, """SELECT g.id, g.title, l.company FROM growth_items g LEFT JOIN leads l ON l.id=g.lead_id
+                                               WHERE g.kind='outreach' AND g.channel='Email' AND g.state='pending'""").fetchall()]
+        tested = _has_column(db, run, "pb_subject_use", "subject")
+        for d in drafts:
+            title = subject_lab.clean(d["title"], d["company"])
+            if title and title != d["title"]:
+                run(db, "UPDATE growth_items SET title=?, updated_at=? WHERE id=? AND state='pending'", (title[:200], stamp(), d["id"]))
+                if tested:
+                    run(db, "UPDATE pb_subject_use SET subject=? WHERE item_id=? AND subject=?", (title[:200], d["id"], d["title"]))
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('mirah_sends_by_default', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         # Sir, 30 Nov: "I haven't assigned myself or my email to a play yet. Mirah is added. Let her send the email." Runs once.
         run(db, "UPDATE playbook_rules SET value='Mirah', updated_at=? WHERE key='default_sender' AND value=''", (stamp(),))

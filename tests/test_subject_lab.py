@@ -72,6 +72,14 @@ class SubjectLabTest(unittest.TestCase):
         self.assertEqual(titles, {a: "Saving 3% steel at Builder a", b: "My own subject"})
         self.assertEqual(self.run_sql("SELECT template FROM pb_subject_variants")[0]["template"], "Saving 3% steel at {company}")
 
+    def test_every_waiting_draft_is_corrected_once_at_start(self):
+        lead_id, item = self.lead_with_draft("w")
+        self.run_sql("UPDATE leads SET company='Keerthi Estates Pvt Ltd.' WHERE id=?", (lead_id,))
+        self.run_sql("UPDATE growth_items SET title='bar bending schedules for keerthi estates pvt ltd.' WHERE id=?", (item,))
+        self.run_sql("DELETE FROM pb_migrations WHERE key='subjects_sentence_case'")
+        server.init_db()
+        self.assertEqual(self.run_sql("SELECT title FROM growth_items WHERE id=?", (item,))[0]["title"], "Bar bending schedules for Keerthi Estates")
+
     def test_the_subject_style_rule_reaches_every_writer(self):
         # Rules › Emails › Subject style goes to the subject tests' agent and the email writers, whatever the model.
         with closing(server.connect()) as db, db:
