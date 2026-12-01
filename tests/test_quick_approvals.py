@@ -136,18 +136,32 @@ class QuickApprovalsTest(unittest.TestCase):
                 if fit is not None:
                     server.run(db, "INSERT INTO lead_fit (person, offering, fit, reason, source, updated_at) VALUES (?, 'bim', ?, '', 'gemini', '')", (lead_fit.person_key(company, name), fit))
             return lead_fit.person_key(company, name)
-        good = lead("Good Builders", "Ravi Kumar")
-        not_verified = lead("Pending Mail", "Asha Rao", check="")
-        no_fit = lead("Wrong Trade", "Omar Saleh", fit=0)
+        def kind(company, k):
+            with closing(server.connect()) as db, db:
+                server.run(db, "INSERT INTO lead_type (person, lead_type, reason, model, updated_at) VALUES (?, ?, '', '', '')", (company.lower(), k))
+        good = lead("Good Builders", "Ravi Kumar"); kind("Good Builders", "epc")
+        not_verified = lead("Pending Mail", "Asha Rao", check=""); kind("Pending Mail", "epc")
+        no_fit = lead("Wrong Trade", "Omar Saleh", fit=0); kind("Wrong Trade", "epc")
         unchecked = lead("Not Asked", "Lina Haddad", fit=None)
-        self.assertEqual(playbook.agent_approves_leads(server), 0)  # on by default: every lead waits for you
+        untyped = lead("No Type Yet", "Sara Khan")
+        # Sir, 1 Dec: never a competitor, never an existing client.
+        rival_type = lead("Detail Drafting Services", "Anil Mehta"); kind("Detail Drafting Services", "competitor")
+        rival_named = lead("Neilsoft Limited", "Priya Nair"); kind("Neilsoft Limited", "bim_capacity")
+        client = lead("Shapoorji Pallonji & Co. Pvt. Ltd.", "Vikram Shah"); kind("Shapoorji Pallonji & Co. Pvt. Ltd.", "epc")
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO pb_questions (text, play, created_at) VALUES ('q', 'R1', 'x')")
+            server.run(db, "INSERT INTO pb_checks (question_id, engine, named, named_instead, answer, checked_at) VALUES (1, 'Gemini', 0, 'Pinnacle Infotech, Neilsoft', 'a', 'x')")
+            server.run(db, "INSERT INTO pb_clients (name, service, created_at) VALUES ('Shapoorji Pallonji', 'rebar', 'x')")
+            playbook.set_rule(db, server.run, {"key": "approve_leads", "on": True})
+        self.assertEqual(playbook.agent_approves_leads(server), 0)  # switched on: every lead waits for you
         with closing(server.connect()) as db, db:
             playbook.set_rule(db, server.run, {"key": "approve_leads", "on": False})
         self.assertEqual(playbook.agent_approves_leads(server), 1)
         with closing(server.connect()) as db:
             out = lead_fit.email_list(db, server.run)
         self.assertEqual(out, {good: "approved"})  # the rest stay in To review; nothing is rejected
-        self.assertNotIn(not_verified, out); self.assertNotIn(no_fit, out); self.assertNotIn(unchecked, out)
+        for p in (not_verified, no_fit, unchecked, untyped, rival_type, rival_named, client):
+            self.assertNotIn(p, out)
         self.assertEqual(playbook.agent_approves_leads(server), 0)  # never twice
         note = self.sql("SELECT detail_json FROM lead_events WHERE event='review' ORDER BY id DESC LIMIT 1")
         self.assertIn("Approved by the agent", note[0]["detail_json"] if note else "")

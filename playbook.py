@@ -208,6 +208,20 @@ def init(db, run, identity):
         today = datetime.utcnow().date().isoformat()
         run(db, "UPDATE pb_events SET starts_on='', ends_on='', when_text='Dates to confirm', updated_at=? WHERE status='planned' AND ends_on<>'' AND ends_on<?", (stamp(), today))
         run(db, "UPDATE pb_events SET where_text='Riyadh' WHERE LOWER(name) LIKE ? AND status='planned'", ("cityscape global%",))
+    if _has_column(db, run, "leads", "review_decision") and \
+            run(db, "INSERT INTO pb_migrations (key, at) VALUES ('agent_approves_leads_safely', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # Sir, 1 Dec: "Yes, build it, but make sure it doesn't pull any competitor, any existing clients." The agent approves
+        # clear fits (agent_approves_leads); the people still waiting are typed again so "competitor" can be caught. Runs once.
+        try:
+            import lead_fit
+            waiting_companies = {lead_fit.company_of(lead_fit.person_key(r["company"], r["contact_name"]))
+                                 for r in run(db, "SELECT company, contact_name FROM leads WHERE review_decision='active'").fetchall()}
+            decided = {lead_fit.company_of(p) for p in lead_fit.email_list(db, run)}
+            for company in waiting_companies - decided:
+                run(db, "DELETE FROM lead_type WHERE person=?", (company,))
+            set_rule(db, run, {"key": "approve_leads", "on": False})
+        except Exception:
+            pass  # a test database without the lead tables
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('mirah_sends_by_default', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         # Sir, 30 Nov: "I haven't assigned myself or my email to a play yet. Mirah is added. Let her send the email." Runs once.
         run(db, "UPDATE playbook_rules SET value='Mirah', updated_at=? WHERE key='default_sender' AND value=''", (stamp(),))
@@ -564,9 +578,55 @@ def can_send_now(sr, zone, local):
     return not any(start <= local.date() <= end and (zones is None or zone in zones) for start, end, zones in sr["pauses"])
 
 
-def is_client_company(db, run, company):
-    name = (company or "").strip().lower()
-    return bool(name) and any(name == (c["name"] or "").strip().lower() for c in run(db, "SELECT name FROM pb_clients").fetchall())
+def company_key(name):
+    """A company name reduced for matching: no Pvt. Ltd., group tail, punctuation or case ("Shapoorji Pallonji & Co. Pvt. Ltd."
+    and "Shapoorji Pallonji" are the same company)."""
+    import subject_lab
+    words = re.sub(r"[^a-z0-9 ]+", " ", subject_lab.short_company(name).lower().replace("&", " and ")).split()
+    return " ".join(w for w in words if w not in ("and", "co", "company", "the", "group", "limited", "ltd", "pvt", "private", "llc", "inc", "llp"))
+
+
+def same_company(a, b):
+    a, b = company_key(a), company_key(b)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    short, long_ = sorted((a, b), key=len)
+    return len(short) >= 6 and (long_.startswith(short + " ") or long_.endswith(" " + short))
+
+
+def _domain(email):
+    d = str(email or "").rsplit("@", 1)[-1].strip().lower()
+    return "" if not d or d in ("gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com", "rediffmail.com") else d
+
+
+def is_client_company(db, run, company, email=""):
+    """An existing client (Existing clients page): by name, however it is written, or by their email domain (sir, 1 Dec:
+    "make sure it doesn't pull ... any existing clients")."""
+    domain = _domain(email)
+    for c in run(db, "SELECT name, email FROM pb_clients").fetchall():
+        if same_company(company, c["name"]) or (domain and domain == _domain(c["email"])):
+            return True
+    return False
+
+
+def competitors(db, run):
+    """Companies known to compete with Voxel1: the ones AI tools name instead of us (AEO checks), and the ones you rejected
+    as a vendor or competitor."""
+    names = set()
+    try:
+        for r in run(db, "SELECT named_instead FROM pb_checks WHERE named_instead<>''").fetchall():
+            names.update(x.strip() for x in str(r["named_instead"]).split(",") if x.strip())
+    except Exception:
+        pass
+    for r in run(db, "SELECT company FROM leads WHERE review_decision='rejected' AND review_reason='vendor_or_competitor'").fetchall():
+        names.add(str(r["company"] or "").strip())
+    return sorted(n for n in names if n)
+
+
+def is_competitor(db, run, company, known=None):
+    return any(same_company(company, n) for n in (known if known is not None else competitors(db, run)))
 
 
 def _check_value(rule_def, value):
@@ -2067,8 +2127,9 @@ def rewrite_tick(server, limit=4):
 
 def agent_approves_leads(server):
     """Leads, when you switched 'Leads need my approval' off (sir, 30 Nov: lead approval rights to the agent).
-    Only clear fits are approved: a full name, a verified email, a Yes from Gemini for at least one offering, not a
-    client and not a company Kunal Arora is in touch with. Anything else stays in To review for you; nothing is rejected."""
+    Only clear fits are approved: a full name, a verified email, a Yes from Gemini for at least one offering, a buyer
+    type (never "competitor" or "not a buyer"), not a competitor by name, not an existing client (by name or email domain)
+    and not a company Kunal Arora is in touch with. Anything else stays in To review for you; nothing is rejected."""
     import growth
     import lead_fit
     with server.connect() as db:
@@ -2076,13 +2137,17 @@ def agent_approves_leads(server):
             return 0
         decided = lead_fit.email_list(db, server.run)
         yes = {r["person"] for r in server.run(db, "SELECT person FROM lead_fit WHERE fit=1 AND offering<>?", (lead_fit.FAILED,)).fetchall()}
-        rows = [dict(r) for r in server.run(db, """SELECT id, service, company, contact_name FROM leads
+        kinds = {k: v["type"] for k, v in lead_fit.types(db, server.run).items()}
+        rivals = competitors(db, server.run)
+        rows = [dict(r) for r in server.run(db, """SELECT id, service, company, contact_name, email FROM leads
                     WHERE review_decision='active' AND COALESCE(email, '')<>'' AND email_check='verified'
                     AND COALESCE(review_reason, '') <> 'partner' ORDER BY id LIMIT 200""").fetchall()]
         done = 0
         for r in rows:
             person = lead_fit.person_key(r["company"], r["contact_name"])
-            if person in decided or person not in yes or not growth.full_name(r["contact_name"]) or is_client_company(db, server.run, r["company"]):
+            kind = kinds.get(lead_fit.company_of(person))
+            if person in decided or person not in yes or not growth.full_name(r["contact_name"]) or kind in (None, "none", "competitor") \
+                    or is_competitor(db, server.run, r["company"], rivals) or is_client_company(db, server.run, r["company"], r["email"]):
                 continue
             lead_fit.decide(db, server.run, {"person": person, "decision": "approved"})
             decided[person] = "approved"

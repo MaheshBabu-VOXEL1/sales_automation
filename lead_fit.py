@@ -32,6 +32,9 @@ LEAD_TYPES = {
     "epc": ("EPC contractor", "Rebar Studio", "rebar", "VITALS Construction", "vitals"),
     "fm": ("FM or operations company", "VITALS Operations", "vitals", "", ""),
     "academy": ("Graduates, BIM staff or HR team", "Voxel1 Academy", "training", "", ""),
+    # Sir, 1 Dec: the agent must never pull a competitor. A firm that sells BIM, rebar detailing, shop drawings, drafting,
+    # CAD or engineering outsourcing services is a competitor, not a buyer.
+    "competitor": ("Competitor: sells BIM, detailing, drafting, CAD or engineering outsourcing services", "", "", "", ""),
     "none": ("Not a Voxel1 buyer", "", "", "", ""),
 }
 PER_TICK = 3        # leads checked by each background tick (one Gemini request each)

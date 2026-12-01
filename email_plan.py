@@ -258,18 +258,15 @@ def day(db, run, plans, now=None):
     first = min((p["at"] for p in later), default="")
     short = max(0, planned - sent - to_go)
     expired = [s["name"] for s in ready if s.get("auth_error")]
+    # One short line, no explanations (sir, 1 Dec: "stop writing these paragraphs").
     if not short:
         why = ""
     elif expired:
-        why = f"{', '.join(expired)}'s Outlook sign-in has expired: their emails wait until they sign in again."
+        why = f"{', '.join(expired)}: Outlook sign-in expired"
     elif later:
-        when = _label(datetime.fromisoformat(first), "Asia/Kolkata") if first else "tomorrow"
-        why = (f"{len(later)} approved {'email is' if len(later) == 1 else 'emails are'} scheduled from {when}: each goes in working hours "
-               "in the reader's time zone, a few minutes apart, and one a week per company. Today's other slots stay unused.")
+        why = f"{len(later)} go from {_label(datetime.fromisoformat(first), 'Asia/Kolkata')}" if first else f"{len(later)} go tomorrow"
     elif approve:
-        why = f"{min(approve, short)} more go today once you approve them in To approve."
-        if approve < short:
-            why += f" For the other {short - approve}, the agent is finding more people on the running plays."
+        why = f"{min(approve, short)} to approve"
     else:
-        why = "Not enough people ready to email: the agent is finding more people on the running plays."
+        why = "Finding more people"
     return {"planned": planned, "sent": sent, "to_go": to_go, "short": short, "why": why}
