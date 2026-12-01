@@ -84,6 +84,22 @@ class SubjectLabTest(unittest.TestCase):
         server.init_db()
         self.assertEqual(self.run_sql("SELECT body FROM growth_items WHERE id=?", (item,))[0]["body"], "We produce accurate Bar Bending Schedules.")
 
+    def test_a_tested_line_that_lost_its_company_gets_it_back_even_when_queued(self):
+        # Sir, 1 Dec: "Steel review for Aliens Group's new towers" became "Steel review for Bar Bending Schedules".
+        lead_id, item = self.lead_with_draft("u")
+        self.run_sql("UPDATE leads SET company='Aliens Group Pvt. Ltd.' WHERE id=?", (lead_id,))
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO pb_subject_variants (play, template, angle, hypothesis, status, created_at) VALUES (?, 'Steel review for {company}''s new towers', 'a', 'h', 'active', ?)", (self.code, subject_lab.stamp()))
+            vid = subject_lab.variants(db, server.run, self.code)[0]["id"]
+            server.run(db, "INSERT INTO pb_subject_use (item_id, variant_id, play, subject, at) VALUES (?, ?, ?, 'x', '')", (item, vid, self.code))
+            server.run(db, "UPDATE growth_items SET title='Steel review for Bar Bending Schedules', state='approved' WHERE id=?", (item,))
+            server.run(db, "INSERT INTO outlook_queue (id, item_id, revision, service, recipient, subject, body, timezone, state, created_at) VALUES ('q', ?, 1, 'rebar', 'a@b.in', 'Steel review for Bar Bending Schedules', 'b', 'UTC', 'queued', '')", (item,))
+            server.run(db, "DELETE FROM pb_migrations WHERE key='restore_tested_subjects'")
+        server.init_db()
+        right = "Steel review for Aliens Group's new towers"
+        self.assertEqual(self.run_sql("SELECT title FROM growth_items WHERE id=?", (item,))[0]["title"], right)
+        self.assertEqual(self.run_sql("SELECT subject, state FROM outlook_queue WHERE id='q'")[0], {"subject": right, "state": "queued"})
+
     def test_the_agent_approves_emails_when_told(self):
         # Sir, 1 Dec: "Approve all emails". A draft still being changed as he asked waits.
         _, a = self.lead_with_draft("a1")

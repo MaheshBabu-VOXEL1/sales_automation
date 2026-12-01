@@ -1900,6 +1900,11 @@ class Handler(BaseHTTPRequestHandler):
                     result = draft_outputs.apply_room(db, run, payload)
                 else:
                     result = growth.mutate(db, run, method, parts[2:], payload, log_event)
+            if method == "PATCH" and len(parts) == 4 and parts[2] == "items" and payload.get("action") == "approve":
+                try:  # an approved email is queued with Outlook at once, not on the next background run
+                    playbook.send_approved(sys.modules[__name__])
+                except Exception:
+                    logging.exception("Could not queue the approved email at once; the next run will.")
             self.respond(200, result)
         except LookupError as exc:
             self.respond(404, {"error": str(exc)})
@@ -1949,7 +1954,7 @@ def record_heartbeat(error: str = "") -> None:
 def _playbook_tick() -> None:
     with connect() as db:
         growth.drop_nameless(db, run)  # a lead is a person: nameless ones are deleted (sir, 29 Nov)
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("reply_drafts", play_engine.draft_replies), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("subject_lab", lambda api: __import__("subject_lab").tick(api)), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("reply_drafts", play_engine.draft_replies), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("subject_lab", lambda api: __import__("subject_lab").tick(api)), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:
@@ -1969,8 +1974,10 @@ def worker_tick() -> None:
         steps = [("content_rhythm.prepare", lambda: content_rhythm.prepare_approved(sys.modules[__name__]))]
     # Queued emails go out in every worker mode (content-only too, which the live server uses): the sender only sends
     # emails a person approved and queued, after the mailbox passed its self-test, inside the sending rules.
+    # Sir, 1 Dec ("not a single email went"): queuing used to be the last step of a long run of AI work, so it could be
+    # starved; approved emails are now queued and sent first, every minute, before anything else.
     if not PUBLIC_NO_AUTH and AUTH_USER and AUTH_PASSWORD:
-        steps.append(("outlook.tick", lambda: outlook.tick(sys.modules[__name__])))
+        steps = [("send_approved", lambda: playbook.send_approved(sys.modules[__name__])), ("outlook.tick", lambda: outlook.tick(sys.modules[__name__]))] + steps
     # Every lead gets Gemini's Yes / No for each offering, a few leads a minute (sir, 21 Nov); nothing to do once all are checked.
     steps.append(("lead_fit.tick", lambda: lead_fit.tick(sys.modules[__name__])))
     # The daily lead search: once a day after the set time, only while its switch is on (sir, 25 Nov).

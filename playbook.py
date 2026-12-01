@@ -140,6 +140,23 @@ def init(db, run, identity):
                 run(db, "UPDATE growth_items SET title=?, body=?, updated_at=? WHERE id=? AND state='pending'", (title, body, stamp(), d["id"]))
         if _has_column(db, run, "playbook_rules", "value"):
             run(db, "UPDATE playbook_rules SET value=REPLACE(value, ?, ?) WHERE key='subject'", ("(3D, BBS, BIM)", "(3D, BBS, BIM, Bar Bending Schedules)"))
+    if _has_column(db, run, "pb_subject_use", "subject") and _has_column(db, run, "pb_subject_variants", "template") and _has_column(db, run, "outlook_queue", "subject") and \
+            _has_column(db, run, "leads", "contact_name") and _has_column(db, run, "growth_items", "lead_id") and \
+            run(db, "INSERT INTO pb_migrations (key, at) VALUES ('restore_tested_subjects', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # Sir, 1 Dec: the "use capitals" edit turned "Steel review for Aliens Group's new towers" into "Steel review for Bar
+        # Bending Schedules": a tested line that names the company lost the company. Each such waiting, approved or queued
+        # email gets its line back (with the capitals), the queued copy too; nothing is taken out of the queue. Runs once.
+        import subject_lab
+        for r in [dict(x) for x in run(db, """SELECT g.id, g.title, v.template, l.company, l.contact_name FROM growth_items g
+                JOIN pb_subject_use u ON u.item_id=g.id JOIN pb_subject_variants v ON v.id=u.variant_id JOIN leads l ON l.id=g.lead_id
+                WHERE g.state IN ('pending', 'approved')""").fetchall()]:
+            if "{company}" not in r["template"] or subject_lab.short_company(r["company"]).lower() in str(r["title"]).lower():
+                continue
+            subject = subject_lab.render(r["template"], r)
+            if subject and subject != r["title"]:
+                run(db, "UPDATE growth_items SET title=? WHERE id=? AND state IN ('pending', 'approved')", (subject[:200], r["id"]))
+                run(db, "UPDATE pb_subject_use SET subject=? WHERE item_id=?", (subject[:200], r["id"]))
+                run(db, "UPDATE outlook_queue SET subject=? WHERE item_id=? AND state='queued'", (subject[:200], r["id"]))
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('mirah_sends_by_default', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         # Sir, 30 Nov: "I haven't assigned myself or my email to a play yet. Mirah is added. Let her send the email." Runs once.
         run(db, "UPDATE playbook_rules SET value='Mirah', updated_at=? WHERE key='default_sender' AND value=''", (stamp(),))
@@ -1039,6 +1056,7 @@ def init_more(db, run, identity):
     # The owner's approved email that first emails are modelled on, and drafts queued to be written again from it (sir, 30 Nov).
     run(db, "CREATE TABLE IF NOT EXISTS pb_email_model (id INTEGER PRIMARY KEY, item_id BIGINT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL)")
     run(db, "CREATE TABLE IF NOT EXISTS pb_rewrite (item_id BIGINT PRIMARY KEY, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at TEXT NOT NULL)")
+    run(db, "CREATE TABLE IF NOT EXISTS pb_send_block (item_id BIGINT PRIMARY KEY, reason TEXT NOT NULL, at TEXT NOT NULL)")
     # An instruction for the rewrite (sir, 30 Nov: "fix all email subjects ... add company name"); empty = copy the model email.
     if os.environ.get("DATABASE_URL"):
         run(db, "ALTER TABLE pb_rewrite ADD COLUMN IF NOT EXISTS instruction TEXT NOT NULL DEFAULT ''")
@@ -1889,9 +1907,10 @@ def send_approved(server):
             return 0
         if not server.run(db, "SELECT id FROM outlook_account WHERE tested=1 LIMIT 1").fetchone():
             return 0  # no mailbox connected and tested yet
-        rows = [dict(r) for r in server.run(db, """SELECT g.id, g.revision, g.lead_id, l.email AS lead_email, l.country AS lead_country FROM growth_items g
+        rows = [dict(r) for r in server.run(db, """SELECT g.id, g.revision, g.lead_id, l.email AS lead_email, l.country AS lead_country,
+                    COALESCE(l.email_check, '') AS email_check FROM growth_items g
                     LEFT JOIN leads l ON l.id=g.lead_id WHERE g.kind='outreach' AND g.channel='Email' AND g.state='approved'
-                    AND COALESCE(l.email_check, '') NOT IN ('unverified', 'moved') AND COALESCE(l.review_reason, '') <> 'partner'
+                    AND COALESCE(l.review_reason, '') <> 'partner'
                     AND NOT EXISTS (SELECT 1 FROM outlook_queue q WHERE q.item_id=g.id AND q.state<>'cancelled') ORDER BY g.id LIMIT 200""").fetchall()]
         for r in rows:
             if r["lead_id"] is None:
@@ -1900,13 +1919,22 @@ def send_approved(server):
     n = 0
     for r in rows:
         zone = COUNTRY_TZ.get(str(r.get("lead_country") or "").strip().lower())
-        if not r.get("lead_email") or not zone:
-            continue  # unknown address or country: it waits in Outreach → Email → Going out for a manual Send
-        try:
-            outlook.queue(server, {"item_id": r["id"], "revision": r["revision"], "recipient": r["lead_email"].strip(), "timezone": zone, "permission_confirmed": True})
-            n += 1
-        except Exception:
-            continue
+        why = ("The email address could not be confirmed, so it is not sent" if r.get("email_check") in ("unverified", "moved")
+               else "No email address" if not r.get("lead_email")
+               else f"No working hours for the country '{r.get('lead_country') or 'not set'}': add the lead's country" if not zone else "")
+        if not why:
+            try:
+                outlook.queue(server, {"item_id": r["id"], "revision": r["revision"], "recipient": r["lead_email"].strip(), "timezone": zone, "permission_confirmed": True})
+                n += 1
+            except Exception as exc:
+                why = str(exc)[:300] or type(exc).__name__
+        # Sir, 1 Dec: approved emails sat still and nothing said why. The reason is kept and shown on the email.
+        with server.connect() as db:
+            if why:
+                server.run(db, """INSERT INTO pb_send_block (item_id, reason, at) VALUES (?, ?, ?)
+                                  ON CONFLICT(item_id) DO UPDATE SET reason=excluded.reason, at=excluded.at""", (r["id"], why, stamp()))
+            else:
+                server.run(db, "DELETE FROM pb_send_block WHERE item_id=?", (r["id"],))
     return n
 
 

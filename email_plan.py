@@ -119,7 +119,7 @@ def plans(db, run, now=None):
     except Exception:
         sr = None
     try:
-        queued = {r["item_id"]: dict(r) for r in run(db, "SELECT id, item_id, body, timezone, state, attempted_at, created_at, sender, recipient FROM outlook_queue WHERE item_id IS NOT NULL").fetchall()}
+        queued = {r["item_id"]: dict(r) for r in run(db, "SELECT id, item_id, body, timezone, state, attempted_at, created_at, sender, recipient, result FROM outlook_queue WHERE item_id IS NOT NULL").fetchall()}
     except Exception:
         queued = {}
     rows = run(db, """SELECT g.id, g.lead_id, g.body, g.state, g.updated_at, l.country, l.email FROM growth_items g LEFT JOIN leads l ON l.id=g.lead_id
@@ -127,6 +127,16 @@ def plans(db, run, now=None):
     rows = [dict(r) for r in rows]
     seller_of = sellers.sellers_for_leads(db, run, [r["lead_id"] for r in rows if r["lead_id"] is not None])
     rule_rows, sig_of, out = playbook.rules(db, run), {}, {}
+    try:
+        blocked = {r["item_id"]: r["reason"] for r in run(db, "SELECT item_id, reason FROM pb_send_block").fetchall()}
+    except Exception:
+        blocked = {}
+    try:
+        beat = run(db, "SELECT last_tick FROM worker_heartbeat WHERE name='rhythm'").fetchone()
+        last_run = datetime.fromisoformat(str(beat["last_tick"]).replace("Z", "+00:00")) if beat and beat["last_tick"] else None
+    except Exception:
+        last_run = None
+    stopped = bool(last_run and now - last_run > timedelta(minutes=10))
     def sig(seller):
         key = seller["id"] if seller else 0
         if key not in sig_of:
@@ -166,6 +176,12 @@ def plans(db, run, now=None):
         elif not seller and not (q and q["state"] == "queued"):
             plan["status"] = "No sender"
             plan["when"] = "Waits: give its play to someone on the Sales team"
+        elif r["state"] == "approved" and not q and blocked.get(r["id"]):
+            plan["status"] = "Not sent"
+            plan["when"] = "Not sent: " + blocked[r["id"]]
+        elif q and q["state"] in ("cancelled",) and r["state"] == "approved":
+            plan["status"] = "Not sent"
+            plan["when"] = "Not sent: " + (q.get("result") or "it was taken out of the queue")
         else:
             # Queued first (in queue order), then approved, then drafts as if approved now: the order the sender takes them.
             order = (0, str(q["created_at"])) if q and q["state"] == "queued" else (1, str(r["updated_at"])) if r["state"] == "approved" else (2, str(r["id"]).zfill(12))
@@ -199,6 +215,15 @@ def plans(db, run, now=None):
         for key, slot in placed.items():
             plan, zone = out[key], out[key]["zone"]
             approved = any(j["key"] == key for j in jobs)
+            q = queued.get(key)
+            if approved and q and q["state"] == "queued" and q.get("result"):
+                plan["status"] = "Waiting"
+                plan["when"] = "Waits: " + str(q["result"]).removeprefix("Waits: ")
+                continue
+            if approved and stopped:
+                plan["status"] = "Stopped"
+                plan["when"] = f"Sending is stopped: the background run last ran {_label(last_run, 'Asia/Kolkata')}"
+                continue
             if slot is None:
                 plan["status"] = "Waiting"
                 plan["when"] = "Waits: the sender's mailbox is not sending yet (warming up or paused)"

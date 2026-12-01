@@ -81,8 +81,42 @@ class QuickApprovalsTest(unittest.TestCase):
 
     def test_unknown_country_waits_for_a_manual_send(self):
         self.connect_outlook()
-        self.draft("Atlantis")
+        item = self.draft("Atlantis")
         self.assertEqual(playbook.send_approved(server), 0)
+        # Sir, 1 Dec ("not a single email went"): the email says why it is not going, instead of a made-up time.
+        import email_plan
+        with closing(server.connect()) as db:
+            plan = email_plan.plans(db, server.run)[item["id"]]
+        self.assertIn("Atlantis", self.sql("SELECT reason FROM pb_send_block WHERE item_id=?", (item["id"],))[0]["reason"])
+        self.assertEqual(plan["status"], "No send time")
+
+    def test_a_reason_is_shown_when_an_approved_email_cannot_be_queued_and_when_sending_stops(self):
+        import email_plan
+        from datetime import datetime, timedelta, timezone
+        self.connect_outlook()
+        self.sql("UPDATE pb_sellers SET state='paused'")
+        item = self.draft("India")
+        self.assertEqual(playbook.send_approved(server), 0)
+        with closing(server.connect()) as db:
+            plan = email_plan.plans(db, server.run)[item["id"]]
+        self.assertEqual(plan["status"], "Not sent")
+        self.assertIn("paused", plan["when"])
+        self.sql("UPDATE pb_sellers SET state='ready'")
+        self.assertEqual(playbook.send_approved(server), 1)
+        self.assertEqual(self.sql("SELECT COUNT(*) AS n FROM pb_send_block")[0]["n"], 0)  # queued: the reason is cleared
+        old = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+        self.sql("INSERT INTO worker_heartbeat (name, last_tick, last_ok, last_error, last_error_at) VALUES ('rhythm', ?, ?, '', '') "
+                 "ON CONFLICT(name) DO UPDATE SET last_tick=excluded.last_tick", (old, old))
+        with closing(server.connect()) as db:
+            plan = email_plan.plans(db, server.run)[item["id"]]
+        self.assertEqual(plan["status"], "Stopped")
+
+    def test_sending_runs_first_in_every_background_run(self):
+        calls = []
+        with patch.object(playbook, "send_approved", lambda api: calls.append("queue")), patch.object(outlook, "tick", lambda api: calls.append("send")), \
+                patch.object(server, "_playbook_tick", lambda: calls.append("ai")), patch.object(server, "_tick_rhythms", lambda: calls.append("other")):
+            server.worker_tick()
+        self.assertEqual(calls[:2], ["queue", "send"])
 
     def test_drafts_wait_for_approval_unless_the_channel_is_switched_off(self):
         item = self.draft("India", approve=False)
