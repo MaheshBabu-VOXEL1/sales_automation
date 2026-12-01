@@ -181,6 +181,26 @@ class PlayEngineTest(unittest.TestCase):
         with closing(server.connect()) as db:
             self.assertEqual(play_engine.first_drafts(db, server.run)[str(lead["id"])]["state"], "drafted")
 
+    def test_one_person_saved_twice_gets_one_first_email(self):
+        # Sir, 1 Dec: "the same lead will not receive two different emails from us", even when saved under two offerings.
+        with closing(server.connect()) as db, db:
+            for service in ("rebar", "bim"):
+                growth.add_company(db, server.run, {"service": service, "company": "KNR Constructions", "contact_name": "S Reddy", "country": "India",
+                                                    "email": "S@KNR.com " if service == "bim" else "s@knr.com"}, server.log_event)
+            lead_fit.decide(db, server.run, {"person": lead_fit.person_key("KNR Constructions", "S Reddy"), "decision": "approved"})
+        drafted = []
+
+        def draft(service, lead_id, payload):
+            with closing(server.connect()) as db, db:
+                item = growth.save_item(db, server.run, None, {"service": service, "kind": "outreach", "title": "S", "body": "B", "channel": "Email",
+                                                               "label": "First contact", "lead_id": lead_id})
+            drafted.append(lead_id)
+            return item
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "g"}), patch.object(server, "ai_draft_lead", draft):
+            play_engine.draft_first_emails(server)
+            play_engine.draft_first_emails(server)
+        self.assertEqual(len(drafted), 1)
+
     def test_a_named_account_can_be_removed(self):
         with closing(server.connect()) as db, db:
             server.run(db, "UPDATE plays SET accounts_json=? WHERE code='V2'", (json.dumps([["My Home (Vyoma)", "Hyderabad"], ["Bagmane", "Bengaluru"]]),))

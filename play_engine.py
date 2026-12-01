@@ -438,8 +438,13 @@ def draft_first_emails(server, limit=3):
     with closing(server.connect()) as db:
         approved = {p for p, d in lead_fit.email_list(db, server.run).items() if d == "approved"}
         tried = {r["lead_id"]: r for r in server.run(db, "SELECT * FROM pb_first_draft").fetchall()}
+        # One person, one conversation (sir, 1 Dec): no first email to an address any lead record already has an email to.
         leads = [dict(r) for r in server.run(db, """SELECT l.* FROM leads l WHERE l.review_decision='active' AND l.email IS NOT NULL AND l.email<>''
-                 AND NOT EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.channel='Email')""").fetchall()]
+                 AND NOT EXISTS (SELECT 1 FROM growth_items g JOIN leads o ON o.id=g.lead_id WHERE g.kind='outreach' AND g.channel='Email'
+                                 AND LOWER(TRIM(o.email))=LOWER(TRIM(l.email)))
+                 AND NOT EXISTS (SELECT 1 FROM leads o WHERE LOWER(TRIM(o.email))=LOWER(TRIM(l.email)) AND o.status='not_interested')""").fetchall()]
+        seen = set()
+        leads = [l for l in leads if not (l["email"].strip().lower() in seen or seen.add(l["email"].strip().lower()))]  # two records, one draft
         leads = [l for l in leads if lead_fit.person_key(l["company"], l["contact_name"]) in approved]
         if os.environ.get("APOLLO_API_KEY"):
             # Only an address Apollo has confirmed, at the person's own company (lead_check; sir, 29 Nov: low bounces).

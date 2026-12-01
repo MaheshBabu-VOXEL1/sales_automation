@@ -128,6 +128,27 @@ class OutlookTest(unittest.TestCase):
             seller.assert_called_once()
         self.assertEqual(self.sql("SELECT sender FROM outlook_queue WHERE id='old'")[0]["sender"], self.seller_account)
 
+    def test_one_address_gets_one_first_email(self):
+        # The same person saved twice (two lead records, one address): only the first first-email goes out.
+        first, lead = self.approved(1)
+        with closing(server.connect()) as db, db:
+            twin = growth.add_company(db, server.run, {"service": "rebar", "company": "Firm 1", "email": lead["email"].upper()}, server.log_event)
+            server.run(db, "UPDATE leads SET email=? WHERE id=?", (lead["email"], twin["id"]))
+            twin = dict(server.run(db, "SELECT * FROM leads WHERE id=?", (twin["id"],)).fetchone())
+            draft = growth.save_item(db, server.run, None, {"service": "rebar", "kind": "outreach", "title": "Other", "body": "Another message.", "channel": "Email",
+                                                            "label": "First contact", "lead_id": twin["id"]})
+            second = growth.save_item(db, server.run, draft["id"], {"action": "approve", "revision": draft["revision"]})
+        self.sql("UPDATE growth_items SET label='First contact'")
+        first = self.sql("SELECT * FROM growth_items WHERE id=?", (first["id"],))[0]
+        self.queue(first, lead)
+        self.queue(second, twin)
+        with patch.object(outlook, "send_threaded", return_value=("M", "C")) as send:
+            outlook.tick(server, self.instant)
+            outlook.tick(server, self.instant)
+            self.assertEqual(send.call_count, 1)
+        states = {r["item_id"]: (r["state"], r["result"]) for r in self.sql("SELECT item_id, state, result FROM outlook_queue")}
+        self.assertEqual(states[second["id"]], ("cancelled", "Not sent: this person already had an email from us."))
+
     def test_provider_timeout_does_not_retry_or_mark_sent(self):
         item, lead = self.approved()
         self.queue(item, lead)

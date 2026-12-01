@@ -429,6 +429,20 @@ def tick(api, instant=None):
             if not item or item["state"] != "approved" or item["revision"] != job["revision"] or not lead or lead["email"] != job["recipient"] or lead["review_decision"] != "active" or lead["status"] == "not_interested":
                 api.run(db, "UPDATE outlook_queue SET state='cancelled', result='Draft or lead changed; review and queue again.' WHERE id=? AND state='queued'", (job["id"],))
                 continue
+            # One person, one conversation (sir, 1 Dec: "the same lead will not receive two different emails from us"): the
+            # address is checked, not only the lead, since one person can be saved twice (two offerings, a manual add).
+            # A second first email to an address we already wrote to is never sent, nor anything to an address that said stop.
+            blocked = None
+            if item["lead_id"] is not None:
+                if api.run(db, "SELECT 1 FROM leads WHERE LOWER(TRIM(email))=LOWER(TRIM(?)) AND status='not_interested' LIMIT 1", (job["recipient"],)).fetchone():
+                    blocked = "Not sent: this person asked not to be emailed."
+                elif item["label"] == "First contact" and api.run(db, """SELECT 1 FROM outlook_queue q JOIN growth_items g ON g.id=q.item_id
+                        WHERE LOWER(TRIM(q.recipient))=LOWER(TRIM(?)) AND q.id<>? AND g.id<>? AND q.state IN ('accepted', 'sending', 'uncertain') LIMIT 1""",
+                        (job["recipient"], job["id"], item["id"])).fetchone():
+                    blocked = "Not sent: this person already had an email from us."
+            if blocked:
+                api.run(db, "UPDATE outlook_queue SET state='cancelled', result=? WHERE id=? AND state='queued'", (blocked, job["id"]))
+                continue
             # One company hears from us at most once a week across all plays (sir, 29 Nov): an email to another person at
             # the same company waits. Follow-ups to the same person are not held back.
             domain = str(job["recipient"]).rsplit("@", 1)[-1].strip().lower()
