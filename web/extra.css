@@ -2742,8 +2742,8 @@ button.acc-top { cursor: pointer; }
 .acc-note { font-size: 13.5px; line-height: 19px; color: var(--x-ink2, #3f3f46); }
 .acc-main small { font-size: 12.5px; color: var(--x-muted, #71717a); }
 .acc-top .lr-go { align-self: center; color: var(--x-faint, #a1a1aa); font-size: 20px; }
-.acc-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0 0 52px; }
-.acc-acts { display: flex; gap: 16px; }
+.acc-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 8px 0 0 52px; }
+.acc-acts { display: flex; gap: 16px; margin-left: auto; }
 .acc-acts .acc-del { color: var(--x-muted, #71717a); font-weight: 500; }
 /* The STOP line as a footnote, as in the email (sir, 30 Nov). */
 .em-text small.em-optout { display: block; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--v-line, #e4e4e7); font-size: 11.5px; line-height: 16px; color: #8a8a8f; }

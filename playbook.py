@@ -190,7 +190,7 @@ def plays(db, run):
 # ---------- A play is planned (sir, 28 Nov): its card, its status, its chosen accounts ----------
 PLAY_CARD = ("who", "trigger", "proof")  # who buys; what makes them buy now; the proof we show
 STATUSES = ("draft", "live", "paused", "retired")
-ACCOUNT_SOURCES = ("you", "agent", "lead", "start", "ad")  # ad: read from a screenshot of an ad announcing a project (sir, 30 Nov)
+ACCOUNT_SOURCES = ("you", "agent", "lead", "start", "ad", "news")  # news: a project launch the morning watch found (sir, 1 Dec)  # ad: read from a screenshot of an ad announcing a project (sir, 30 Nov)
 
 
 def _accounts(raw):
@@ -594,7 +594,17 @@ def snapshot(db, run):
     return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "ideas": ideas(db, run), "subject_tests": _subject_tests(db, run), "owner_signature": signature_block(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS, "learn": learned,
             "steps": [{"phase": ph, "steps": [dict(zip(("day", "title", "what", "who", "where", "view"), st)) for st in steps]} for ph, steps in STEPS],
             **links, "touches": touches(db, run), "choosing": choosing(db, run), **_engine(db, run),
-            "agent_ready": bool(os.environ.get("GEMINI_API_KEY")), "named_accounts": named_accounts(db, run), "owner_play": owner_play(db, run)}
+            "agent_ready": bool(os.environ.get("GEMINI_API_KEY")), "named_accounts": named_accounts(db, run), "owner_play": owner_play(db, run),
+            "watch_state": _watch_state(db, run)}
+
+
+def _watch_state(db, run):
+    """Whether the morning news check runs, and when it last did (shown on Named accounts)."""
+    try:
+        rows = {r["name"]: r["last"] for r in run(db, "SELECT name, last FROM pb_ticks WHERE name IN ('watch', 'watch_skip')").fetchall()}
+        return {"last": rows.get("watch", ""), "skip": rows.get("watch_skip", "")}
+    except Exception:
+        return {}
 
 
 def _engine(db, run):
@@ -1625,7 +1635,35 @@ def remove_account(db, run, code, company):
     gone = [a["name"] for a in accounts if a not in keep]
     if gone:
         _store_accounts(db, run, code, keep)
+        # A suggestion you remove is never suggested again.
+        for a in accounts:
+            if a not in keep and a["state"] == "suggested":
+                run(db, "INSERT INTO pb_account_no (name, at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING", (a["name"].strip().lower(), stamp()))
     return ", ".join(gone)
+
+
+SUGGESTED_MAX = 30  # suggestions waiting for you at once
+
+
+def suggest_named_account(db, run, company, city="", note=""):
+    """A company from the news (a project launch) becomes a suggested named account on the owner play, waiting for your
+    Approve (sir, 1 Dec: V1 had one named account and so nobody to find). Returns True when it was added."""
+    name = re.sub(r"\s+", " ", str(company or "")).strip()[:120]
+    if len(name) < 3:
+        return False
+    key = name.lower()
+    if run(db, "SELECT 1 FROM pb_account_no WHERE name=?", (key,)).fetchone():
+        return False
+    code = owner_play(db, run, create=True)
+    row = _play(db, run, code)
+    accounts = _accounts(row["accounts_json"])
+    if any(a["name"].strip().lower() == key for a in named_accounts(db, run)):
+        return False
+    if sum(1 for a in accounts if a["state"] == "suggested") >= SUGGESTED_MAX:
+        return False
+    accounts.append({"name": name, "city": str(city or "").strip()[:60], "note": str(note or "").strip()[:200], "source": "news", "state": "suggested"})
+    _store_accounts(db, run, code, accounts)
+    return True
 
 
 def add_play(db, run, payload):

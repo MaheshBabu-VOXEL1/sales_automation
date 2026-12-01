@@ -553,11 +553,16 @@ function namedAccountsPage() {
   const STATUS = { live: "running", draft: "a draft: start it to search", paused: "paused" };
   const head = owner ? `<button type="button" class="px-row px-flat" data-act="pb-open-play" data-code="${esc(owner.code)}"><span class="px-code sm main">${esc(owner.code)}</span><span class="px-m"><b>Owner play · ${esc(STATUS[owner.status] || owner.status)}</b><small>Finds the owner, MD or CEO of each company; emails go from ${esc((S.pb?.sellers || []).find((x) => x.id === S.pb?.play_sellers?.[owner.code])?.name || defaultSender() || "nobody yet: give it to someone on the Sales team")}</small></span><span class="px-chev">›</span></button>`
     : `<p class="px-hint">Add the companies you want to win. The owner of each is written to first, then their managers through the team plays.</p>`;
-  const rows = list.map((a) => { const ppl = at(a.name), th = ppl.map((l) => S.pb?.threads?.[String(l.id)]).filter(Boolean);
+  // Suggestions from the news first, waiting for your Approve (sir, 1 Dec); then the companies you chose.
+  const sorted = [...list].sort((x, y) => (x.state === "suggested" ? 0 : 1) - (y.state === "suggested" ? 0 : 1));
+  const nSug = list.filter((a) => a.state === "suggested").length, ws = S.pb?.watch_state || {};
+  const watchLine = ws.skip ? `<p class="px-hint px-warnline">New companies from the news are off: ${esc(ws.skip)}</p>`
+    : `<p class="px-hint">${nSug ? `${nSug} ${nSug === 1 ? "company" : "companies"} from the news ${nSug === 1 ? "waits" : "wait"} for your Approve. ` : ""}Every morning the news is checked for new project launches; the developer behind each is suggested here.${ws.last ? ` Last checked ${esc(pxDay(ws.last))}.` : ""}</p>`;
+  const rows = sorted.map((a) => { const ppl = at(a.name), th = ppl.map((l) => S.pb?.threads?.[String(l.id)]).filter(Boolean);
     const best = ["won", "negotiation", "proposal", "meeting", "engaged"].find((k) => th.some((t) => t.stage === k));
     return accountRow(a, a.play, { people: ppl.length, open: true, stage: best ? STAGE_NAMES[best] : "" }); }).join("");
   return subPage("playbook", "", `<div class="pbx"><div class="px-card">${head}</div>
-    <div class="px-phase">Named accounts · ${list.length}</div>${rows ? `<div class="acc-list">${rows}</div>` : `<p class="px-hint">No named accounts yet. Add a company, or share a screenshot of a launch ad with the agent.</p>`}
+    <div class="px-phase">Named accounts · ${list.length}</div>${watchLine}${rows ? `<div class="acc-list">${rows}</div>` : `<p class="px-hint">No named accounts yet. Add a company, or share a screenshot of a launch ad with the agent.</p>`}
     ${S.accAdd === "named" ? `<form class="px-addacc" id="na-form"><input id="na-name" maxlength="120" placeholder="Company name" autocomplete="off" enterkeyhint="done"><input id="na-city" maxlength="60" placeholder="City" autocomplete="off"><button type="submit" class="px-btn pri">Add</button></form>`
       : `<button type="button" class="pb-addline" data-act="acc-add" data-code="named">+ Add a company</button>`}
     <p class="px-hint">A company hears from us at most once a week, across all plays.</p></div>`);
@@ -679,11 +684,11 @@ function leadRowAnywhere(x) {
 const leadRowsAnywhere = (list) => list.length ? `<div class="lead-rows">${list.map(leadRowAnywhere).join("")}</div>` : "";
 // A target account (sir, 30 Nov): logo, name, the project an ad announced in full (it is what the email opens on),
 // where and how it was added, then its status and actions on their own line, so nothing is squeezed or cut off.
-const ACC_SRC = { you: "Added by you", agent: "Suggested by the agent", lead: "From a lead", start: "Starting list", ad: "From an ad" };
+const ACC_SRC = { you: "Added by you", agent: "Suggested by the agent", lead: "From a lead", start: "Starting list", ad: "From an ad", news: "From the news" };
 function accountRow(a, code, { people = null, open = false, stage = "" } = {}) {
   const logo = mergedLeads().find((l) => (l.company || "").trim().toLowerCase() === a.name.trim().toLowerCase() && /^https:\/\//.test(l.company_logo || ""))?.company_logo;
   const play = (S.pb?.plays || []).find((x) => x.code === code);
-  const waiting = a.state === "suggested" ? ["Suggested · approve to search", "run"] : a.stage === "In Leads" ? ["In Leads", "ok"]
+  const waiting = a.state === "suggested" ? ["Suggested", "run"] : a.stage === "In Leads" ? ["In Leads", "ok"]
     : play && play.status !== "live" ? [`Not searched · ${play.code} is ${play.status === "draft" ? "a draft" : play.status}`, "warn"] : ["Not found yet", ""];
   const meta = [a.city, ACC_SRC[a.source] || "", people != null ? (people ? `${people} ${people === 1 ? "person" : "people"}` : "") : "", stage].filter(Boolean).join(" · ");
   const top = `${leadAvatar({ company: a.name, company_logo: logo })}<span class="acc-main"><b>${esc(a.name)}</b>${a.note ? `<span class="acc-note">${esc(a.note)}</span>` : ""}${meta ? `<small>${esc(meta)}</small>` : ""}</span>`;
