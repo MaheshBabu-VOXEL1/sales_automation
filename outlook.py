@@ -401,6 +401,12 @@ def _from_sellers_only(db, run):
             run(db, "UPDATE outlook_queue SET result=? WHERE id=?", ("Waiting: give its play to someone on the Sales team.", job["id"]))
 
 
+def gap_minutes(key):
+    """Minutes a mailbox waits before its next email: 3 to 6, varied, the way a person sends (sir, 1 Dec: a burst of
+    emails in the same minute looks like a campaign to spam filters)."""
+    return 3 + int(hashlib.sha256(str(key).encode()).hexdigest(), 16) % 4
+
+
 def tick(api, instant=None):
     require_private(api)
     instant = instant or datetime.now(timezone.utc)
@@ -476,6 +482,12 @@ def tick(api, instant=None):
                 seller = sellers.get(db, api.run, sellers.seller_of_account(sender))
                 if not seller or sellers.sent_today(db, api.run, seller["id"], day) >= sellers.cap_today(seller, instant.date()):
                     continue
+                last = api.run(db, "SELECT MAX(attempted_at) AS t FROM outlook_queue WHERE sender=? AND attempted_at IS NOT NULL AND attempted_at<>''", (sender,)).fetchone()["t"]
+                try:
+                    if last and datetime.fromisoformat(str(last).replace("Z", "+00:00")) > instant - timedelta(minutes=gap_minutes(job["id"])):
+                        continue  # this mailbox sent a moment ago: the next email waits a few minutes
+                except ValueError:
+                    pass
             claimed = api.run(db, "UPDATE outlook_queue SET state='sending', attempted_at=? WHERE id=? AND state='queued' RETURNING id", (instant.isoformat(), job["id"])).fetchone()
             if not claimed:
                 continue

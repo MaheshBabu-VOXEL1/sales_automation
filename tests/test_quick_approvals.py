@@ -135,12 +135,14 @@ class QuickApprovalsTest(unittest.TestCase):
         from datetime import datetime, timedelta, timezone
         from zoneinfo import ZoneInfo
         import email_plan
+        self.connect_outlook()  # Mirah sends (nothing goes from the main mailbox)
         item = self.draft("Saudi Arabia", approve=False)
         monday_9pm_ist = datetime(2026, 11, 30, 15, 30, tzinfo=timezone.utc)
         with closing(server.connect()) as db:
             plan = email_plan.plans(db, server.run, now=monday_9pm_ist)[item["id"]]
             sr = playbook.send_rules(db, server.run)
-            expected = outlook.with_signature(db, server.run, item["body"], None)
+            import sellers
+            expected = outlook.with_signature(db, server.run, item["body"], sellers.find(db, server.run, "Mirah"))
         self.assertEqual(plan["body"], expected)  # exactly what Outlook will be given
         self.assertEqual(plan["zone"], "Asia/Riyadh")
         at = datetime.fromisoformat(plan["at"])

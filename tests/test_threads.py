@@ -82,7 +82,7 @@ class ThreadsTest(unittest.TestCase):
             outlook.tick(server, datetime.now(timezone.utc))
             self.assertEqual(self.status()["status"], "Emailed · no reply yet")
             self.email("Follow-up", "Re: Steel on your next package")
-            outlook.tick(server, datetime.now(timezone.utc))
+            outlook.tick(server, datetime.now(timezone.utc) + __import__("datetime").timedelta(minutes=10))  # a mailbox waits a few minutes between emails
         paths = [c[1] for c in calls]
         self.assertEqual(paths[:2], ["/me/messages", "/me/messages/MSG1/send"])
         self.assertIn("/me/messages/MSG1/createReply", paths)  # the follow-up is a reply in the same thread

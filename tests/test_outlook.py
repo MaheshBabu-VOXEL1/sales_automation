@@ -178,10 +178,35 @@ class OutlookTest(unittest.TestCase):
     def test_daily_cap_counts_attempts(self):
         for index in range(6):
             self.queue(*self.approved(index))
+        from datetime import timedelta
         with patch.object(outlook, "send_threaded", return_value=("M", "C")) as send:
-            outlook.tick(server, self.instant)
+            for k in range(10):  # one every few minutes, not all at once
+                outlook.tick(server, self.instant + timedelta(minutes=7 * k))
             self.assertEqual(send.call_count, 5)
         self.assertEqual(len(self.sql("SELECT id FROM outlook_queue WHERE state='queued'")), 1)
+
+    def test_a_mailbox_sends_a_few_minutes_apart_and_the_plan_shows_real_times(self):
+        # Sir, 1 Dec: "All dates and times are shit": every email showed the same minute, and all went in one burst.
+        import email_plan
+        from datetime import timedelta
+        items = []
+        for index in range(7):
+            item, lead = self.approved(index)
+            self.queue(item, lead)
+            items.append(item["id"])
+        with closing(server.connect()) as db:
+            plan = email_plan.plans(db, server.run, now=self.instant)
+        times = [datetime.fromisoformat(plan[i]["at"]) for i in items]
+        gaps = [(b - a).total_seconds() / 60 for a, b in zip(times, times[1:])]
+        self.assertTrue(all(3 <= g <= 6 for g in gaps[:4]), gaps)  # a few minutes apart
+        self.assertEqual({t.date() for t in times[:5]}, {self.instant.date()})
+        self.assertGreater(times[5].date(), self.instant.date())  # 5 a day: the 6th goes the next working day
+        with patch.object(outlook, "send_threaded", return_value=("M", "C")) as send:
+            outlook.tick(server, self.instant)
+            outlook.tick(server, self.instant + timedelta(minutes=1))
+            self.assertEqual(send.call_count, 1)  # the next one waits its few minutes
+            outlook.tick(server, self.instant + timedelta(minutes=7))
+            self.assertEqual(send.call_count, 2)
 
     def test_rejected_lead_and_account_test_gate(self):
         item, lead = self.approved()
