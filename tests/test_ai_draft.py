@@ -81,7 +81,7 @@ class AiDraftTest(unittest.TestCase):
         new = {"title": "Cutting steel waste", "body": "Dear Asha Rao,\n\nNew text.\n\nKind regards,", "model": "gemini-test"}
         with patch.dict(os.environ, env), patch.object(ai_draft, "write_draft", return_value=new) as write:
             self.assertEqual(playbook.rewrite_tick(server), 2)
-            self.assertEqual(write.call_args.args[-1], {"subject": "Cutting steel waste", "body": "Old text."})  # the approved email is the model
+            self.assertEqual({k: write.call_args.args[-1][k] for k in ("subject", "body")}, {"subject": "Cutting steel waste", "body": "Old text."})  # the approved email is the model
             self.assertEqual(playbook.rewrite_tick(server), 0)  # each draft once
         with server.connect() as db:
             rows = [dict(r) for r in server.run(db, f"SELECT title, body, state FROM growth_items WHERE id IN ({waiting[0]}, {waiting[1]}, {approved})")]

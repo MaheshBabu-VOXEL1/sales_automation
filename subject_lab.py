@@ -228,6 +228,9 @@ def top_up(server, play_row, ask=None):
         on, style = playbook.rule(db, server.run, "subject")
         ruled_out = banned(db, server.run)
         email = playbook.email_model(db, server.run)
+        if email and email.get("service") != playbook.OFFERING_SERVICE.get(play_row.get("offering"), play_row.get("service")):
+            # Another offering's email: this play's subjects describe this play's own offer (sir, 1 Dec).
+            email = {"offer": play_row.get("offer", ""), "offering": play_row.get("offering", ""), "play": play_row.get("name", "")}
     if need <= 0:
         return 0
     if ask is None:

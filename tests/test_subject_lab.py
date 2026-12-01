@@ -1,3 +1,5 @@
+import json
+import os
 import tempfile
 import unittest
 from contextlib import closing
@@ -170,6 +172,42 @@ class SubjectLabTest(unittest.TestCase):
         server.init_db()
         self.assertEqual(self.run_sql("SELECT status FROM pb_subject_variants WHERE id=?", (vid,))[0]["status"], "dropped")
         self.assertEqual(self.run_sql("SELECT title FROM growth_items WHERE id=?", (item,))[0]["title"], "Saving on structural steel")
+        self.assertEqual(self.run_sql("SELECT state FROM pb_rewrite WHERE item_id=?", (item,))[0]["state"], "queued")
+
+    def test_each_play_writes_about_its_own_offer(self):
+        # Sir, 1 Dec: "all the three plays you built are writing about Rebar and Rebar Studio".
+        import ai_draft
+        seen = []
+
+        class Done(Exception):
+            pass
+
+        def capture(req, timeout=None):
+            seen.append(json.loads(req.data)["contents"][0]["parts"][0]["text"])
+            raise Done()
+        lead = {"company": "Smartworld Developers", "contact_name": "Dinesh Singh", "source_id": "manual/1"}
+        model = {"subject": "Saving on structural steel", "body": "Dear X,\n\nOn high-rise projects, steel wastage typically runs 3-5%.", "service": "rebar"}
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "g"}), patch.object(ai_draft.urllib.request, "urlopen", capture):
+            for service in ("vitals", "rebar"):
+                try:
+                    ai_draft.write_draft(lead, service, "First contact", example=model)
+                except Exception:
+                    pass
+        vitals, rebar = seen
+        self.assertIn(ai_draft.OFFER["vitals"], vitals)
+        self.assertIn("Do NOT reuse its subject", vitals)  # the steel email is only the manner for VITALS
+        self.assertNotIn("Saving on structural steel", vitals)
+        self.assertNotIn("Industry facts you may use: steel wastage", vitals)
+        self.assertIn("use its subject line exactly", rebar)  # Rebar Studio keeps the approved wording
+        # Waiting and approved first emails on another offering are taken back once and written again.
+        lead_id, item = self.lead_with_draft("o")
+        self.run_sql("UPDATE leads SET service='vitals' WHERE id=?", (lead_id,))
+        self.run_sql("UPDATE growth_items SET state='approved' WHERE id=?", (item,))
+        self.run_sql("INSERT INTO outlook_queue (id, item_id, revision, service, recipient, subject, body, timezone, state, created_at) VALUES ('qo', ?, 1, 'vitals', 'a@b.in', 's', 'b', 'UTC', 'queued', '')", (item,))
+        self.run_sql("DELETE FROM pb_migrations WHERE key='own_offer_emails'")
+        server.init_db()
+        self.assertEqual(self.run_sql("SELECT state FROM growth_items WHERE id=?", (item,))[0]["state"], "pending")
+        self.assertEqual(self.run_sql("SELECT state FROM outlook_queue WHERE id='qo'")[0]["state"], "cancelled")
         self.assertEqual(self.run_sql("SELECT state FROM pb_rewrite WHERE item_id=?", (item,))[0]["state"], "queued")
 
     def test_the_agent_approves_emails_when_told(self):

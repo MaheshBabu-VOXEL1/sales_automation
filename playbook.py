@@ -178,6 +178,20 @@ def init(db, run, identity):
             run(db, "UPDATE growth_items SET title=? WHERE id=? AND state='pending'", (subject, item_id))
             run(db, """INSERT INTO pb_rewrite (item_id, state, error, at, instruction) VALUES (?, 'queued', '', ?, '')
                        ON CONFLICT(item_id) DO UPDATE SET state='queued', error='', at=excluded.at, instruction=''""", (item_id, stamp()))
+    if _has_column(db, run, "growth_items", "label") and _has_column(db, run, "pb_rewrite", "instruction") and _has_column(db, run, "outlook_queue", "state") and \
+            _has_column(db, run, "leads", "service") and \
+            run(db, "INSERT INTO pb_migrations (key, at) VALUES ('own_offer_emails', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # Sir, 1 Dec: every play's first email sold Rebar Studio. First emails not sent yet on any other offering are taken back
+        # (queued ones out of the queue), written again for their own play's offer, and wait in To approve.
+        rows = [dict(r) for r in run(db, """SELECT g.id FROM growth_items g JOIN leads l ON l.id=g.lead_id WHERE g.kind='outreach' AND g.channel='Email'
+                    AND g.label='First contact' AND g.state IN ('pending', 'approved') AND g.body<>'' AND COALESCE(l.service, '')<>'rebar'""").fetchall()]
+        for r in rows:
+            run(db, "UPDATE outlook_queue SET state='cancelled', result='Taken back: written again for its play''s own offer.' WHERE item_id=? AND state='queued'", (r["id"],))
+            run(db, "UPDATE growth_items SET state='pending', revision=revision+1, updated_at=? WHERE id=? AND state IN ('pending', 'approved')", (stamp(), r["id"]))
+            if _has_column(db, run, "pb_subject_use", "item_id"):
+                run(db, "DELETE FROM pb_subject_use WHERE item_id=?", (r["id"],))
+            run(db, """INSERT INTO pb_rewrite (item_id, state, error, at, instruction) VALUES (?, 'queued', '', ?, '')
+                       ON CONFLICT(item_id) DO UPDATE SET state='queued', error='', at=excluded.at, instruction=''""", (r["id"], stamp()))
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('mirah_sends_by_default', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         # Sir, 30 Nov: "I haven't assigned myself or my email to a play yet. Mirah is added. Let her send the email." Runs once.
         run(db, "UPDATE playbook_rules SET value='Mirah', updated_at=? WHERE key='default_sender' AND value=''", (stamp(),))
@@ -1801,12 +1815,21 @@ COUNTRY_TZ = {"india": "Asia/Kolkata", "saudi arabia": "Asia/Riyadh", "ksa": "As
 
 
 def email_model(db, run):
-    """{"subject", "body"} of the approved email first emails follow, or None (then the built-in template is used)."""
+    """{"subject", "body", "service"} of the approved email first emails follow, or None (then the built-in template is used).
+    Its wording is the model for plays of its own offering; for the others, only its manner (sir, 1 Dec)."""
     try:
-        r = run(db, "SELECT subject, body FROM pb_email_model WHERE id=1").fetchone()
+        r = run(db, "SELECT subject, body, item_id FROM pb_email_model WHERE id=1").fetchone()
     except Exception:
         return None
-    return {"subject": r["subject"], "body": r["body"]} if r else None
+    if not r:
+        return None
+    service = ""
+    try:
+        g = run(db, "SELECT service FROM growth_items WHERE id=?", (r["item_id"],)).fetchone() if r["item_id"] else None
+        service = (g["service"] if g else "") or ""
+    except Exception:
+        service = ""
+    return {"subject": r["subject"], "body": r["body"], "service": service or "rebar"}
 
 
 def queue_rewrites(db, run, code=""):
