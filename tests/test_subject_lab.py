@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 import os
 import tempfile
 import unittest
@@ -278,6 +279,25 @@ class SubjectLabTest(unittest.TestCase):
         self.assertNotIn("As Project Director", self.run_sql("SELECT body FROM outlook_queue WHERE id='q1'")[0]["body"])
         self.assertEqual(self.run_sql("SELECT body FROM growth_items WHERE id=?", (b,))[0]["body"], plain)  # no such line: untouched
         self.assertEqual(email_learn.strip_openings(server), 0)  # once
+
+    def test_the_agent_finds_events_and_says_who_to_meet(self):
+        # Sir, 1 Dec: "Yes, build the events ... Manually use it as a note taker?"
+        import events_agent
+        future = (datetime.now(timezone.utc) + timedelta(days=60)).date().isoformat()
+        search = lambda q: {"web": {"results": [{"title": "Precast Show India", "description": "Mumbai", "url": "https://precast.example"}]}}
+        ask = lambda t: {"events": [{"name": "Precast Show India", "starts": future, "ends": future, "city": "Mumbai", "venue": "Bombay Exhibition Centre",
+                                     "why": "Precast plant owners attend", "source": "https://precast.example"},
+                                    {"name": "Old Expo", "starts": "2020-01-01", "ends": "2020-01-02", "city": "Delhi"}]}
+        self.assertEqual(events_agent.find(server, search=search, ask=ask), 1)  # the past one is dropped
+        self.assertEqual(events_agent.find(server, search=search, ask=ask), 0)  # once a week, never twice
+        ev = self.run_sql("SELECT * FROM pb_events")[0]
+        self.assertEqual((ev["status"], ev["starts_on"], ev["where_text"]), ("suggested", future, "Bombay Exhibition Centre, Mumbai, India"))
+        lead_id, _ = self.lead_with_draft("m")
+        self.run_sql("UPDATE leads SET city='Mumbai', country='India' WHERE id=?", (lead_id,))
+        self.run_sql("UPDATE pb_events SET status='planned', plays=?", (self.code,))
+        with closing(server.connect()) as db:
+            e = next(x for x in playbook.snapshot(db, server.run)["events"])
+        self.assertEqual([m["company"] for m in e["to_meet"]], ["Builder m"])
 
     def test_events_take_their_dates_from_the_web_and_are_never_doubled(self):
         # Sir, 1 Dec: Cityscape Global showed twice, one in Dubai, both with dates already past.

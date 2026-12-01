@@ -1559,9 +1559,9 @@ function pbForm(id, title, fields, submit = "Add") {
 const pbRow = (attrs, ic, title, sub, pill, on) => `<div class="pb-blk"><button type="button" class="pb-it" ${attrs}><span class="pb-ic">${pbSvg(ic)}</span><span class="pb-rm"><b>${esc(title)}</b><small>${esc(sub)}</small></span>${pill ? `<span class="pb-pill${on ? " on" : ""}">${esc(pill)}</span>` : `<span class="pb-chev">›</span>`}</button></div>`;
 const pbStepCards = (groups) => groups.map(([phase, list]) => `<p class="pb-phase">${phase}</p><div class="pb-steps">${list.map(([day, title, what, who, live]) => `<div class="pb-step${live ? "" : " off"}"><span class="pb-sday">${day}</span><span class="pb-smain"><b>${title}</b><small>${what}</small><span class="pb-schips"><span class="pb-sc${/you/i.test(who) ? " you" : ""}">${who}</span><span class="pb-sc ${live ? "live" : "plan"}">${live ? "Runs today" : "Not built yet"}</span></span></span></div>`).join("")}</div>`).join("");
 
-const EV_STATE = { planned: "Planned", budget: "Budget waiting", booked: "Booked", skipped: "Not going", done: "Done" };
+const EV_STATE = { suggested: "Suggested", planned: "Going", budget: "Budget waiting", booked: "Booked", skipped: "Not going", done: "Done" };
 function eventsCards() {
-  const evs = S.pb?.events || [], up = evs.filter((e) => !["done", "skipped"].includes(e.status)), thisMonth = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
+  const evs = S.pb?.events || [], up = evs.filter((e) => !["done", "skipped", "suggested"].includes(e.status)), thisMonth = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
   return statCard("events", "upcoming", "Upcoming", up.length, "events", up[0] ? `Next: ${up[0].name}${evWhen(up[0]) ? ` · ${evWhen(up[0])}` : ""}` : "")
     + statCard("events", "booked", "Booked", evs.filter((e) => e.status === "booked").length, "booked", "")
     + statCard("events", "done", "Done", evs.filter((e) => e.status === "done").length, "attended", "")
@@ -1595,25 +1595,27 @@ function evCalendar(evs, row) {
 function eventsPage() {
   const evs = S.pb?.events || [], open = evs.find((e) => e.id === S.evOpen);
   if (open) {
-    const tab = ["overview", "meetings", "prep"].includes(S.evTab) ? S.evTab : "overview";
-    const next = { planned: [["skipped", "Not going"], ["booked", "Booked"]], budget: [["skipped", "Not going"], ["booked", "Approve and book"]], booked: [["skipped", "Cancel"], ["done", "Mark done"]], done: [["planned", "Reopen"]], skipped: [["planned", "Reopen"]] }[open.status] || [];
+    const tab = ["overview", "meet", "meetings", "prep"].includes(S.evTab) ? S.evTab : "overview";
+    const next = { suggested: [["skipped", "Skip"], ["planned", "Going"]], planned: [["skipped", "Not going"], ["booked", "Booked"]], budget: [["skipped", "Not going"], ["booked", "Approve and book"]], booked: [["skipped", "Cancel"], ["done", "Mark done"]], done: [["planned", "Reopen"]], skipped: [["planned", "Reopen"]] }[open.status] || [];
     let body = "";
     if (tab === "overview") body = [["When", evWhen(open)], ["Where", open.where_text], ["Kind", open.kind], ["For plays", open.plays], ["Who goes", open.who], ["Cost", open.cost], ["Why", open.note], ["Result", open.result]].filter(([, v]) => v).map(([k, v]) => `<div class="pb-bl"><small>${k}</small><p>${esc(v)}</p></div>`).join("")
       + `<div class="pb-btns${next.length === 1 ? " one" : ""}">${next.map(([st, label], i) => `<button type="button" class="pb-btn${i === next.length - 1 ? " pri" : ""}" data-act="ev-status" data-status="${st}" data-busy="Saving…">${label}</button>`).join("")}</div>`;
+    else if (tab === "meet") body = (open.to_meet || []).length ? open.to_meet.map((m) => `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${pbSvg("user")}</span><span class="pb-rm"><b>${esc(m.company)}</b><small>${esc([m.person, m.title, m.play].filter(Boolean).join(" · "))}</small></span><button type="button" class="pb-pill" data-act="ev-meet-add" data-company="${esc(m.company)}" data-person="${esc(m.person)}" data-play="${esc(m.play)}" data-busy="…">Add</button></div></div>`).join("")
+        : `<p class="pb-empty">No leads or named accounts here yet.</p>`;
     else if (tab === "meetings") body = pbForm(`meeting:${open.id}`, "Add a meeting", [{ name: "account", label: "Company", req: true }, { name: "person", label: "Person" }, { name: "when", label: "When", half: true, ph: "Day 1 · 11:00" }, { name: "play", label: "Play", half: true, ph: "R1", max: 8 }])
       + (open.meetings.length ? open.meetings.map(([when, acc, person, play, stt, , due], i) => `<div class="pb-blk"><div class="pb-it static mrow"><span class="pb-mt">${esc(when || "—")}</span><span class="pb-rm"><b>${esc(acc)}</b><small>${esc([person, play].filter(Boolean).join(" · "))}</small>${stt === "Held" && due ? `<small class="${due === "overdue" ? "pb-late" : "pb-due"}">${due === "overdue" ? "Follow-up overdue" : `Follow up by ${esc(new Date(due).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }))}`}</small>` : ""}</span><button type="button" class="pb-pill${["Confirmed", "Held", "Followed up"].includes(stt) ? " on" : ""}" data-act="ev-meet" data-i="${i}" title="Tap to change">${esc(stt)}</button></div></div>`).join("") : `<p class="pb-empty">No meetings yet.</p>`)
       + (S.pbForm === `meeting:${open.id}` ? "" : `<button type="button" class="pb-addline" data-act="pb-form" data-form="meeting:${open.id}">+ Add a meeting</button>`);
     else body = pbForm(`prep:${open.id}`, "Add a prep item", [{ name: "what", label: "What", req: true, ph: "Visas, booth, slides…" }, { name: "detail", label: "Detail" }])
       + (open.prep.length ? open.prep.map(([what, detail, stt], i) => `<div class="pb-blk"><button type="button" class="pb-it" data-act="ev-prep" data-i="${i}"><span class="pb-ic">${pbSvg(stt === "Done" ? "check" : "clock")}</span><span class="pb-rm"><b>${esc(what)}</b><small>${esc(detail || "")}</small></span><span class="pb-pill${stt === "Done" ? " on" : ""}">${esc(stt)}</span></button></div>`).join("") : `<p class="pb-empty">Nothing to prepare yet.</p>`)
       + (S.pbForm === `prep:${open.id}` ? "" : `<button type="button" class="pb-addline" data-act="pb-form" data-form="prep:${open.id}">+ Add a prep item</button>`);
-    return pbShell("Event", pbSeg("ev-tab", [["overview", "Overview"], ["meetings", "Meetings", open.meetings.length], ["prep", "Prep", open.prep.length]], tab),
+    return pbShell("Event", pbSeg("ev-tab", [["overview", "Overview"], ...(open.status === "suggested" ? [] : [["meet", "Who to meet", (open.to_meet || []).length]]), ["meetings", "Meetings", open.meetings.length], ["prep", "Prep", open.prep.length]], tab),
       `<h2 class="pb-ptitle">${esc(open.name)}</h2><p class="pb-hint" style="margin:-4px 0 6px">${esc(EV_STATE[open.status] || open.status)}</p>${body}`);
   }
   // Events opens like the other sections (sir, 30 Nov): Upcoming, Booked and Done as cards, then what needs your OK.
   const isDone = (e) => ["done", "skipped"].includes(e.status), sub = subOf();
   const row = (e) => pbRow(`data-act="ev-open" data-id="${e.id}"`, "calendar", e.name, [evWhen(e), e.where_text, e.plays].filter(Boolean).join(" · ") || "Details to add", EV_STATE[e.status], e.status === "booked" || e.status === "done");
   if (!sub) {
-    const budget = evs.filter((e) => e.status === "budget");
+    const budget = evs.filter((e) => ["suggested", "budget"].includes(e.status)).sort((a, b) => (a.starts_on || "").localeCompare(b.starts_on || ""));
     return masterPage(eventsCards(), `Waiting for your approval${budget.length ? ` · ${budget.length}` : ""}`, budget.length ? budget.map(row).join("") : `<p class="pb-empty">Nothing to approve.</p>`);
   }
   if (sub === "calendar") return subPage("events", "", evCalendar(evs, row));
@@ -4067,6 +4069,11 @@ async function act(el) {
     case "idea-add": S.pbChat = true; pbDock(); $("pb-in").value = "Post idea: "; $("pb-in").focus(); return;
     case "ev-open": S.evOpen = Number(d.id); S.evTab = "overview"; S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
     case "ev-tab": S.evTab = d.tab; S.pbForm = null; render(); return;
+    case "ev-meet-add": {
+      const ev = (S.pb?.events || []).find((e) => e.id === S.evOpen); if (!ev) return;
+      await run(async () => { S.pb = await api(`/api/playbook/events/${ev.id}`, { method: "POST", body: JSON.stringify({ meeting: { account: d.company, person: d.person || "", play: d.play || "", when: "" } }) }); S.evTab = "meetings"; }, null).catch(() => {});
+      return;
+    }
     case "ev-status": case "ev-meet": case "ev-prep": {
       const ev = (S.pb?.events || []).find((e) => e.id === S.evOpen); if (!ev) return;
       const states = ["Asked", "Confirmed", "Held", "Followed up", "Cancelled"];

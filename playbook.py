@@ -1195,7 +1195,7 @@ def _results_brief(db, run):
 
 # ---------- Events, Clients, Visibility (27 Nov 2026) ----------
 SERVICES = ("bim", "vitals", "xim", "agents", "rebar", "training")
-EVENT_STATES = ("planned", "budget", "booked", "skipped", "done")
+EVENT_STATES = ("suggested", "planned", "budget", "booked", "skipped", "done")  # suggested: found by the agent (events_agent)
 PAGE_STATES = ("Drafting", "Live", "Updating")
 ENGINES = ("Gemini", "ChatGPT", "Perplexity", "Google AI")  # only Gemini is connected today
 
@@ -1280,6 +1280,13 @@ def more(db, run):
                 m_due = "overdue" if now > due else due.isoformat(timespec="minutes")
             m[5:] = [held, m_due]
         events.append(e)
+    try:
+        import events_agent
+        meet = events_agent.to_meet(db, run, events)
+    except Exception:
+        meet = {}
+    for e in events:
+        e["to_meet"] = meet.get(str(e["id"]), [])
     clients = []
     for r in run(db, "SELECT * FROM pb_clients ORDER BY id").fetchall():
         c = dict(r)
