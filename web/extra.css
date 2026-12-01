@@ -2791,3 +2791,6 @@ button.acc-top { cursor: pointer; }
 .em-theirs { padding: 10px 12px; border-left: 3px solid var(--x-blue, #2563eb); background: #f6f8ff; border-radius: 0 8px 8px 0; }
 .em-theirs small { display: block; font-size: 11.5px; font-weight: 600; color: var(--v-muted, #71717a); margin-bottom: 3px; }
 .em-theirs p { margin: 0; font-size: 13.5px; line-height: 19px; color: var(--v-ink2, #3f3f46); white-space: pre-line; overflow-wrap: anywhere; }
+
+/* The website in an email preview, a link as it is sent (sir, 1 Dec). */
+.em-text a.em-link { color: #1662a5; text-decoration: underline; }

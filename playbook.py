@@ -157,6 +157,10 @@ def init(db, run, identity):
                 run(db, "UPDATE growth_items SET title=? WHERE id=? AND state IN ('pending', 'approved')", (subject[:200], r["id"]))
                 run(db, "UPDATE pb_subject_use SET subject=? WHERE item_id=?", (subject[:200], r["id"]))
                 run(db, "UPDATE outlook_queue SET subject=? WHERE item_id=? AND state='queued'", (subject[:200], r["id"]))
+    if _has_column(db, run, "playbook_rules", "value") and \
+            run(db, "INSERT INTO pb_migrations (key, at) VALUES ('sig_website_com', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # Sir, 1 Dec: "website should look www.voxel1.com, not .ai". Any other stored value is set back to it. Runs once.
+        run(db, "UPDATE playbook_rules SET value='www.voxel1.com', updated_at=? WHERE key='sig_website' AND value<>'www.voxel1.com'", (stamp(),))
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('mirah_sends_by_default', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         # Sir, 30 Nov: "I haven't assigned myself or my email to a play yet. Mirah is added. Let her send the email." Runs once.
         run(db, "UPDATE playbook_rules SET value='Mirah', updated_at=? WHERE key='default_sender' AND value=''", (stamp(),))
