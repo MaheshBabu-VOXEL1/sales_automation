@@ -215,6 +215,10 @@ def run(db, statement: str, values: tuple = ()):
     # The fixed application queries use '?' placeholders on SQLite.
     # Psycopg uses '%s'; no user-supplied SQL is passed to this helper.
     if DATABASE_URL:
+        if not values:
+            # With no values psycopg does not look for placeholders, so a literal % (LIKE 'x%') cannot break the
+            # statement (sir, 1 Dec: a bare % in one update stopped the whole app from starting).
+            return db.execute(statement)
         statement = statement.replace("?", "%s")
     return db.execute(statement, values)
 
