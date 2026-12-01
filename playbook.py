@@ -111,6 +111,11 @@ def init(db, run, identity):
         # Sir, 30 Nov: Mirah and Risha had no title, so their signatures skipped that line. Only an empty title is filled; runs once.
         # The patterns go as values: on PostgreSQL a bare % in the query text breaks the statement (and the app's start).
         run(db, "UPDATE pb_sellers SET title='Business Development Manager' WHERE COALESCE(title, '')='' AND (LOWER(name) LIKE ? OR LOWER(name) LIKE ?)", ("mirah%", "risha%"))
+    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('subject_style', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # Sir, 1 Dec: the subject rule became the full subject style; only the untouched old wording is replaced. Runs once.
+        import rules_library
+        new = next(r[3] for r in rules_library.LIBRARY if r[0] == "subject")
+        run(db, "UPDATE playbook_rules SET value=?, updated_at=? WHERE key='subject' AND value=?", (new, stamp(), '2–6 plain words, no hype'))
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('mirah_sends_by_default', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         # Sir, 30 Nov: "I haven't assigned myself or my email to a play yet. Mirah is added. Let her send the email." Runs once.
         run(db, "UPDATE playbook_rules SET value='Mirah', updated_at=? WHERE key='default_sender' AND value=''", (stamp(),))

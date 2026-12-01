@@ -72,6 +72,23 @@ class SubjectLabTest(unittest.TestCase):
         self.assertEqual(titles, {a: "Saving 3% steel at Builder a", b: "My own subject"})
         self.assertEqual(self.run_sql("SELECT template FROM pb_subject_variants")[0]["template"], "Saving 3% steel at {company}")
 
+    def test_the_subject_style_rule_reaches_every_writer(self):
+        # Rules › Emails › Subject style goes to the subject tests' agent and the email writers, whatever the model.
+        with closing(server.connect()) as db, db:
+            playbook.set_rule(db, server.run, {"key": "subject", "value": "Sentence case, never lowercase. MARKER-7"})
+            self.assertIn("MARKER-7", playbook.writer_rules(db, server.run, "Email writer"))
+            self.assertIn("MARKER-7", playbook.writer_rules(db, server.run, "Agent"))
+            play = next(p for p in playbook.plays(db, server.run) if p["code"] == self.code)
+        seen = []
+        subject_lab.top_up(server, play, ask=lambda text: seen.append(text) or {"variants": []})
+        self.assertIn("MARKER-7", seen[0])
+        # Whatever a model returns, the saved subject is in sentence case with the short company name.
+        import ai_draft
+        out = ai_draft.revise_draft({"company": "Vajra Builders Pvt. Ltd.", "contact_name": "Ravi Kumar"}, "rebar", "Old", "Dear Ravi Kumar,\n\nText?\n\nKind regards,",
+                                    "make the subject company specific", ask=lambda text: {"subject": "steel review for vajra builders pvt. ltd.'s 3d model",
+                                                                                          "body": "Dear Ravi Kumar,\n\nText?\n\nKind regards,"})
+        self.assertEqual(out["title"], "Steel review for Vajra Builders's 3D model")
+
     def test_the_agent_writes_lines_and_drafts_take_turns(self):
         seen = []
         def ask(text):

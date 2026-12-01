@@ -230,6 +230,8 @@ def revise_draft(lead, service, subject, body, instruction, rules="", max_words=
     new_subject, new_body = str((answer or {}).get("subject") or "").strip(), str((answer or {}).get("body") or "").strip()
     if not new_subject or not new_body:
         raise DraftGenerationError("Gemini returned an empty draft; it was left as it was.")
+    import subject_lab
+    new_subject = subject_lab.clean(new_subject, (lead or {}).get("company"))  # the subject style holds whatever model wrote it
     broken = check_rules(new_subject, new_body)
     if not broken and words_before_optout(new_body) > max_words + 15:
         broken = f"it is longer than {max_words} words"
@@ -287,6 +289,8 @@ def write_draft(lead, service, purpose, room_notes="", history=(), guidance="", 
         raise DraftGenerationError(f"Gemini could not write a draft: {draft_failure(exc)}. Nothing was saved.") from None
     if not subject or not body:
         raise DraftGenerationError("Gemini returned an empty draft; nothing was saved.")
+    import subject_lab
+    subject = subject_lab.clean(subject, (lead or {}).get("company"))  # the subject style holds whatever model wrote it
     broken = check_rules(subject, body)
     if not broken and words_before_optout(body) > max_words + 15:
         broken = f"it is longer than {max_words} words"
