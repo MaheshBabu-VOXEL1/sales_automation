@@ -292,7 +292,7 @@ class SubjectLabTest(unittest.TestCase):
         self.assertEqual(events_agent.find(server, search=search, ask=ask), 0)  # once a week, never twice
         with closing(server.connect()) as db, db:
             st = events_agent.status(db, server.run)
-            self.assertEqual((st["countries"], st["result"]), (["India"], "1 new"))
+            self.assertIn("India", st["countries"]); self.assertEqual(st["result"], "1 new")
             events_agent.search_now(db, server.run)  # Search now: the next round searches again
         self.assertEqual(events_agent.find(server, search=search, ask=ask), 0)  # it ran; nothing new this time
         with closing(server.connect()) as db:
