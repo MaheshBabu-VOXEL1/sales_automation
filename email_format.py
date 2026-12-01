@@ -41,8 +41,13 @@ def snapshot(db, run):
         formats = {r["code"]: dict(r) for r in run(db, "SELECT * FROM pb_play_format").fetchall()}
         uses = {str(r["item_id"]): {"code": r["code"], "opening": r["opening"]} for r in run(db, "SELECT * FROM pb_format_use").fetchall()}
     except Exception:
-        return {"formats": {}, "format_use": {}}
-    return {"formats": formats, "format_use": uses}
+        return {"formats": {}, "format_use": {}, "email_lessons": []}
+    try:
+        import email_learn
+        taught = email_learn.lessons(db, run)
+    except Exception:
+        taught = []
+    return {"formats": formats, "format_use": {}, "email_lessons": taught}
 
 
 def problems(subject, body, service):

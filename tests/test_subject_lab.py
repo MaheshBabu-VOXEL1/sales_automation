@@ -231,18 +231,33 @@ class SubjectLabTest(unittest.TestCase):
         with closing(server.connect()) as db, db:
             self.assertEqual(email_format.act(db, server.run, self.code, {"action": "approve"}), "approved")
         self.assertEqual(self.run_sql("SELECT state FROM pb_rewrite WHERE item_id=?", (item,))[0]["state"], "queued")
-        with patch.object(playbook, "ask_gemini", lambda text, *a: {"line": "As Project Director at Builder f, the steel on your towers runs through your team."}), \
-                patch.dict(os.environ, {"GEMINI_API_KEY": "g"}), patch.object(server, "reserve_ai_draft", lambda **k: None):
-            server.rewrite_draft(item)
-        row = self.run_sql("SELECT title, body FROM growth_items WHERE id=?", (item,))[0]
-        self.assertEqual(row["title"], "Saving steel on Builder f's towers")
-        self.assertTrue(row["body"].startswith("Dear Ravi Kumarf,\n\nAs Project Director at Builder f"))
-        self.assertIn("Would a free POC on one zone be of interest?", row["body"])
-        self.assertEqual(self.run_sql("SELECT code FROM pb_format_use WHERE item_id=?", (item,))[0]["code"], self.code)
-        self.assertEqual(playbook.format_emails_go(server), 0)  # still queued to be written again: it waits
-        self.run_sql("UPDATE pb_rewrite SET state='done' WHERE item_id=?", (item,))
-        self.assertEqual(playbook.format_emails_go(server), 1)  # made from the format: approved without review
-        self.assertEqual(self.run_sql("SELECT state FROM growth_items WHERE id=?", (item,))[0]["state"], "approved")
+        # The emails themselves are written by the learning writer (test below), not filled into this format (sir, 1 Dec).
+
+    def test_first_emails_learn_from_your_approved_ones_and_your_edits(self):
+        # Sir, 1 Dec: "a system which learns what I have approved ... not something that is dumb following a template";
+        # "the introductory statement that you are using also is pretty wrong. I've removed it."
+        import email_learn
+        mine = "Dear Asha Rao,\n\nOn high-rise projects, steel wastage typically runs 3-5%.\n\nWould a free review of one zone help?\n\nKind regards,"
+        _, approved_item = self.lead_with_draft("a")
+        with closing(server.connect()) as db, db:
+            server.run(db, "UPDATE growth_items SET title='Saving on structural steel', body=?, state='approved' WHERE id=?", (mine, approved_item))
+            server.run(db, "INSERT INTO pb_format_use (item_id, code, opening, at) VALUES (?, ?, 'As Project Director at Builder a, you lead the towers.', 'x')", (approved_item, self.code))
+        lead_id, item = self.lead_with_draft("b")
+        seen = []
+        with closing(server.connect()) as db:
+            lead = dict(server.run(db, "SELECT * FROM leads WHERE id=?", (lead_id,)).fetchone())
+        ask = lambda text: seen.append(text) or {"body": "Dear Ravi Kumarb,\n\nOn high-rise projects, steel wastage typically runs 3-5%.\n\nWould a free review of one zone help?\n\nKind regards,"}
+        out = email_learn.write_first(server, lead, "rebar", ask=ask)
+        self.assertIn(json.dumps(mine)[1:40], seen[0])  # your approved email is what it learns from
+        self.assertEqual(out["title"], "Saving on structural steel")  # the subject you approved
+        self.assertTrue(out["body"].startswith("Dear Ravi Kumarb,\n\nOn high-rise"))
+        self.assertFalse(out["confident"])  # one approved email so far: it waits for you
+        with self.assertRaises(ValueError):  # a draft that breaks the checks is never kept
+            email_learn.write_first(server, lead, "rebar", ask=lambda t: {"body": "Hello there, 10% discount."})
+        # The opening line you removed becomes a lesson.
+        self.assertEqual(email_learn.learn(server, ask=lambda t: {"lessons": ["Keep it under 80 words."]}), 2)
+        with closing(server.connect()) as db:
+            self.assertIn("No personal opening", email_learn.lessons(db, server.run)[0])
 
     def test_events_take_their_dates_from_the_web_and_are_never_doubled(self):
         # Sir, 1 Dec: Cityscape Global showed twice, one in Dubai, both with dates already past.

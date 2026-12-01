@@ -1391,36 +1391,19 @@ function pxStepsTab(p) {
   return `<p class="px-hint">What happens for every lead in ${esc(p.code)}, and who does it.</p>`
     + (S.pb?.steps || []).map(({ phase, steps }) => `<div class="px-phase">${esc(phase)}</div><div>${steps.map((x) => `<div class="px-step"><span class="px-day">${esc(x.day)}</span><span class="px-m"><b>${esc(x.title)}</b><small>${esc(x.what)}</small><span class="px-who">${x.who.split(" · ").map(pill).join("")}</span></span></div>`).join("")}</div>`).join("");
 }
-// A play's email format (sir, 1 Dec): one subject and body the agent wrote from your approved emails; approved once,
-// then every first email on the play is this with only the first line written for each person.
-const fmtHtml = (text) => esc(text).replace(/\{opening\}/g, '<mark class="fm-slot">One line written for each person</mark>')
-  .replace(/\{full_name\}/g, '<span class="fm-var">Full name</span>').replace(/\{company\}/g, '<span class="fm-var">Company</span>').replace(/\n/g, "<br>");
 function pxFormatCard(p) {
-  const f = S.pb?.formats?.[p.code], head = `<div class="px-phase" style="margin:0">Email format</div>`;
-  if (S.fmtEdit === p.code && f) {
-    return `<form class="px-card" id="px-fmt-form" data-code="${esc(p.code)}">${head}
-      <label class="px-field" for="fmt-subject"><span>Subject</span><input id="fmt-subject" maxlength="120" value="${esc(f.subject)}" autocomplete="off"></label>
-      <label class="px-field" for="fmt-body"><span>Email</span><textarea id="fmt-body" rows="12">${esc(f.body)}</textarea><small>Keep {full_name}, {company} and one {opening} line: the app fills them in for each person.</small></label>
-      <p class="px-hint px-err" id="fmt-err" hidden></p>
-      <div class="px-btns"><button type="button" class="px-btn" data-act="fmt-cancel">Cancel</button><button type="submit" class="px-btn pri" data-busy="Saving…">Save and approve</button></div></form>`;
-  }
-  if (!f) return `<div class="px-card" id="px-sec-format">${head}<p class="px-hint">${p.status === "live" ? "The agent is studying your approved emails and writes this play's format within a few minutes." : "Written once the play is running."}</p></div>`;
-  if (f.status === "failed") return `<div class="px-card" id="px-sec-format">${head}<p class="px-hint px-warnline">The last try did not pass the checks (${esc(f.note)}). It is written again shortly.</p></div>`;
-  const ok = f.status === "approved";
-  return `<div class="px-card" id="px-sec-format">${head}
-    <p class="pl-sub"><span class="px-pill ${ok ? "ok" : "run"}">${ok ? "Approved: every first email uses it" : "Waiting for your approval"}</span></p>
-    <div class="fm-subj"><small>Subject</small><b>${fmtHtml(f.subject)}</b></div>
-    <div class="em-paper fm-body"><div class="em-text">${fmtHtml(f.body)}</div></div>
-    <p class="px-hint">${ok ? "Only the highlighted line changes from person to person, so checking an email means reading that one line." : "Approve it once: every first email on this play then follows it, with only the highlighted line written for each person."}</p>
-    <div class="px-btns">${ok ? "" : `<button type="button" class="px-btn pri" data-act="fmt-act" data-op="approve" data-code="${esc(p.code)}" data-busy="Approving…">Approve format</button>`}
-      <button type="button" class="px-btn" data-act="fmt-edit" data-code="${esc(p.code)}">Edit</button>
-      <button type="button" class="px-btn" data-act="fmt-act" data-op="redo" data-code="${esc(p.code)}" data-busy="…">Write again</button></div></div>`;
+  // Sir, 1 Dec: no template. The play's subject (the one you approved) and what the writer learned from your edits.
+  const f = S.pb?.formats?.[p.code], taught = S.pb?.email_lessons || [];
+  return `<div class="px-card" id="px-sec-format"><div class="px-phase" style="margin:0">Email</div>
+    ${f?.subject ? `<div class="fm-subj"><small>Subject</small><b>${esc(f.subject.replace(/\{company\}/g, "Company"))}</b></div>` : ""}
+    ${taught.length ? `<ul class="fm-lessons">${taught.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+    ${f?.subject || taught.length ? "" : `<p class="px-hint">Nothing approved yet.</p>`}</div>`;
 }
 function pbPlayScreen(p) {
   const OLD = { brief: "setup", search: "setup", steps: "setup", leads: "people" }, want = OLD[S.pbPtab] || S.pbPtab;
   const tab = ["results", "setup", "people", "posts"].includes(want) ? want : p.status === "draft" ? "setup" : "results", st = pbStats(p.code);
   const body = tab === "results" ? pxResults(p, st)
-    : tab === "setup" ? `<nav class="px-jump" aria-label="Sections">${[["who", "ICP"], ["play", "Value proposition"], ["format", "Email format"], ...(p.kind !== "owner" && (S.pb?.sellers || []).length ? [["sends", "Sender"]] : []), ["schedule", "Cadence"], ["steps", "Sequence"]]
+    : tab === "setup" ? `<nav class="px-jump" aria-label="Sections">${[["who", "ICP"], ["play", "Value proposition"], ["format", "Email"], ...(p.kind !== "owner" && (S.pb?.sellers || []).length ? [["sends", "Sender"]] : []), ["schedule", "Cadence"], ["steps", "Sequence"]]
         .map(([id, label]) => `<button type="button" data-act="px-jump" data-to="px-sec-${id}">${label}</button>`).join("")}</nav>`
       + pxSearchTab(p, "icp") + pxBriefTab(p) + pxFormatCard(p) + pxSearchTab(p, "cadence") + `<div class="px-card" id="px-sec-steps"><div class="px-phase" style="margin:0">Outreach sequence</div>${pxStepsTab(p)}</div>`
     : tab === "people" ? pxLeadsTab(p, st) + pxSearchTab(p, "runs") : pxPostsTab(p);
@@ -4139,9 +4122,6 @@ ${x.body}`); notice("Page copied."); } catch { /* select by hand */ } return; }
     case "px-status": await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(d.code)}/status`, { method: "POST", body: JSON.stringify({ status: d.status }) }); }, null).catch(() => {}); return;
     case "px-retire": S.pxRetire = d.code || null; render(); return;
     case "px-retire-into": await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(d.code)}/status`, { method: "POST", body: JSON.stringify({ status: "retired", into: d.into }) }); S.pxRetire = null; }, null).catch(() => {}); return;
-    case "fmt-edit": S.fmtEdit = d.code; render(); return;
-    case "fmt-cancel": S.fmtEdit = null; render(); return;
-    case "fmt-act": await run(async () => { await api(`/api/playbook/plays/${encodeURIComponent(d.code)}/format`, { method: "POST", body: JSON.stringify({ action: d.op }) }); }, d.op === "approve" ? "Format approved. Waiting first emails on this play are made from it now." : "It is written again in a few minutes.").catch(() => {}); return;
     case "px-acc": await run(async () => { S.pb = await api(`/api/playbook/plays/${encodeURIComponent(d.code)}/accounts`, { method: "POST", body: JSON.stringify({ [d.op]: d.name }) }); }, null).catch(() => {}); return;
     case "na-open": S.companyOpen = d.name; window.scrollTo({ top: 0 }); render(); return;
     case "pb-ptab": S.pbPtab = d.tab; S.pbBriefEdit = null; render(); return;
@@ -4602,15 +4582,6 @@ document.addEventListener("submit", async (e) => {
     const payload = live ? { action: "live", url: $("ap-url").value } : { action: "save", title: $("ap-title").value, body: $("ap-body").value };
     try { await run(async () => { S.pb = await api(`/api/playbook/pages/${id}`, { method: "POST", body: JSON.stringify(payload) }); }, null); S.apEdit = null; render(); }
     catch (error) { const err = $("ap-err"); if (err) { err.textContent = error.message; err.hidden = false; } }
-    return;
-  }
-  if (e.target.id === "px-fmt-form") {
-    e.preventDefault();
-    const code = e.target.dataset.code, err = $("fmt-err");
-    try {
-      await run(async () => { await api(`/api/playbook/plays/${encodeURIComponent(code)}/format`, { method: "POST", body: JSON.stringify({ action: "save", subject: $("fmt-subject").value, body: $("fmt-body").value }) }); }, "Format saved and approved.");
-      S.fmtEdit = null; render();
-    } catch (error) { if (err) { err.textContent = error.message; err.hidden = false; } }
     return;
   }
   if (e.target.id === "px-accform") {

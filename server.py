@@ -515,22 +515,20 @@ def ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
 
 
 def _format_draft(lead, service):
-    """A first email from the lead's play's approved format (sir, 1 Dec), or None when the play has no approved format."""
-    import email_format
-    with connect() as db:
-        code = email_format.play_of(db, run, lead)
-        fmt = email_format.approved(db, run, code) if code else None
-        news = playbook.account_note(db, run, lead["company"]) if fmt else ""
-    if not fmt:
+    """A first email written from the owner's own approved emails and the lessons from his edits (email_learn; sir, 1 Dec:
+    "not something that is dumb following a template"), or None when there is nothing of his to learn from yet."""
+    import email_learn
+    try:
+        return email_learn.write_first(sys.modules[__name__], lead, service)
+    except Exception:  # could not write to his standard, or the AI failed: the usual writer takes over
         return None
-    reserve_ai_draft()
-    line = email_format.opening_line({**dict(lead), "recent_news": news}, service, fmt)
-    subject, body = email_format.fill(fmt, dict(lead), line)
-    return {"title": subject, "body": body, "model": "format " + code, "code": code, "line": line}
 
 
-def _note_format(item_id, draft):
-    if draft.get("code"):
+def _note_format(item_id, draft, service=""):
+    import email_learn
+    with connect() as db:  # every first email the agent writes is kept as written, to learn from what you change
+        email_learn.record(db, run, item_id, draft.get("code", ""), service, draft["title"], draft["body"], draft.get("confident", False))
+    if draft.get("code") and "confident" not in draft:
         with connect() as db:
             run(db, """INSERT INTO pb_format_use (item_id, code, opening, at) VALUES (?, ?, ?, ?)
                        ON CONFLICT(item_id) DO UPDATE SET code=excluded.code, opening=excluded.opening, at=excluded.at""",
@@ -590,7 +588,8 @@ def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
                                                 "body": draft["body"], "channel": "Email", "label": purpose, "due": datetime.now(timezone.utc).strftime("%Y-%m-%d")})
         growth.event(db, run, service, item["id"], lead_id, "ai_drafted", {"title": item["title"], "kind": "outreach", "model": draft["model"], "purpose": purpose,
                                                                             "knowledge_pack": draft.get("knowledge_pack", "")})
-    _note_format(item["id"], draft)
+    if purpose == "First contact":
+        _note_format(item["id"], draft, service)
     return item
 
 
@@ -653,7 +652,7 @@ def rewrite_draft(item_id: int) -> dict:
         if changed.rowcount != 1:
             raise ValueError("That draft was approved or changed meanwhile; it was left as it is.")
         growth.event(db, run, service, item_id, lead["id"], "ai_redrafted", {"title": title, "kind": "outreach", "model": draft["model"]})
-    _note_format(item_id, draft)
+    _note_format(item_id, draft, service)
     return draft
 
 
@@ -2023,7 +2022,7 @@ def record_heartbeat(error: str = "") -> None:
 def _playbook_tick() -> None:
     with connect() as db:
         growth.drop_nameless(db, run)  # a lead is a person: nameless ones are deleted (sir, 29 Nov)
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("email_formats", lambda api: __import__("email_format").tick(api)), ("event_dates", playbook.fill_event_dates), ("aeo_questions", playbook.seed_questions), ("aeo_pages", lambda api: __import__("aeo_pages").tick(api)), ("aeo_live", lambda api: __import__("aeo_pages").check_live(api)), ("lead_top_up", play_engine.top_up), ("search_flagged", play_engine.search_flagged), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("reply_drafts", play_engine.draft_replies), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("subject_lab", lambda api: __import__("subject_lab").tick(api)), ("web_watch", web_watch.run_watch)):
+    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("email_formats", lambda api: __import__("email_format").tick(api)), ("email_learn", lambda api: __import__("email_learn").tick(api)), ("event_dates", playbook.fill_event_dates), ("aeo_questions", playbook.seed_questions), ("aeo_pages", lambda api: __import__("aeo_pages").tick(api)), ("aeo_live", lambda api: __import__("aeo_pages").check_live(api)), ("lead_top_up", play_engine.top_up), ("search_flagged", play_engine.search_flagged), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("reply_drafts", play_engine.draft_replies), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("subject_lab", lambda api: __import__("subject_lab").tick(api)), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:

@@ -79,7 +79,8 @@ class AiDraftTest(unittest.TestCase):
             said = playbook.queue_rewrites(db, server.run)
         self.assertIn("rewriting 2 drafts to match 'Cutting steel waste'", said)
         new = {"title": "Cutting steel waste", "body": "Dear Asha Rao,\n\nNew text.\n\nKind regards,", "model": "gemini-test"}
-        with patch.dict(os.environ, env), patch.object(ai_draft, "write_draft", return_value=new) as write:
+        import email_learn
+        with patch.dict(os.environ, env), patch.object(ai_draft, "write_draft", return_value=new) as write,                 patch.object(email_learn, "write_first", return_value=None):  # the usual writer's path (learning writer: test_subject_lab)
             self.assertEqual(playbook.rewrite_tick(server), 2)
             self.assertEqual({k: write.call_args.args[-1][k] for k in ("subject", "body")}, {"subject": "Cutting steel waste", "body": "Old text."})  # the approved email is the model
             self.assertEqual(playbook.rewrite_tick(server), 0)  # each draft once

@@ -2157,13 +2157,16 @@ def agent_approves_leads(server):
 
 
 def format_emails_go(server):
-    """A first email made from its play's format (your approved subject, the fixed body, one opening line the app checked)
-    is approved by itself (sir, 1 Dec: "if you're gonna ask me for QCing 30 more subjects, I'm gonna lose it")."""
+    """A first email the learning writer made, on an offering where you have approved enough of your own (email_learn.
+    CONFIDENT), under your approved subject and through the checks, is approved by itself (sir, 1 Dec: "if you're gonna ask
+    me for QCing 30 more subjects, I'm gonna lose it"). The rest wait for you."""
     import growth
+    import email_learn
     with server.connect() as db:
-        rows = [dict(r) for r in server.run(db, """SELECT g.id, g.revision FROM growth_items g JOIN pb_format_use u ON u.item_id=g.id
-                    JOIN pb_play_format f ON f.code=u.code AND f.status='approved'
+        email_learn.init(db, server.run)
+        rows = [dict(r) for r in server.run(db, """SELECT g.id, g.revision FROM growth_items g JOIN pb_learn p ON p.item_id=g.id AND p.confident=1
                     WHERE g.kind='outreach' AND g.channel='Email' AND g.label='First contact' AND g.state='pending' AND g.body<>''
+                    AND g.body=p.draft_body
                     AND NOT EXISTS (SELECT 1 FROM pb_rewrite w WHERE w.item_id=g.id AND w.state='queued')""").fetchall()]
     done = 0
     for r in rows:
