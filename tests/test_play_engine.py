@@ -148,7 +148,7 @@ class PlayEngineTest(unittest.TestCase):
         with patch.dict(os.environ, env), patch.object(provider_search, "discover", discover), patch.object(lead_fit, "check", lambda *a: 0):
             out = play_engine.search_play(server, code, want=5)
             self.assertEqual([c.get("lookup_name") for c in calls], ["VR Bharat", "Aparna"])  # by name only, no search on its own words
-            self.assertIn("1 of your 3 named accounts already have someone", out["note"])
+            self.assertIn("1 of your 3 named accounts already has someone", out["note"])
             again = play_engine.search_play(server, code, want=5)
         self.assertEqual(len(calls), 2)  # nobody found 14 days ago: not asked again yet
         self.assertIn("asked again after 14 days", again["note"])

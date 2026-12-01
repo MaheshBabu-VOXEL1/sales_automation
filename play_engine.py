@@ -410,7 +410,8 @@ def search_play(server, code, want=None):
             waiting = [a for a in todo if a.strip().lower() in empty]
             done = len(play["accounts_raw"]) - len(todo)
             note = ("Nobody new found" + (f" at {', '.join(accounts)}" if accounts else "") + ". "
-                    + (f"{done} of your {len(play['accounts_raw'])} named accounts already have someone on {code}. " if play["accounts_raw"] else "")
+                    + ((f"Your only named account already has someone on {code}. " if len(play["accounts_raw"]) == 1 and done == 1 else
+                        f"{done} of your {len(play['accounts_raw'])} named accounts already {'has' if done == 1 else 'have'} someone on {code}. ") if play["accounts_raw"] else "")
                     + (f"{', '.join(waiting[:3])} had nobody last time and are asked again after 14 days. " if waiting else "")
                     + "Add more companies in Playbook › Named accounts.")
             if warnings:
