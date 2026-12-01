@@ -28,6 +28,12 @@ def init(db, run):
             run(db, f"ALTER TABLE pb_pages ADD COLUMN {column} {kind}")
 
 
+def _fill_slugs(db, run):
+    """A page approved before addresses existed gets its address."""
+    for r in run(db, "SELECT id, title FROM pb_pages WHERE slug='' AND status IN ('Ready to publish', 'Live')").fetchall():
+        run(db, "UPDATE pb_pages SET slug=?, updated_at=CASE WHEN updated_at='' THEN created_at ELSE updated_at END WHERE id=?", (_slug(db, run, r["id"], r["title"]), r["id"]))
+
+
 def slug_of(title):
     words = re.sub(r"[^a-z0-9]+", " ", str(title).lower()).split()
     return "-".join(w for w in words if w not in ("a", "an", "the", "of", "for", "and", "in", "to", "who", "which", "what", "do", "does", "can"))[:70].strip("-") or "page"
@@ -61,6 +67,7 @@ def markdown(title, body):
 def feed(db, run):
     """Approved answer pages for the website to publish (GET /api/public/answers.json, no sign-in: the pages are public)."""
     init(db, run)
+    _fill_slugs(db, run)
     pages = []
     for r in run(db, "SELECT * FROM pb_pages WHERE status IN ('Ready to publish', 'Live') AND body<>'' ORDER BY id").fetchall():
         q = run(db, "SELECT text FROM pb_questions WHERE id=?", (r["question_id"],)).fetchone()
@@ -78,6 +85,7 @@ def check_live(server, fetch=None, now=None):
     now = now or datetime.now(timezone.utc)
     with server.connect() as db:
         init(db, server.run)
+        _fill_slugs(db, server.run)
         due = [dict(r) for r in server.run(db, "SELECT id, slug, title, checked_at FROM pb_pages WHERE status='Ready to publish' AND slug<>''").fetchall()
                if (r["checked_at"] or "") < (now - timedelta(minutes=30)).isoformat()]
     if fetch is None:
