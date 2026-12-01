@@ -113,6 +113,28 @@ class SubjectLabTest(unittest.TestCase):
             server.edit_draft(item, "Make the body shorter")  # not about the subject: it stays
             self.assertEqual(self.run_sql("SELECT title FROM growth_items WHERE id=?", (item,))[0]["title"], "Steel review for Aliens Group's new towers")
 
+    def test_a_ruled_out_word_retires_its_line_and_changes_waiting_and_queued_emails(self):
+        # Sir, 1 Dec: "I already said don't use handmade, and it went as handmade", and "who writes ... a subsidiary of blah blah".
+        self.assertEqual(subject_lab.short_company("AFCONS Infrastructure Limited - A Shapoorji Pallonji Group Company"), "AFCONS Infrastructure")
+        self.assertEqual(subject_lab.short_company("Tata Projects, a Tata Enterprise"), "Tata Projects")
+        self.assertTrue(subject_lab.valid("Hand made Bar Bending Schedules at {company}", ["hand made"]))
+        lead_a, a = self.lead_with_draft("ha")
+        lead_b, b = self.lead_with_draft("hb")
+        self.run_sql("UPDATE leads SET company='AFCONS Infrastructure Limited - A Shapoorji Pallonji Group Company' WHERE id=?", (lead_b,))
+        with closing(server.connect()) as db, db:
+            for t in ("Hand made Bar Bending Schedules at {company}", "Steel review for {company}'s new towers"):
+                server.run(db, "INSERT INTO pb_subject_variants (play, template, angle, hypothesis, status, created_at) VALUES (?, ?, 'a', 'h', 'active', ?)", (self.code, t, subject_lab.stamp()))
+            hand = subject_lab.variants(db, server.run, self.code)[0]["id"]
+            for item, title in ((a, "Hand made Bar Bending Schedules at Builder ha"), (b, "Hand made Bar Bending Schedules at AFCONS Infrastructure Limited - A Shapoorji Pallonji Group Company")):
+                server.run(db, "UPDATE growth_items SET title=?, state='approved' WHERE id=?", (title, item))
+                server.run(db, "INSERT INTO pb_subject_use (item_id, variant_id, play, subject, at) VALUES (?, ?, ?, ?, '')", (item, hand, self.code, title))
+            server.run(db, "INSERT INTO outlook_queue (id, item_id, revision, service, recipient, subject, body, timezone, state, created_at) VALUES ('qb', ?, 1, 'rebar', 'x@afcons.com', 'old', 'b', 'UTC', 'queued', '')", (b,))
+            subject_lab.repair(db, server.run)
+            self.assertEqual(subject_lab.variants(db, server.run, self.code)[0]["status"], "dropped")
+        titles = {r["id"]: r["title"] for r in self.run_sql("SELECT id, title FROM growth_items WHERE id IN (?, ?)", (a, b))}
+        self.assertEqual(titles, {a: "Steel review for Builder ha's new towers", b: "Steel review for AFCONS Infrastructure's new towers"})
+        self.assertEqual(self.run_sql("SELECT subject FROM outlook_queue WHERE id='qb'")[0]["subject"], "Steel review for AFCONS Infrastructure's new towers")
+
     def test_the_agent_approves_emails_when_told(self):
         # Sir, 1 Dec: "Approve all emails". A draft still being changed as he asked waits.
         _, a = self.lead_with_draft("a1")
