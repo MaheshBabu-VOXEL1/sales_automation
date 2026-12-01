@@ -181,6 +181,18 @@ class PlayEngineTest(unittest.TestCase):
         with closing(server.connect()) as db:
             self.assertEqual(play_engine.first_drafts(db, server.run)[str(lead["id"])]["state"], "drafted")
 
+    def test_a_rejected_person_is_off_the_plays_list(self):
+        # Sir, 1 Dec: "I already rejected them and still showing up" (V1 › Prospects).
+        with closing(server.connect()) as db, db:
+            playbook.account_action(db, server.run, "R2", {"add": "KNR Constructions"})
+            lead = growth.add_company(db, server.run, {"service": "rebar", "company": "KNR Constructions", "contact_name": "S Reddy", "country": "India",
+                                                       "email": "s@knr.com"}, server.log_event)
+            play_engine.link(db, server.run, lead["id"], "R2", "search")
+            listed = lambda: [x["id"] for x in playbook.play_links(db, server.run)["play_leads"].get("R2", [])]
+            self.assertIn(lead["id"], listed())
+            lead_fit.decide(db, server.run, {"person": lead_fit.person_key("KNR Constructions", "S Reddy"), "decision": "rejected"})
+            self.assertNotIn(lead["id"], listed())
+
     def test_one_person_saved_twice_gets_one_first_email(self):
         # Sir, 1 Dec: "the same lead will not receive two different emails from us", even when saved under two offerings.
         with closing(server.connect()) as db, db:

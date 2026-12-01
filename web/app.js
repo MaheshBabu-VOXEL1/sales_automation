@@ -563,6 +563,7 @@ function namedAccountsPage() {
     <p class="px-hint">A company hears from us at most once a week, across all plays.</p></div>`);
 }
 function companyView(name, people) {
+  people = people.filter((l) => leadState(l) !== "rejected");  // a person you rejected is not listed (sir, 1 Dec)
   const plays = Object.fromEntries((S.pb?.plays || []).map((p) => [p.code, p])), lp = S.pb?.lead_plays || {};
   const isTop = (l) => plays[lp[String(l.id)]]?.kind === "owner";
   const top = people.filter(isTop), team = people.filter((l) => !isTop(l));

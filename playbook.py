@@ -1550,8 +1550,16 @@ def play_links(db, run):
     play_leads = {p["code"]: [] for p in rows}
     by_id = {l["id"]: l for l in leads}
     # Active leads first, then older leads still waiting for an email or phone: the play finds both (owner call, 27 Nov 2026).
+    import lead_fit
+    try:
+        decided = lead_fit.email_list(db, run)
+    except Exception:
+        decided = {}
     for l in sorted(leads, key=lambda x: x.get("review_decision") != "active"):
         if l.get("review_decision") == "rejected":
+            continue
+        # A person you rejected is off the play's lists and numbers (sir, 1 Dec: "I already rejected them and still showing up").
+        if decided.get(lead_fit.person_key(l.get("company"), l.get("contact_name"))) == "rejected":
             continue
         waiting = l.get("review_decision") != "active"
         for x in lists.get(l["id"], []):
