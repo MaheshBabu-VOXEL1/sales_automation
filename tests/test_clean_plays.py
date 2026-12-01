@@ -107,8 +107,8 @@ class CleanPlaysTest(unittest.TestCase):
             playbook.add_named_account(db, server.run, {"add": "Prestige Group"})
             self.assertEqual(playbook.owner_play(db, server.run), code)  # one owner play
             m = sellers.add(db, server.run, {"name": "Mirah Sen", "email": "mirah.s@voxel1.ai"})
-            with self.assertRaises(ValueError):
-                sellers.assign(db, server.run, code, m["id"])  # owner emails go from your mailbox
+            sellers.assign(db, server.run, code, m["id"])  # a seller may run it too (sir, 1 Dec: V1 to Risha)
+            self.assertEqual(sellers.play_sellers(db, server.run)[code], m["id"])
             playbook.set_status(db, server.run, code, "live")
 
     def test_retiring_a_play_moves_its_leads(self):
