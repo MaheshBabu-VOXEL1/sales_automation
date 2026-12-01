@@ -1,0 +1,125 @@
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+import growth
+import playbook
+import server
+import subject_lab
+
+
+class SubjectLabTest(unittest.TestCase):
+    """Subject-line experiments the agent runs (sir, 1 Dec): fair turns, judged on replies, only with enough sends."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.p = patch.object(server, "DB_PATH", Path(self.temp.name) / "test.db")
+        self.p.start()
+        server.init_db()
+        with closing(server.connect()) as db, db:
+            self.code = playbook.add_play(db, server.run, {"name": "Developers · India", "offering": "Rebar Studio", "offer": "Free review of one zone", "channels": "Email"})
+            server.run(db, "UPDATE plays SET status='live' WHERE code=?", (self.code,))
+
+    def tearDown(self):
+        self.p.stop()
+        try:
+            self.temp.cleanup()
+        except PermissionError:
+            pass
+
+    def run_sql(self, sql, args=()):
+        with closing(server.connect()) as db, db:
+            cur = server.run(db, sql, args)
+            return [dict(r) for r in cur] if cur.description else []
+
+    def lead_with_draft(self, n):
+        with closing(server.connect()) as db, db:
+            lead = growth.add_company(db, server.run, {"service": "rebar", "company": f"Builder {n}", "contact_name": f"Ravi Kumar{n}", "email": f"r{n}@b{n}.example"}, server.log_event)
+            import play_engine
+            play_engine.link(db, server.run, lead["id"], self.code, "search")
+            item = growth.save_item(db, server.run, None, {"service": "rebar", "kind": "outreach", "title": "Saving on structural steel", "body": "Dear X,\n\nText.",
+                                                           "channel": "Email", "label": "First contact", "lead_id": lead["id"]})
+        return lead["id"], item["id"]
+
+    def test_proposed_lines_are_checked(self):
+        self.assertEqual(subject_lab.valid("Steel on {company}'s next tower"), "")
+        self.assertEqual(subject_lab.valid("bar bending schedules before cutting"), "")
+        for bad in ("FREE steel review!", "RE: your project", "Steel", "{phone} steel question", "Save Steel On Every Single Tower Now"):
+            self.assertTrue(subject_lab.valid(bad), bad)
+        self.assertEqual(subject_lab.render("Steel on {company}'s next tower", {"company": "Vajra"}), "Steel on Vajra's next tower")
+        self.assertIsNone(subject_lab.render("A question for {first_name}", {"company": "Vajra"}))
+
+    def test_the_agent_writes_lines_and_drafts_take_turns(self):
+        seen = []
+        def ask(text):
+            seen.append(text)
+            return {"variants": [{"subject": "Steel on {company}'s next tower", "angle": "their own project", "hypothesis": "Names their project."},
+                                 {"subject": "3% of structural steel", "angle": "outcome", "hypothesis": "A number a director cares about."},
+                                 {"subject": "FREE review!!", "angle": "spam", "hypothesis": "x"},
+                                 {"subject": "how are bar bending schedules made today?", "angle": "process question", "hypothesis": "Invites a reply."}]}
+        with closing(server.connect()) as db:
+            play = next(p for p in playbook.plays(db, server.run) if p["code"] == self.code)
+        self.assertEqual(subject_lab.top_up(server, play, ask=ask), 3)  # the spammy one is refused
+        self.assertIn("Established practice", seen[0])
+        self.assertIn("History of this play", seen[0])
+        items = [self.lead_with_draft(n)[1] for n in range(6)]
+        with closing(server.connect()) as db, db:
+            self.assertEqual(subject_lab.assign(db, server.run), 6)
+            self.assertEqual(subject_lab.assign(db, server.run), 0)  # each draft once
+        uses = self.run_sql("SELECT variant_id, COUNT(*) AS n FROM pb_subject_use GROUP BY variant_id")
+        self.assertEqual(sorted(u["n"] for u in uses), [2, 2, 2])  # fair turns
+        titles = {r["title"] for r in self.run_sql(f"SELECT title FROM growth_items WHERE id IN ({','.join(map(str, items))})")}
+        self.assertIn("Steel on Builder 0's next tower", titles)
+        log = self.run_sql("SELECT text FROM pb_subject_log")
+        self.assertEqual(len(log), 3)
+
+    def test_judged_only_with_enough_sends_and_a_clear_loser_is_dropped(self):
+        with closing(server.connect()) as db, db:
+            ids = []
+            for t in ("Steel on {company}'s next tower", "3% of structural steel"):
+                server.run(db, "INSERT INTO pb_subject_variants (play, template, angle, hypothesis, status, created_at) VALUES (?, ?, 'a', 'h', 'active', ?)", (self.code, t, subject_lab.stamp()))
+            ids = [v["id"] for v in subject_lab.variants(db, server.run, self.code)]
+        def send(variant, n, replies):
+            for k in range(n):
+                lead_id, item_id = self.lead_with_draft(f"{variant}-{k}")
+                with closing(server.connect()) as db, db:
+                    server.run(db, "UPDATE growth_items SET state='done', title='S', updated_at='2026-12-01T00:00:00+00:00' WHERE id=?", (item_id,))
+                    server.run(db, "INSERT INTO pb_subject_use (item_id, variant_id, play, subject, at) VALUES (?, ?, ?, 'S', '')", (item_id, variant, self.code))
+                    if k < replies:
+                        server.run(db, "INSERT INTO pb_replies (id, seller_id, lead_id, sender, received_at, kind, created_at) VALUES (?, 1, ?, 'x', '2026-12-02', 'positive', '')", (f"r{item_id}", lead_id))
+        send(ids[0], 20, 6)
+        send(ids[1], 20, 0)
+        with closing(server.connect()) as db, db:
+            self.assertEqual(subject_lab.judge(db, server.run, self.code), [])  # 20 each is not enough
+        send(ids[0], 15, 4)
+        send(ids[1], 15, 0)
+        with closing(server.connect()) as db, db:
+            changed = subject_lab.judge(db, server.run, self.code)
+            self.assertIn(("dropped", ids[1]), changed)
+            self.assertIn(("leader", ids[0]), changed)
+            snap = subject_lab.snapshot(db, server.run)[self.code]
+        winner = next(v for v in snap["variants"] if v["id"] == ids[0])
+        self.assertEqual((winner["sent"], winner["replies"], winner["status"]), (35, 10, "leader"))
+        self.assertTrue(any("Dropped" in x["text"] for x in snap["log"]))
+
+    def test_a_subject_changed_by_hand_is_left_out(self):
+        lead_id, item_id = self.lead_with_draft("h")
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO pb_subject_variants (play, template, angle, hypothesis, status, created_at) VALUES (?, 'Line A', 'a', 'h', 'active', ?)", (self.code, subject_lab.stamp()))
+            vid = subject_lab.variants(db, server.run, self.code)[0]["id"]
+            server.run(db, "INSERT INTO pb_subject_use (item_id, variant_id, play, subject, at) VALUES (?, ?, ?, 'Line A', '')", (item_id, vid, self.code))
+            server.run(db, "UPDATE growth_items SET state='done', title='My own subject' WHERE id=?", (item_id,))
+            self.assertEqual(subject_lab.stats(db, server.run, self.code)[vid]["sent"], 0)
+
+    def test_the_owner_can_switch_the_tests_off(self):
+        self.lead_with_draft("o")
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO pb_subject_variants (play, template, angle, hypothesis, status, created_at) VALUES (?, 'Line A', 'a', 'h', 'active', ?)", (self.code, subject_lab.stamp()))
+            playbook.set_rule(db, server.run, {"key": "subject_tests", "on": False})
+            self.assertEqual(subject_lab.assign(db, server.run), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1940,23 +1940,43 @@ function lnSugg(x, names) {
     : `<p class="ln-since">${x.action === "note" ? "Done" : "Applied"} ${esc(pxDm(x.decided_at))} · before: ${x.before ?? "–"}% reply${x.after_sent ? ` · since: ${x.after}% from ${x.after_sent} ${x.after_sent === 1 ? "email" : "emails"}` : " · no emails sent since yet"}</p>`;
   return `<div class="ln-sugg${x.status === "open" ? "" : " done"}"><span class="ln-code">${esc(x.play)}</span><div><p>${esc(x.text)}</p>${btns}</div></div>`;
 }
+// Subject line tests (sir, 1 Dec): what the agent is testing on this play, why, how each line is doing, and every decision.
+function pxSubjectTests(p) {
+  const t = S.pb?.subject_tests?.[p.code], on = (S.pb?.rules || []).find((r) => r.key === "subject_tests")?.on;
+  const head = `<div class="px-phase" style="margin:0">Subject line tests</div>`;
+  if (!on) return `<div class="px-card" id="px-sec-subj">${head}<p class="px-hint">Switched off in Rules › Emails.</p></div>`;
+  if (!t || !t.variants.length) return `<div class="px-card" id="px-sec-subj">${head}<p class="px-hint">${p.status === "live" ? "The agent writes the first lines to test within a few minutes." : "Starts when the play is running."} Up to 3 subject lines take turns on new first emails; a line is dropped only after ${t?.min_sends || 30} sends each, when it has under a 5% chance of being the best.</p></div>`;
+  const ST = { active: ["Testing", "run"], leader: ["Leading", "ok"], dropped: ["Dropped", ""] };
+  const order = { leader: 0, active: 1, dropped: 2 };
+  const rows = [...t.variants].sort((a, b) => order[a.status] - order[b.status] || b.id - a.id).map((v) => {
+    const [label, cls] = ST[v.status] || [v.status, ""];
+    const nums = v.sent ? `${v.sent} sent · ${v.replies} ${v.replies === 1 ? "reply" : "replies"} (${v.rate}%)` : `${v.assigned || 0} in drafts · none sent yet`;
+    return `<div class="sl-row${v.status === "dropped" ? " off" : ""}"><div class="sl-top"><b>${esc(v.template).replace(/\{(company|first_name)\}/g, (m, k) => `<span class="sl-ph">${k === "company" ? "Company" : "First name"}</span>`)}</b><span class="px-pill ${cls}">${label}</span></div>
+      <small class="sl-angle">${esc(v.angle)}</small><p class="sl-why">${esc(v.hypothesis)}</p>
+      <div class="sl-nums"><span>${esc(nums)}</span>${v.chance_best != null && v.sent && v.status !== "dropped" ? `<span>${v.chance_best}% chance best</span>` : ""}</div>
+      ${v.status === "dropped" && v.note ? `<small class="sl-note">${esc(v.note)}</small>` : ""}</div>`;
+  }).join("");
+  const log = t.log.length ? `<p class="ln-h sl-h">Decisions</p><ul class="sl-log">${t.log.map((x) => `<li><small>${esc(pxDm(x.at))}</small> ${esc(x.text)}</li>`).join("")}</ul>` : "";
+  return `<div class="px-card" id="px-sec-subj">${head}<p class="px-hint">Lines take turns on new first emails; only the subject differs. Judged on replies, after ${t.min_sends} sends each.</p>${rows}${log}</div>`;
+}
 function pxResults(p, st) {
   const L = S.pb?.learn || {}, r = L.plays?.[p.code], s = st.sources || {};
   const card = (id, title, body) => `<div class="px-card" id="px-sec-${id}"><div class="px-phase" style="margin:0">${title}</div><div class="ln">${body}</div></div>`;
   const fig = (n, label) => `<span><b>${n}</b>${label}</span>`;
   const sources = card("src", "Lead sources", `${pxChart(st)}<p class="px-hint">${esc(s.post ? `Posts brought ${s.post} ${s.post === 1 ? "lead" : "leads"} at no search cost.` : "People who engage with this play's posts show here as they become leads.")}</p>`);
-  if (!r) return card("sum", "Performance summary", `<div class="px-fun">${fig(st.leads, "Leads found")}${fig(st.sent, "Emails sent")}${fig("–", "Reply rate")}${fig(st.meetings, "Meetings")}</div>
+  if (!r) return pxSubjectTests(p) + card("sum", "Performance summary", `<div class="px-fun">${fig(st.leads, "Leads found")}${fig(st.sent, "Emails sent")}${fig("–", "Reply rate")}${fig(st.meetings, "Meetings")}</div>
     <p class="px-hint">No results yet. Once emails go out, this shows where the play converts and where it drops off.</p>`) + sources;
   const top = Math.max(1, r.n.found), mine = (L.suggestions || []).filter((x) => x.play === p.code);
   const funnel = r.funnel.map((x) => `<div class="ln-f"><span class="ln-fl">${esc(x.label)}</span><span class="ln-fb"><i style="width:${Math.max(2, Math.round(100 * x.n / top))}%"></i></span><b>${x.n}</b><small>${x.rate == null ? "" : x.rate + "%"}</small></div>`).join("");
   const seg = (title, rows) => rows.length ? `<p class="ln-h">${title}</p><div class="ln-t">${rows.map((g) => `<div class="ln-tr${g.enough ? "" : " few"}"><span>${esc(g.name)}</span><span>${g.replied} of ${g.emailed}</span><b>${g.enough ? g.rate + "%" : "too few"}</b></div>`).join("")}</div>` : "";
   const segments = seg("Job title", r.by_role) + seg("Country", r.by_country) + seg("Sender", r.by_sender);
-  const nav = [["sum", "Summary"], ["fun", "Funnel"], ...(segments ? [["seg", "Segments"]] : []), ...(mine.length ? [["chg", "Changes"]] : []), ["src", "Sources"]];
+  const nav = [["sum", "Summary"], ["fun", "Funnel"], ["subj", "Subjects"], ...(segments ? [["seg", "Segments"]] : []), ...(mine.length ? [["chg", "Changes"]] : []), ["src", "Sources"]];
   return `<nav class="px-jump" aria-label="Sections">${nav.map(([id, label]) => `<button type="button" data-act="px-jump" data-to="px-sec-${id}">${label}</button>`).join("")}</nav>`
     + card("sum", "Performance summary", `<div class="ln-v">${lnPill(r)}<p>${esc(r.verdict_text)}</p></div>
       <div class="px-fun">${fig(r.n.found, "Leads found")}${fig(r.n.emailed, "Emails sent")}${fig(r.n.emailed ? `${r.reply_rate}%` : "–", "Reply rate")}${fig(r.n.meeting, "Meetings")}</div>
       ${r.leak ? `<div class="ln-leak"><b>Drop-off point</b><p>${esc(r.leak)}</p></div>` : ""}`)
     + card("fun", "Conversion funnel <small>· % of the previous stage</small>", `<div class="ln-fun">${funnel}</div>`)
+    + pxSubjectTests(p)
     + (segments ? card("seg", "Reply rate by segment", segments + `<p class="ln-note">A play is judged after ${L.min_emails || 30} emails; a job title or country after 5. A cold-email reply rate of ${L.good_reply || 5}% or more is good.</p>`) : "")
     + (mine.length ? card("chg", "Recommended changes", mine.map((x) => lnSugg(x)).join("")) : "")
     + sources;

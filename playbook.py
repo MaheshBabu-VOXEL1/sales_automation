@@ -87,6 +87,8 @@ def init(db, run, identity):
     play_engine.init(db, run, identity)
     import sellers
     sellers.init(db, run, identity)
+    import subject_lab
+    subject_lab.init(db, run, identity)
     for column in PLAY_CARD + ("replaced_by", "kind", "per_week", "per_search"):
         if os.environ.get("DATABASE_URL"):
             run(db, f"ALTER TABLE plays ADD COLUMN IF NOT EXISTS {column} TEXT NOT NULL DEFAULT ''")
@@ -512,6 +514,18 @@ def set_rule(db, run, payload):
     return snapshot(db, run)
 
 
+def _subject_tests(db, run):
+    import subject_lab
+    run(db, "SAVEPOINT pb_subject_tests")
+    try:
+        out = subject_lab.snapshot(db, run)
+        run(db, "RELEASE SAVEPOINT pb_subject_tests")
+        return out
+    except Exception:
+        run(db, "ROLLBACK TO SAVEPOINT pb_subject_tests")
+        return {}
+
+
 def ideas(db, run):
     """Post and content ideas, newest first (Content › Ideas)."""
     return [dict(r) for r in run(db, "SELECT id, text, play, created_at FROM playbook_notes WHERE kind='idea' ORDER BY id DESC LIMIT 100").fetchall()]
@@ -548,7 +562,7 @@ def snapshot(db, run):
     except Exception:
         logging.exception("Play results unavailable")
         learned = {}
-    return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "ideas": ideas(db, run), "owner_signature": signature_block(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS, "learn": learned,
+    return {**more(db, run), "plays": plays(db, run), "feed": feed(db, run), "ideas": ideas(db, run), "subject_tests": _subject_tests(db, run), "owner_signature": signature_block(db, run), "messages": messages(db, run), "rules": rules(db, run), "rule_areas": RULE_AREAS, "learn": learned,
             "steps": [{"phase": ph, "steps": [dict(zip(("day", "title", "what", "who", "where", "view"), st)) for st in steps]} for ph, steps in STEPS],
             **links, "touches": touches(db, run), "choosing": choosing(db, run), **_engine(db, run),
             "agent_ready": bool(os.environ.get("GEMINI_API_KEY")), "named_accounts": named_accounts(db, run), "owner_play": owner_play(db, run)}
@@ -707,6 +721,7 @@ OTHER CHANNELS. A lead emailed today who has a LinkedIn profile goes to LinkedIn
 CONTENT. The agent drafts social posts; the owner approves each in Content > Social posts; an approved post can run as an ad; Performance shows which posts and platforms worked.
 CLIENTS. Existing clients get a weekly update drafted every Monday (Existing clients > Weekly updates); How we keep clients is the routine.
 AI VISIBILITY. Every Monday the agent asks Gemini the buyers' questions to see if Voxel1 is named; Answer pages are pages written so AI tools name us. EVENTS: where buyers go, with meetings and prep.
+SUBJECT TESTS. On each running play the app tests up to 3 subject lines it wrote itself (each with an angle and a hypothesis); new first emails take turns; a line is dropped only after 30 sends each and when it has under a 5% chance of being the best, then a new one is written from what worked. Results shows each line's sends, replies and chance of being the best, and every decision. A subject the owner changes by hand is left out of the test.
 RESULTS AND LEARNING. Each play's Results tab: the funnel (found, approved, emailed, replied, positive, meeting, won), a verdict and where it leaks, and replies by job title, country and sender. Benchmarks (B2B cold email): judge a play only after 30 emails and a job title or country after 5; 5% replies or more is good, under 2% is not working. Every Monday the agent suggests changes (drop a job title or country that gets no replies, pause a play that does not work, use the best play's email angle, answer faster); the owner applies or ignores each on the Overview, and the play then shows its reply rate before and since.
 OVERVIEW. The app opens on it: what is waiting for the owner, what the results say, and every section's status grouped as plan, find and attract, reach out, track, win and keep.
 SETUP STILL WITH THE TEAM: SPF, DKIM and DMARC on voxel1.ai before sellers send; Mail.ReadWrite (delegated) with admin consent so the app can thread follow-ups and read Sent Items.

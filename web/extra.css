@@ -2763,3 +2763,17 @@ button.acc-top { cursor: pointer; }
 .em-paper { padding: 16px 16px 14px; border: 1px solid var(--v-line, #e4e4e7); border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
 .em-paper .em-text { font-size: 15px; line-height: 23px; color: var(--v-ink-2, #27272a); }
 .em-card .em-subj { margin: 14px 0 6px; }
+
+/* Subject line tests in a play's Results (sir, 1 Dec). */
+.pbx .sl-row { padding: 10px 0; border-top: 1px solid var(--x-line, #ececef); display: grid; gap: 3px; }
+.pbx .sl-row.off { opacity: .6; }
+.pbx .sl-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.pbx .sl-top b { font-size: 15px; font-weight: 600; color: var(--x-ink, #18181b); }
+.pbx .sl-angle { font-size: 12px; font-weight: 600; color: var(--x-blue, #2563eb); text-transform: uppercase; letter-spacing: .03em; }
+.pbx .sl-why { margin: 0; font-size: 13px; line-height: 18px; color: var(--x-ink2, #3f3f46); }
+.pbx .sl-nums { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--x-muted, #71717a); font-variant-numeric: tabular-nums; }
+.pbx .sl-note { font-size: 12px; color: var(--x-muted, #71717a); }
+.pbx .sl-log { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 13px; line-height: 18px; color: var(--x-ink2, #3f3f46); }
+.pbx .sl-log small { color: var(--x-muted, #71717a); margin-right: 4px; }
+.pbx .sl-ph { display: inline-block; padding: 0 6px; border-radius: 5px; background: #eef2ff; color: var(--x-blue, #2563eb); font-size: 13px; font-weight: 600; line-height: 20px; }
+.pbx .sl-h { margin: 6px 0 -4px !important; padding-top: 12px; border-top: 1px solid var(--x-line, #ececef); }
