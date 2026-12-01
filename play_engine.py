@@ -355,9 +355,22 @@ def runs(db, run, limit_per_play=6):
     return out
 
 
+SPARE = 1.5   # people found per email slot: some are rejected, have no checked email or are already in a conversation
+MOST = 60     # a ceiling on lookups a day, to keep the search and email-check credits in hand
+
+
 def per_day(db, run):
+    """New people a day (sir, 1 Dec: "4 are still pending; why don't we have those 4 already and more?"). It was a fixed 5
+    a day while the mailboxes send 20, rising to 40 each: the list ran dry every day. Now it is at least one and a half
+    times what the sellers' mailboxes may send in a day, or your own setting when that is higher."""
     import playbook
-    return max(1, playbook.rule_int(db, run, "daily_leads", 5))
+    setting = max(1, playbook.rule_int(db, run, "daily_leads", 5))
+    try:
+        import sellers
+        slots = sum(s["cap_today"] or s["daily_max"] for s in sellers.overview(db, run) if s["state"] in ("ready", "warming") and s["connected"])
+    except Exception:
+        slots = 0
+    return max(setting, min(MOST, math.ceil(slots * SPARE)))
 
 
 def rotation(db, run, today=None):

@@ -209,6 +209,17 @@ class SellersTest(unittest.TestCase):
             d = email_plan.day(db, server.run, {1: {"status": "Scheduled", "at": tomorrow}}, now)
         self.assertIn("1 approved email is scheduled from", d["why"])  # not "not enough people"
 
+    def test_new_people_a_day_follow_what_the_mailboxes_can_send(self):
+        import play_engine
+        with closing(server.connect()) as db:
+            self.assertEqual(play_engine.per_day(db, server.run), 5)  # no mailbox connected: the setting
+        m = self.mirah()
+        with closing(server.connect()) as db, db:
+            sellers.save(db, server.run, m["id"], {"state": "ready", "daily_max": 40})
+        self.connect_mailbox(m["id"])
+        with closing(server.connect()) as db:
+            self.assertEqual(play_engine.per_day(db, server.run), 15)  # 10 a day in week 1, times 1.5
+
     def test_too_few_people_to_email_searches_the_running_plays_again(self):
         import play_engine
         m = self.mirah()
