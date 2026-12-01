@@ -45,11 +45,32 @@ class SubjectLabTest(unittest.TestCase):
 
     def test_proposed_lines_are_checked(self):
         self.assertEqual(subject_lab.valid("Steel on {company}'s next tower"), "")
-        self.assertEqual(subject_lab.valid("bar bending schedules before cutting"), "")
-        for bad in ("FREE steel review!", "RE: your project", "Steel", "{phone} steel question", "Save Steel On Every Single Tower Now"):
+        self.assertEqual(subject_lab.valid("Bar bending schedules before cutting"), "")
+        for bad in ("FREE steel review!", "RE: your project", "Steel", "{phone} steel question", "Save Steel On Every Single Tower Now",
+                    "bar bending schedules before cutting"):  # sentence case, never all lowercase (sir, 1 Dec)
             self.assertTrue(subject_lab.valid(bad), bad)
         self.assertEqual(subject_lab.render("Steel on {company}'s next tower", {"company": "Vajra"}), "Steel on Vajra's next tower")
         self.assertIsNone(subject_lab.render("A question for {first_name}", {"company": "Vajra"}))
+        self.assertEqual(subject_lab.render("steel review for {company}'s new towers", {"company": "Aliens Group Pvt. Ltd."}),
+                         "Steel review for Aliens Group's new towers")
+        self.assertEqual(subject_lab.render("bar bending schedules from your 3d model", {}), "Bar bending schedules from your 3D model")
+        for name, short in (("Keerthi Estates Pvt Ltd.", "Keerthi Estates"), ("Rajapushpa Properties Pvt.Ltd.", "Rajapushpa Properties"),
+                            ("Modi Builders Private Limited", "Modi Builders"), ("Om Sree Builders and Developers", "Om Sree Builders and Developers")):
+            self.assertEqual(subject_lab.short_company(name), short)
+
+    def test_waiting_drafts_get_sentence_case_and_hand_edits_stay(self):
+        _, a = self.lead_with_draft("a")
+        _, b = self.lead_with_draft("b")
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO pb_subject_variants (play, template, angle, hypothesis, status, created_at) VALUES (?, 'saving 3% steel at {company}', 'a', 'h', 'active', ?)", (self.code, subject_lab.stamp()))
+            vid = subject_lab.variants(db, server.run, self.code)[0]["id"]
+            for item, title in ((a, "saving 3% steel at Builder a"), (b, "My own subject")):
+                server.run(db, "UPDATE growth_items SET title=? WHERE id=?", (title, item))
+                server.run(db, "INSERT INTO pb_subject_use (item_id, variant_id, play, subject, at) VALUES (?, ?, ?, 'saving 3% steel at Builder a', '')", (item, vid, self.code))
+            self.assertEqual(subject_lab.repair(db, server.run), 1)
+        titles = {r["id"]: r["title"] for r in self.run_sql("SELECT id, title FROM growth_items WHERE id IN (?, ?)", (a, b))}
+        self.assertEqual(titles, {a: "Saving 3% steel at Builder a", b: "My own subject"})
+        self.assertEqual(self.run_sql("SELECT template FROM pb_subject_variants")[0]["template"], "Saving 3% steel at {company}")
 
     def test_the_agent_writes_lines_and_drafts_take_turns(self):
         seen = []

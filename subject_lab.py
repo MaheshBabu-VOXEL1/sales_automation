@@ -26,7 +26,9 @@ SPAMMY = re.compile(r"\b(free|guarantee[d]?|act now|urgent|limited time|risk[- ]
 # are claimed beyond what the app measures itself.
 PRACTICE = """Established practice for B2B cold-email subject lines (use it, do not quote it):
 - Short: 2 to 7 words, under 45 characters; it is read on a phone, next to the sender's name.
-- It must read like one person writing to another, not a campaign: no title case on every word, no exclamation marks,
+- Sentence case, like the owner's approved subject "Saving on structural steel": a capital first letter, names and
+  acronyms as written (3D, BBS, BIM), everything else small. Never all lowercase, never title case on every word.
+- It must read like one person writing to another, not a campaign: no exclamation marks,
   no prices, no "free", no "RE:" or "FW:" pretending to be a thread, no emojis, no clickbait.
 - Relevant and specific beats clever: the buyer's own situation (their project, their steel, their site), a concrete
   outcome, or a precise question.
@@ -58,13 +60,38 @@ def _on(db, run):
         return False
 
 
+# Sentence case (sir, 1 Dec: no all-lowercase subjects): these words are always written this way.
+ACRONYMS = {"3d": "3D", "bbs": "BBS", "bim": "BIM", "xim": "XIM", "rcc": "RCC"}
+LEGAL = re.compile(r"[\s,]*\b(pvt\.?\s*ltd\.?|private\s+limited|pvt\.?|ltd\.?|limited|llp|inc\.?|llc|co\.)\s*$", re.I)
+
+
+def tidy(text):
+    """A subject in sentence case: capital first letter, known acronyms in capitals, the rest as written."""
+    t = re.sub(r"\b[A-Za-z0-9]+\b", lambda m: ACRONYMS.get(m.group(0).lower(), m.group(0)), str(text or "").strip())
+    i = next((k for k, c in enumerate(t) if c.isalpha() or c == "{"), None)
+    if i is not None and t[i].isalpha():
+        t = t[:i] + t[i].upper() + t[i + 1:]
+    return t
+
+
+def short_company(name):
+    """The company as people say it: no Pvt. Ltd., Limited, LLP at the end."""
+    name = str(name or "").strip()
+    for _ in range(3):
+        cut = LEGAL.sub("", name).strip(" ,.")
+        if cut == name or not cut:
+            break
+        name = cut
+    return name
+
+
 def render(template, lead):
     """The subject for one person, or None when it needs a name the lead does not have."""
-    company = str((lead or {}).get("company") or "").strip()
+    company = short_company((lead or {}).get("company"))
     first = str((lead or {}).get("contact_name") or "").strip().split(" ")[0] if (lead or {}).get("contact_name") else ""
     if ("{company}" in template and not company) or ("{first_name}" in template and not first):
         return None
-    return template.replace("{company}", company).replace("{first_name}", first)
+    return tidy(template.replace("{company}", company).replace("{first_name}", first))
 
 
 def valid(template):
@@ -77,6 +104,8 @@ def valid(template):
         return "too long or too short"
     if SPAMMY.search(t):
         return "reads like spam"
+    if t[:1].islower():
+        return "starts with a small letter"
     if re.search(r"\{(?!company\}|first_name\})[^}]*\}", t):
         return "unknown placeholder"
     if sum(1 for w in words if w[:1].isupper()) > max(3, len(words) // 2 + 1) and not t.isupper():
@@ -142,7 +171,7 @@ def _ask_variants(db, run, play_row, brief, existing, n, ask):
     for v in (answer or {}).get("variants") or []:
         if not isinstance(v, dict):
             continue
-        subject = str(v.get("subject") or "").strip().strip('"')
+        subject = tidy(str(v.get("subject") or "").strip().strip('"'))
         if valid(subject) or subject.lower() in {e["template"].lower() for e in existing} | {o["template"].lower() for o in out}:
             continue
         out.append({"template": subject, "angle": str(v.get("angle") or "")[:80], "hypothesis": str(v.get("hypothesis") or "")[:300]})
@@ -169,6 +198,24 @@ def top_up(server, play_row, ask=None):
                        (play_row["code"], v["template"], v["angle"], v["hypothesis"], stamp()))
             log(db, server.run, play_row["code"], f"Started testing “{v['template']}” ({v['angle']}): {v['hypothesis']}")
     return len(new)
+
+
+def repair(db, run):
+    """Lines and waiting drafts written before sentence case (1 Dec) are brought into it; a subject changed by hand is left alone."""
+    fixed = 0
+    for v in [dict(r) for r in run(db, "SELECT id, template FROM pb_subject_variants").fetchall()]:
+        if tidy(v["template"]) != v["template"]:
+            run(db, "UPDATE pb_subject_variants SET template=? WHERE id=?", (tidy(v["template"]), v["id"]))
+    rows = [dict(r) for r in run(db, """SELECT u.item_id, u.subject, v.template, l.company, l.contact_name FROM pb_subject_use u
+                                        JOIN growth_items g ON g.id=u.item_id JOIN pb_subject_variants v ON v.id=u.variant_id
+                                        LEFT JOIN leads l ON l.id=g.lead_id WHERE g.state='pending' AND g.title=u.subject""").fetchall()]
+    for r in rows:
+        subject = render(r["template"], r)
+        if subject and subject != r["subject"]:
+            run(db, "UPDATE growth_items SET title=?, updated_at=? WHERE id=? AND state='pending'", (subject[:200], stamp(), r["item_id"]))
+            run(db, "UPDATE pb_subject_use SET subject=? WHERE item_id=?", (subject[:200], r["item_id"]))
+            fixed += 1
+    return fixed
 
 
 def assign(db, run):
@@ -230,6 +277,7 @@ def tick(server):
     with server.connect() as db:
         if not _on(db, server.run):
             return 0
+        repair(db, server.run)
         assigned = assign(db, server.run)
         live_plays = [p for p in playbook.plays(db, server.run) if p["status"] == "live"]
         row = server.run(db, "SELECT last FROM pb_ticks WHERE name='subject_lab'").fetchone()
