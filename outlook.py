@@ -286,7 +286,8 @@ def with_signature(db, run, body, seller=None, sig=None):
 
 def to_html(text):
     """The email as simple HTML (sir, 30 Nov: the name and company in bold): paragraphs and line breaks as written, **...**
-    in bold, nothing else: no images, colours, fonts or links, so it still reads and lands like a plain email."""
+    in bold, the signature's website as a link (1 Dec), nothing else: no images, colours or fonts, so it still reads and
+    lands like a plain email."""
     import html
     import re as _re
     paras = [p for p in str(text or "").replace("\r", "").split("\n\n")]
@@ -298,7 +299,10 @@ def to_html(text):
             # A footnote (sir, 30 Nov): set apart by a thin line, small and grey; the only styling in the email.
             out.append(f'<p style="margin:22px 0 0;padding-top:10px;border-top:1px solid #e4e4e7;font-size:11px;line-height:15px;color:#8a8a8f">{safe}</p>')
             continue
-        out.append("<p>" + _re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", safe) + "</p>")
+        line = _re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", safe)
+        # The website in the signature is a real link (sir, 1 Dec: "www.voxel1.com is not turning blue as a URL").
+        line = _re.sub(r"(?<![\w/@.])(www\.[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})(?![\w.])", r'<a href="https://\1">\1</a>', line, flags=_re.I)
+        out.append("<p>" + line + "</p>")
     return "<html><body>" + "".join(out) + "</body></html>"
 
 

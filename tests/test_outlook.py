@@ -339,7 +339,8 @@ class SignatureTest(unittest.TestCase):
         self.assertEqual(out.count("Mirah"), 1)
         html = outlook.to_html(out)
         self.assertIn("<b>Mirah S</b><br>Business Development Manager<br><b>Voxel1 Construction Technologies</b><br>BIM · XIM · Vitals · Rebar Studio", html)  # the bold shows
-        self.assertNotIn("<img", html); self.assertNotIn("<a ", html)  # nothing else
+        self.assertIn('<a href="https://www.voxel1.com">www.voxel1.com</a>', html)  # the website is a link (sir, 1 Dec)
+        self.assertNotIn("<img", html); self.assertEqual(html.count("<a "), 1)  # nothing else: the website is the only link
         self.assertIn("<p>Dear Mr. Ravi,</p>", html)
         self.assertIn("font-size:11px;line-height:15px;color:#8a8a8f\">If this isn&#x27;t relevant, just reply STOP and we won&#x27;t email you again.</p>", html)  # a footnote (sir, 30 Nov)
         self.assertEqual(html.count("style="), 1)  # the footnote's look is the only styling
