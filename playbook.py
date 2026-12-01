@@ -916,7 +916,31 @@ def _claims_change(reply):
     return bool(_CLAIM.search(reply or ""))
 
 
+# "Approve all emails", "approve R1's emails", "approve the email to Raju" (sir, 1 Dec): done by the app itself, so the
+# answer never depends on the model choosing the action.
+_APPROVE = re.compile(r"^\s*(?:please\s+|ok(?:ay)?,?\s+|now\s+)*approve\s+(?:all\s+|the\s+|waiting\s+|of\s+)*(?:(?P<code>[a-z]\d{1,2})(?:'s)?\s+)?"
+                      r"(?:waiting\s+)?e-?mails?(?:\s+(?:on|for|of|in)\s+(?P<code2>[a-z]\d{1,2})\b)?(?:\s+(?:to|for)\s+(?P<who>[^.?!]{2,60}))?[\s.!]*$", re.I)
+
+
 def chat(db, run, payload, waiting, ask=ask_gemini):
+    text0 = str(payload.get("text") or "").strip() if isinstance(payload, dict) and not payload.get("files") else ""
+    m = _APPROVE.match(text0)
+    if m:
+        codes = {p["code"] for p in plays(db, run)}
+        code = (m.group("code") or m.group("code2") or "").upper()
+        if code and code not in codes:
+            m = None
+    if m:
+        run(db, "INSERT INTO agent_messages (role, text, created_at) VALUES ('you', ?, ?)", (text0, stamp()))
+        said = approve_emails(db, run, code, (m.group("who") or "").strip())
+        run(db, "INSERT INTO agent_messages (role, text, created_at) VALUES ('agent', ?, ?)", (said[:1].upper() + said[1:] + ".", stamp()))
+        out = snapshot(db, run)
+        out["open"] = {"screen": "emails_going", "play": "", "tab": "", "lead": ""}
+        return out
+    return _chat(db, run, payload, waiting, ask)
+
+
+def _chat(db, run, payload, waiting, ask=ask_gemini):
     text = payload.get("text") if isinstance(payload, dict) else None
     files = chat_files(payload) if isinstance(payload, dict) else []
     where = {k: str(v)[:80] for k, v in (payload.get("where") or {}).items() if k in ("screen", "play", "tab", "lead")} if isinstance(payload, dict) and isinstance(payload.get("where"), dict) else {}
@@ -1691,7 +1715,9 @@ def approve_emails(db, run, code="", who=""):
     if who:
         sql += " AND (LOWER(l.contact_name) LIKE ? OR LOWER(l.company) LIKE ?)"; args += [f"%{who.lower()}%"] * 2
     rows = [dict(r) for r in run(db, sql, tuple(args)).fetchall()]
-    busy = {r["item_id"] for r in run(db, "SELECT item_id FROM pb_rewrite WHERE state='queued'").fetchall()}
+    # Only an edit asked for in the last 30 minutes holds a draft back; a stuck one never blocks approving.
+    recent = (datetime.now(__import__("datetime").timezone.utc) - timedelta(minutes=30)).isoformat()
+    busy = {r["item_id"] for r in run(db, "SELECT item_id FROM pb_rewrite WHERE state='queued' AND at>=?", (recent,)).fetchall()}
     import growth
     approved, waiting, failed = 0, 0, 0
     for r in rows:

@@ -88,13 +88,24 @@ class SubjectLabTest(unittest.TestCase):
         # Sir, 1 Dec: "Approve all emails". A draft still being changed as he asked waits.
         _, a = self.lead_with_draft("a1")
         _, b = self.lead_with_draft("b1")
-        self.run_sql("INSERT INTO pb_rewrite (item_id, state, error, at, instruction) VALUES (?, 'queued', '', '', 'x')", (b,))
+        _, c = self.lead_with_draft("c1")
+        self.run_sql("INSERT INTO pb_rewrite (item_id, state, error, at, instruction) VALUES (?, 'queued', '', ?, 'x')", (b, subject_lab.stamp()))
+        self.run_sql("INSERT INTO pb_rewrite (item_id, state, error, at, instruction) VALUES (?, 'queued', '', '2026-01-01T00:00:00+00:00', 'stuck')", (c,))
         with closing(server.connect()) as db, db:
             said = playbook._apply(db, server.run, [{"type": "approve_emails"}], set())
-        self.assertIn("approved 1 email", said[0])
+        self.assertIn("approved 2 emails", said[0])
         self.assertIn("1 still being changed", said[0])
-        states = {r["id"]: r["state"] for r in self.run_sql("SELECT id, state FROM growth_items WHERE id IN (?, ?)", (a, b))}
-        self.assertEqual(states, {a: "approved", b: "pending"})
+        states = {r["id"]: r["state"] for r in self.run_sql("SELECT id, state FROM growth_items WHERE id IN (?, ?, ?)", (a, b, c))}
+        self.assertEqual(states, {a: "approved", b: "pending", c: "approved"})  # an old stuck edit never blocks
+
+    def test_approve_all_emails_in_the_chat_works_without_the_model(self):
+        # Sir, 1 Dec: the model kept answering "I can't approve emails myself". The app does it from his words.
+        _, a = self.lead_with_draft("d1")
+        with closing(server.connect()) as db, db:
+            out = playbook.chat(db, server.run, {"text": "Approve all emails"}, [], ask=lambda *x: self.fail("the model was asked"))
+        self.assertEqual(self.run_sql("SELECT state FROM growth_items WHERE id=?", (a,))[0]["state"], "approved")
+        self.assertEqual(out["open"]["screen"], "emails_going")
+        self.assertTrue(self.run_sql("SELECT text FROM agent_messages WHERE role='agent' ORDER BY id DESC LIMIT 1")[0]["text"].startswith("Approved 1 email"))
 
     def test_every_waiting_draft_is_corrected_once_at_start(self):
         lead_id, item = self.lead_with_draft("w")
