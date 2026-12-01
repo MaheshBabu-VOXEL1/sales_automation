@@ -1995,8 +1995,7 @@ def owner_play(db, run, create=False):
                               "channels": "Email from you", "who": "The owner, MD, CEO or director of a company you chose",
                               "trigger": "A new project, a delay in the news, or their team talking to us"})
     run(db, "UPDATE plays SET kind='owner' WHERE code=?", (code,))
-    b = play_engine.briefs(db, run).get(code) or {}
-    play_engine.save_brief(db, run, code, {"roles": OWNER_ROLES, "countries": b.get("countries") or ["India"], "words": b.get("words") or ["construction"]})
+    play_engine._store(db, run, code, dict(play_engine.OWNER_BRIEF), "agent")
     return code
 
 

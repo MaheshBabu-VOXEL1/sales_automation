@@ -47,6 +47,7 @@ def init(db, run, identity):
         lead_id BIGINT NOT NULL, play TEXT NOT NULL, source TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', at TEXT NOT NULL,
         PRIMARY KEY (lead_id, play))""")
     run(db, "CREATE TABLE IF NOT EXISTS pb_post_play (post_id TEXT PRIMARY KEY, play TEXT NOT NULL)")
+    run(db, "CREATE TABLE IF NOT EXISTS pb_search_now (code TEXT PRIMARY KEY, at TEXT NOT NULL)")  # a play to search on the next round
     run(db, """CREATE TABLE IF NOT EXISTS pb_first_draft (
         lead_id BIGINT PRIMARY KEY, state TEXT NOT NULL, item_id BIGINT, error TEXT NOT NULL DEFAULT '', at TEXT NOT NULL)""")
 
@@ -88,6 +89,58 @@ def default_brief(play, service):
     roles = list(provider_search.DEFAULT_TITLES.get(service) or provider_search.DEFAULT_TITLES["icp"])[:4]
     return {"countries": countries[:4], "words": words[:5], "more_words": [], "leave_out": LEAVE_OUT[:3], "roles": roles,
             "size_min": 50, "size_max": 0, "topics": [], "by": "rules"}
+
+
+# Words that come from a play's name but describe no company (sir, 1 Dec: V1 searched "owners, named, accounts").
+GENERIC = {"owners", "owner", "named", "accounts", "account", "play", "plays", "leads", "lead", "companies", "company", "new", "test",
+           "the", "of", "and", "people", "contacts", "targets", "target", "team", "voxel1"}
+# The owner play: the owner, MD or CEO of property developers, found by name first and otherwise by this brief.
+OWNER_BRIEF = {"countries": ["India"], "words": ["real estate developer", "residential developer", "builders and developers"],
+               "more_words": ["real estate", "construction company", "infrastructure developer", "property developer"],
+               "leave_out": ["broker", "property portal", "interior design"], "roles": ["Managing Director", "CEO", "Founder", "Chairman", "Director"],
+               "size_min": 50, "size_max": 0, "topics": []}
+
+
+def junk(brief):
+    """True when a brief's company words say nothing about a company (they only repeat the play's name)."""
+    words = [w.strip().lower() for w in (brief or {}).get("words") or [] if str(w).strip()]
+    return not words or all(set(re.findall(r"[a-z0-9]+", w)) <= GENERIC for w in words)
+
+
+def fix_briefs(db, run):
+    """Briefs made of a play's own name are replaced: the owner play gets its real brief, any other play goes back to the
+    agent to write. A play whose brief changed searches again on the next round. Returns the plays changed."""
+    import playbook
+    owner = playbook.owner_play(db, run)
+    changed = []
+    for code, b in briefs(db, run).items():
+        if not junk(b):
+            continue
+        if code == owner:
+            _store(db, run, code, {**OWNER_BRIEF, "countries": b.get("countries") or OWNER_BRIEF["countries"]}, "agent")
+        else:
+            run(db, "UPDATE pb_play_search SET by_='rules' WHERE code=?", (code,))  # the agent writes it on its next round
+        run(db, "INSERT INTO pb_search_now (code, at) VALUES (?, ?) ON CONFLICT(code) DO NOTHING", (code, stamp()))
+        changed.append(code)
+    return changed
+
+
+def search_flagged(server):
+    """A play whose brief was just put right searches once now, not on its next turn."""
+    with closing(server.connect()) as db, db:
+        fix_briefs(db, server.run)
+        codes = [r["code"] for r in server.run(db, "SELECT code FROM pb_search_now ORDER BY at").fetchall()]
+        live = {p["code"] for p in _plays_raw(db, server.run) if p["status"] == "live"}
+        each = rotation(db, server.run)["each"]
+    done = 0
+    for code in codes[:1]:  # one a round: each search costs
+        with closing(server.connect()) as db, db:
+            server.run(db, "DELETE FROM pb_search_now WHERE code=?", (code,))
+            if code not in live or junk(briefs(db, server.run).get(code)):
+                continue  # not running, or its brief is still being written
+        search_play(server, code, each)
+        done += 1
+    return done
 
 
 def _brief_row(r):
@@ -177,7 +230,7 @@ def draft_briefs(server, ask=None, limit=3):
     ask = ask or playbook.ask_gemini
     with closing(server.connect()) as db, db:
         current = briefs(db, server.run)
-        todo = [p for p in _plays_raw(db, server.run) if current.get(p["code"], {}).get("by") == "rules"][:limit]
+        todo = [p for p in _plays_raw(db, server.run) if current.get(p["code"], {}).get("by") == "rules" or junk(current.get(p["code"]))][:limit]
     done = 0
     for p in todo:
         try:
@@ -196,7 +249,7 @@ def draft_briefs(server, ask=None, limit=3):
                 b["size_max"] = 0
             with closing(server.connect()) as db, db:
                 row = server.run(db, "SELECT by_ FROM pb_play_search WHERE code=?", (p["code"],)).fetchone()
-                if row and row["by_"] == "rules":  # you may have edited it meanwhile: yours wins
+                if row and (row["by_"] == "rules" or junk(current.get(p["code"]))) and not junk(b):  # you may have edited it meanwhile: yours wins
                     _store(db, server.run, p["code"], b, "agent")
                     done += 1
         except Exception as exc:
@@ -403,8 +456,23 @@ def search_play(server, code, want=None):
     accounts = [a for a in todo if a.strip().lower() not in empty][:want if is_owner else 2]
     for name in accounts:
         step(f"Named account: {name}", "account", {**base, "lookup_name": name, "keywords": "", "exclusions": ""}, 1, f"name:{code}")
+    if is_owner and not junk(b) and len(ids) < want:
+        # Sir, 1 Dec ("how do I get more leads into that play?"): when the named companies are done, V1 finds the owner, MD
+        # or CEO of property developers by its brief; each company found joins the named accounts (the team plays then
+        # look it up for their own job titles).
+        step("Owners at developers", "search", base, want - len(ids), f"play:{code}")
+        if len(ids) < want and b.get("more_words"):
+            step("Fallback keywords added: " + ", ".join(b["more_words"][:3]), "search",
+                 {**base, "keywords": ", ".join(b["more_words"]), "employee_min": "", "employee_max": ""}, want - len(ids), f"play:{code}:more")
+        with closing(server.connect()) as db, db:
+            for i in ids:
+                row = server.run(db, "SELECT company, city FROM leads WHERE id=?", (i,)).fetchone()
+                if row and row["company"]:
+                    try:
+                        playbook.account_action(db, server.run, code, {"add": row["company"], "city": row["city"] or "", "source": "lead"})
+                    except ValueError:
+                        pass  # the play's list is full
     if is_owner:
-        # The owner play only looks up the companies you named, by name; a search on its own words finds nobody (sir, 1 Dec).
         note = ""
         if not ids:
             waiting = [a for a in todo if a.strip().lower() in empty]
@@ -413,7 +481,7 @@ def search_play(server, code, want=None):
                     + ((f"Your only named account already has someone on {code}. " if len(play["accounts_raw"]) == 1 and done == 1 else
                         f"{done} of your {len(play['accounts_raw'])} named accounts already {'has' if done == 1 else 'have'} someone on {code}. ") if play["accounts_raw"] else "")
                     + (f"{', '.join(waiting[:3])} had nobody last time and are asked again after 14 days. " if waiting else "")
-                    + "Add more companies in Playbook › Named accounts.")
+                    + (f"No new owners at developers in {', '.join(b['countries'][:3])} either; the next search widens the words." if not junk(b) else ""))
             if warnings:
                 note += " The database reported: " + str(warnings[0])[:120]
         with closing(server.connect()) as db, db:

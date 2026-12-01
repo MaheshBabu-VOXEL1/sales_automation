@@ -147,11 +147,38 @@ class PlayEngineTest(unittest.TestCase):
         env = {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}
         with patch.dict(os.environ, env), patch.object(provider_search, "discover", discover), patch.object(lead_fit, "check", lambda *a: 0):
             out = play_engine.search_play(server, code, want=5)
-            self.assertEqual([c.get("lookup_name") for c in calls], ["VR Bharat", "Aparna"])  # by name only, no search on its own words
+            self.assertEqual([c.get("lookup_name") for c in calls][:2], ["VR Bharat", "Aparna"])  # named companies first
+            self.assertIn("real estate developer", calls[2]["keywords"])  # then owners at developers, never the play's own name
+            self.assertIn("Managing Director", calls[2]["titles"])
             self.assertIn("1 of your 3 named accounts already has someone", out["note"])
             again = play_engine.search_play(server, code, want=5)
-        self.assertEqual(len(calls), 2)  # nobody found 14 days ago: not asked again yet
+        self.assertNotIn("VR Bharat", [c.get("lookup_name") for c in calls[4:]])  # nobody found 14 days ago: not asked again yet
         self.assertIn("asked again after 14 days", again["note"])
+
+    def test_a_brief_made_of_the_plays_name_is_fixed_and_the_play_searches_at_once(self):
+        # Sir, 1 Dec: "How do I get more leads into that play?" V1 searched for "owners, named, accounts" and found nobody.
+        with closing(server.connect()) as db, db:
+            playbook.add_named_account(db, server.run, {"add": "Navanaami"})
+            code = playbook.owner_play(db, server.run)
+            playbook.set_status(db, server.run, code, "live")
+            play_engine._store(db, server.run, code, {**play_engine.OWNER_BRIEF, "words": ["owners", "named", "accounts"]}, "you")
+            nav = growth.add_company(db, server.run, {"service": "rebar", "company": "Navanaami", "contact_name": "Naveen G", "email": "n@nav.in"}, server.log_event)
+            play_engine.link(db, server.run, nav["id"], code, "account")
+            self.assertIn(code, play_engine.fix_briefs(db, server.run))
+            server.run(db, "DELETE FROM pb_search_now WHERE code<>?", (code,))
+            self.assertIn("real estate developer", play_engine.briefs(db, server.run)[code]["words"])
+        found = {**self.company(41), "company": "Aparna Constructions", "contact_title": "Managing Director"}
+        discover, calls = self.fake_discover([[found]])
+        env = {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}
+        with patch.dict(os.environ, env), patch.object(provider_search, "discover", discover), patch.object(lead_fit, "check", lambda *a: 0):
+            self.assertEqual(play_engine.search_flagged(server), 1)  # searched now, not on its next turn
+            self.assertEqual(play_engine.search_flagged(server), 0)  # once
+        self.assertIn("real estate developer", calls[0]["keywords"])
+        with closing(server.connect()) as db:
+            names = [a["name"] for a in playbook.named_accounts(db, server.run)]
+            listed = [x["company"] for x in playbook.play_links(db, server.run)["play_leads"][code]]
+        self.assertIn("Aparna Constructions", names)  # a company found joins the named accounts
+        self.assertIn("Aparna Constructions", listed)
 
     def test_named_accounts_are_looked_up_by_name_first(self):
         with closing(server.connect()) as db, db:
