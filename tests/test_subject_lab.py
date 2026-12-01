@@ -262,6 +262,13 @@ class SubjectLabTest(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["where_text"], "Riyadh")
 
+    def test_the_agent_writes_the_buyers_questions_for_aeo(self):
+        # Sir, 1 Dec: "AEO is not addressed at all" (the page waited for him to type questions).
+        ask = lambda text: {"questions": ["Which companies do rebar detailing for precast plants in India?", "Is Voxel1 good?", "short"]}
+        self.assertEqual(playbook.seed_questions(server, ask=ask), 1)  # Voxel1 and too-short ones are refused
+        rows = self.run_sql("SELECT text, play FROM pb_questions")
+        self.assertEqual(rows[0]["text"], "Which companies do rebar detailing for precast plants in India?")
+
     def test_the_agent_approves_emails_when_told(self):
         # Sir, 1 Dec: "Approve all emails". A draft still being changed as he asked waits.
         _, a = self.lead_with_draft("a1")
