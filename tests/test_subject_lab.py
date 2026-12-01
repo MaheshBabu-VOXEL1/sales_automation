@@ -147,6 +147,31 @@ class SubjectLabTest(unittest.TestCase):
         self.assertEqual(ev["starts_on"], "")  # an unclear date is left out, not a failure
         self.assertLessEqual(len(ev["note"]), 1000)
 
+    def test_subject_lines_come_from_the_email_and_each_email_opens_for_its_reader(self):
+        # Sir, 1 Dec: "Unrelated subject and everything is copy pasted email body".
+        import ai_draft
+        self.assertIn("ONE short opening line for this person", ai_draft.model_instruction({"subject": "Saving on structural steel", "body": "Dear X"}))
+        self.assertIn("ONE short opening line for this person", ai_draft.APPROVED)
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO pb_email_model (id, item_id, subject, body, at) VALUES (1, 0, 'Saving on structural steel', 'Bar Bending Schedules from a 3D model', '')")
+            play = next(p for p in playbook.plays(db, server.run) if p["code"] == self.code)
+        seen = []
+        subject_lab.top_up(server, play, ask=lambda text: seen.append(text) or {"variants": []})
+        self.assertIn("THE EMAIL these subjects go on", seen[0])
+        self.assertIn("Bar Bending Schedules from a 3D model", seen[0])
+        # The old lines are retired once; waiting first emails go back to the approved subject and are written again.
+        _, item = self.lead_with_draft("g")
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO pb_subject_variants (play, template, angle, hypothesis, status, created_at) VALUES (?, 'Tracking progress on {company} sites', 'a', 'h', 'active', ?)", (self.code, subject_lab.stamp()))
+            vid = subject_lab.variants(db, server.run, self.code)[-1]["id"]
+            server.run(db, "INSERT INTO pb_subject_use (item_id, variant_id, play, subject, at) VALUES (?, ?, ?, 'x', '')", (item, vid, self.code))
+            server.run(db, "UPDATE growth_items SET title='Tracking progress on Builder g sites' WHERE id=?", (item,))
+            server.run(db, "DELETE FROM pb_migrations WHERE key='grounded_subjects_and_openings'")
+        server.init_db()
+        self.assertEqual(self.run_sql("SELECT status FROM pb_subject_variants WHERE id=?", (vid,))[0]["status"], "dropped")
+        self.assertEqual(self.run_sql("SELECT title FROM growth_items WHERE id=?", (item,))[0]["title"], "Saving on structural steel")
+        self.assertEqual(self.run_sql("SELECT state FROM pb_rewrite WHERE item_id=?", (item,))[0]["state"], "queued")
+
     def test_the_agent_approves_emails_when_told(self):
         # Sir, 1 Dec: "Approve all emails". A draft still being changed as he asked waits.
         _, a = self.lead_with_draft("a1")

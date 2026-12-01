@@ -161,6 +161,23 @@ def init(db, run, identity):
             run(db, "INSERT INTO pb_migrations (key, at) VALUES ('sig_website_com', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         # Sir, 1 Dec: "website should look www.voxel1.com, not .ai". Any other stored value is set back to it. Runs once.
         run(db, "UPDATE playbook_rules SET value='www.voxel1.com', updated_at=? WHERE key='sig_website' AND value<>'www.voxel1.com'", (stamp(),))
+    if _has_column(db, run, "pb_subject_variants", "template") and _has_column(db, run, "pb_rewrite", "instruction") and \
+            _has_column(db, run, "growth_items", "label") and \
+            run(db, "INSERT INTO pb_migrations (key, at) VALUES ('grounded_subjects_and_openings', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # Sir, 1 Dec: "Unrelated subject and everything is copy pasted email body". Every test line written from a play's card
+        # is retired (new ones are written from the email itself); waiting first emails go back to the approved subject until
+        # then, and are written again so each opens with a line for its reader. Approved and sent emails are left as they are.
+        model = email_model(db, run)
+        subject = (model or {}).get("subject") or "Saving on structural steel"
+        run(db, "UPDATE pb_subject_variants SET status='dropped', decided_at=?, note=? WHERE status IN ('active', 'leader')",
+            (stamp(), "Replaced: subject lines are now written from the email itself."))
+        pending = [r["id"] for r in run(db, """SELECT id FROM growth_items WHERE kind='outreach' AND channel='Email' AND label='First contact'
+                                               AND state='pending' AND body<>''""").fetchall()]
+        for item_id in pending:
+            run(db, "DELETE FROM pb_subject_use WHERE item_id=?", (item_id,))
+            run(db, "UPDATE growth_items SET title=? WHERE id=? AND state='pending'", (subject, item_id))
+            run(db, """INSERT INTO pb_rewrite (item_id, state, error, at, instruction) VALUES (?, 'queued', '', ?, '')
+                       ON CONFLICT(item_id) DO UPDATE SET state='queued', error='', at=excluded.at, instruction=''""", (item_id, stamp()))
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('mirah_sends_by_default', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         # Sir, 30 Nov: "I haven't assigned myself or my email to a play yet. Mirah is added. Let her send the email." Runs once.
         run(db, "UPDATE playbook_rules SET value='Mirah', updated_at=? WHERE key='default_sender' AND value=''", (stamp(),))
