@@ -363,6 +363,25 @@ def edit_play(db, run, code, payload):
     return row["code"]
 
 
+def _write_who(row):
+    """Who buys, for a draft started without it: written by the agent from the play's name, offer and named accounts; the
+    offering's buyer if the model is not reachable."""
+    import provider_search
+    rules = provider_search.ICP_RULES.get(OFFERING_SERVICE.get(row["offering"], ""), {})
+    try:
+        accounts = [a.get("name") if isinstance(a, dict) else str(a) for a in json.loads(row["accounts_json"] or "[]")][:10]
+    except (ValueError, TypeError, KeyError, IndexError):
+        accounts = []
+    try:
+        said = ask_gemini("Write who buys in this sales play: the job titles and the kind of company, in the play's market, one line "
+                          "under 30 words, no full stop. Return JSON {\"who\": str}.\n"
+                          + json.dumps({"play": row["name"], "offer": row["offer"], "offering_buyer": rules.get("who", ""), "named_accounts": accounts}, ensure_ascii=False))
+        who = re.sub(r"\s+", " ", str((said or {}).get("who") or "")).strip().rstrip(".")
+    except Exception:
+        who = ""
+    return (who or rules.get("who") or "Buyers of " + str(row["offering"] or "this offering"))[:400]
+
+
 def set_status(db, run, code, status, into=""):
     """draft -> live (you approve the plan), live <-> paused, or retired into another play (its leads move there)."""
     row = _play(db, run, code)
@@ -379,7 +398,7 @@ def set_status(db, run, code, status, into=""):
             run(db, "UPDATE pb_play_seller SET code=? WHERE code=? AND NOT EXISTS (SELECT 1 FROM pb_play_seller WHERE code=?)", (into, row["code"], into))
         run(db, "DELETE FROM pb_play_seller WHERE code=?", (row["code"],))
     elif status == "live" and row["status"] == "draft" and not (row["who"] if "who" in row.keys() else ""):
-        raise ValueError("Say who buys in this play before you start it (Edit the card).")
+        run(db, "UPDATE plays SET who=?, updated_at=? WHERE code=?", (_write_who(row), stamp(), row["code"]))  # the agent writes it (sir, 2 Dec)
     run(db, "UPDATE plays SET status=?, replaced_by=?, updated_at=? WHERE code=?", (status, into if status == "retired" else "", stamp(), row["code"]))
     return status
 

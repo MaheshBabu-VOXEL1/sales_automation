@@ -1287,8 +1287,7 @@ function pxStatusBox(p) {
   const main = p.status === "draft" ? `<button type="button" class="px-btn pri" data-act="px-status" data-code="${esc(p.code)}" data-status="live" data-busy="Starting…">Start this play</button>`
     : p.status === "paused" ? `<button type="button" class="px-btn pri" data-act="px-status" data-code="${esc(p.code)}" data-status="live" data-busy="…">Resume play</button>`
     : `<button type="button" class="px-btn" data-act="px-status" data-code="${esc(p.code)}" data-status="paused" data-busy="…">Pause play</button>`;
-  return `${p.status === "draft" ? `<p class="px-hint">A draft does not search, email or post. Write who buys, check the named accounts, then start it.</p>` : ""}
-    <div class="px-btns">${main}<button type="button" class="px-btn" data-act="px-retire" data-code="${esc(p.code)}">Retire</button></div>${ask}`;
+  return `<div class="px-btns">${main}<button type="button" class="px-btn" data-act="px-retire" data-code="${esc(p.code)}">Retire</button></div>${ask}`;
 }
 const PX_FIELDS = [["countries", "Geography"], ["words", "Industry keywords"], ["more_words", "Fallback keywords (used when the search runs dry)"], ["leave_out", "Exclusions"], ["roles", "Target job titles"]];
 function pxBriefEdit(p) {
@@ -1357,7 +1356,7 @@ function pxLeadsTab(p, st) {
     : `<button type="button" class="pb-addline" data-act="acc-add" data-code="${esc(p.code)}">+ Add a company</button>`;
   const rows = leadRowsAnywhere(leads);
   const named = p.kind === "owner" || p.accounts.length
-    ? `<div class="px-card" id="px-sec-acc"><div class="px-phase" style="margin:0">Target accounts · ${p.accounts.length}</div><p class="px-hint">${p.kind === "owner" ? "The companies you chose. The owner of each is looked up by name first, on this play's turn." : "Companies you chose for this play. Each is looked up by name first, on the play's turn."}</p><div class="acc-list">${acc}</div>${p.kind === "owner" ? addForm : ""}</div>`
+    ? `<div class="px-card" id="px-sec-acc"><div class="px-phase" style="margin:0">Target accounts · ${p.accounts.length}</div><div class="acc-list">${acc}</div>${p.kind === "owner" ? addForm : ""}</div>`
     : `<div class="px-card" id="px-sec-acc"><div class="px-phase" style="margin:0">Target accounts</div><p class="px-hint">None chosen for this play. It also looks up your named accounts (Playbook › Named accounts) for its job titles.</p></div>`;
   const jump = `<nav class="px-jump" aria-label="Sections">${[["acc", "Accounts"], ["leads", "Leads"], ["runs", "Searches"]].map(([id, label]) => `<button type="button" data-act="px-jump" data-to="px-sec-${id}">${label}</button>`).join("")}</nav>`;
   return `${jump}${named}
