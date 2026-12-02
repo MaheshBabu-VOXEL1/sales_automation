@@ -426,6 +426,7 @@ def month_key() -> str:
 
 SEARCH_FLOOR = 3000  # company searches a month at least
 APOLLO_PLAN = 2500  # Apollo Basic, paid 1 Dec: about 2,500 credits a month; the app's request count is never below credits used
+GEMINI_FLOOR = 15000  # flash-lite, about $6 a month at this many (2 Dec: 1,200 ran out on the 2nd and stopped drafts and events)
 BRAVE_PLAN = 1000  # Brave Search, $5 a month (sir, 2 Dec): $5 per 1,000 requests
 
 
@@ -436,6 +437,8 @@ def budget_limits() -> dict:
         limits[key] = int(value) if value.isdigit() else 0
     if limits.get("apollo"):
         limits["apollo"] = max(limits["apollo"], APOLLO_PLAN)
+    if limits.get("gemini"):
+        limits["gemini"] = max(limits["gemini"], GEMINI_FLOOR)
     if limits.get("brave"):
         limits["brave"] = BRAVE_PLAN
     if limits.get("searches"):

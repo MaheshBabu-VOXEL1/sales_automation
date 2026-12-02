@@ -161,6 +161,8 @@ def blockers(db, run):
         left = st["limits"].get("apollo", 0) - st["used"].get("apollo", 0) - st["held"].get("apollo", 0)
         if os.environ.get("APOLLO_API_KEY") and left < provider_search.estimate_requests(want=1)["apollo"]:
             out.append("Apollo requests used up this month")
+        if os.environ.get("GEMINI_API_KEY") and st["limits"].get("gemini") and st["used"].get("gemini", 0) + st["held"].get("gemini", 0) >= st["limits"]["gemini"]:
+            out.append("Gemini used up this month · no drafts or new leads")
         brave_left = st["limits"].get("brave", 0) - st["used"].get("brave", 0) - st["held"].get("brave", 0)
         if os.environ.get("BRAVE_SEARCH_API_KEY") and st["limits"].get("brave") and brave_left < 1:
             out.append("Brave $5 used up this month · no new leads until the 1st")  # sir, 2 Dec: keep $5, say if it blocks

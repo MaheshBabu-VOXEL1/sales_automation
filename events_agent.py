@@ -60,6 +60,13 @@ def find(server, search=None, ask=None, now=None):
             _result(db, server.run, "Web search is not connected")
             return 0
         queries = _queries(db, server.run)[:QUERIES]
+        if ask is None and hasattr(server, "budget_status"):
+            st = server.budget_status(db, {"apollo": 0, "brave": 0, "gemini": 0})
+            if st["limits"].get("gemini", 0) - st["used"].get("gemini", 0) - st["held"].get("gemini", 0) < len(queries):
+                # No Brave spent when Gemini cannot read the results; tried again next round.
+                server.run(db, "DELETE FROM pb_ticks WHERE name='event_finder'")
+                _result(db, server.run, "Waiting for Gemini allowance")
+                return 0
         known = {re.sub(r"\W+", "", str(r["name"]).lower()) for r in server.run(db, "SELECT name FROM pb_events").fetchall()}
     today, until = now.date().isoformat(), (now + timedelta(days=AHEAD_DAYS)).date().isoformat()
     added, meter, run_id = 0, provider_search.Meter(), None

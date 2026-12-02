@@ -262,7 +262,15 @@ def draft_briefs(server, ask=None, limit=3):
     ask = ask or playbook.ask_gemini
     with closing(server.connect()) as db, db:
         current = briefs(db, server.run)
-        todo = [p for p in _plays_raw(db, server.run) if current.get(p["code"], {}).get("by") in ("rules", "empty") or junk(current.get(p["code"]))][:limit]
+        todo = [p for p in _plays_raw(db, server.run) if current.get(p["code"], {}).get("by") in ("rules", "empty") or junk(current.get(p["code"]))]
+        # One try per play every 6 hours: an answer that cannot be used is not asked for again every minute (2 Dec: 512
+        # Gemini requests in two days went on this).
+        since = (datetime.now(timezone.utc) - timedelta(hours=6)).isoformat()
+        tried = {r["name"][6:] for r in server.run(db, "SELECT name FROM pb_ticks WHERE name LIKE 'brief:%' AND last>?", (since,)).fetchall()}
+        todo = [p for p in todo if p["code"] not in tried][:limit]
+        for p in todo:
+            server.run(db, "DELETE FROM pb_ticks WHERE name=?", ("brief:" + p["code"],))
+            server.run(db, "INSERT INTO pb_ticks (name, last) VALUES (?, ?)", ("brief:" + p["code"], stamp()))
     done = 0
     for p in todo:
         try:
@@ -281,7 +289,7 @@ def draft_briefs(server, ask=None, limit=3):
                 b["size_max"] = 0
             with closing(server.connect()) as db, db:
                 row = server.run(db, "SELECT by_ FROM pb_play_search WHERE code=?", (p["code"],)).fetchone()
-                if row and (row["by_"] == "rules" or junk(current.get(p["code"]))) and not junk(b):  # you may have edited it meanwhile: yours wins
+                if row and (row["by_"] in ("rules", "empty") or junk(current.get(p["code"]))) and not junk(b):  # you may have edited it meanwhile: yours wins
                     _store(db, server.run, p["code"], b, "agent")
                     done += 1
         except Exception as exc:

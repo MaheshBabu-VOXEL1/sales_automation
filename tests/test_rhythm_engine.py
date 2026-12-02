@@ -22,9 +22,9 @@ OUTPUT = {"title": "BIM planning discussion", "body": "Review the recorded requi
 class RhythmEngineTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        floor = patch.object(server, "SEARCH_FLOOR", 0)
-        floor.start()
-        self.addCleanup(floor.stop)
+        for floor in (patch.object(server, "SEARCH_FLOOR", 0), patch.object(server, "GEMINI_FLOOR", 0)):
+            floor.start()
+            self.addCleanup(floor.stop)
         env = {"GEMINI_API_KEY": "test", "BRAVE_SEARCH_API_KEY": "test", "BRAVE_SEARCH_STORAGE_ALLOWED": "1",
                "VOXEL1_MONTHLY_GEMINI_REQUESTS": "200", "VOXEL1_MONTHLY_BRAVE_REQUESTS": "100",
                "VOXEL1_MONTHLY_APOLLO_REQUESTS": "100", "VOXEL1_MONTHLY_SEARCH_LIMIT": "20"}

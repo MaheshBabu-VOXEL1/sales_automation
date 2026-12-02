@@ -83,6 +83,15 @@ class AutonomyTest(unittest.TestCase):
             self.assertIn(code, play_engine.fix_briefs(db, server.run))
             b = play_engine.briefs(db, server.run)[code]
         self.assertEqual(b["by"], "empty")
+        asked = []
+        answer = {"countries": ["India"], "words": ["precast plant", "hollow core"], "roles": ["Plant head"]}
+        with patch.dict(os.environ, {"VOXEL1_MONTHLY_GEMINI_REQUESTS": "100"}):
+            play_engine.draft_briefs(server, ask=lambda prompt: asked.append(1) or answer, limit=100)
+            first = len(asked)
+            play_engine.draft_briefs(server, ask=lambda prompt: asked.append(1) or answer, limit=100)
+        with closing(server.connect()) as db, db:
+            self.assertEqual(play_engine.briefs(db, server.run)[code]["by"], "agent")  # the new words are kept
+        self.assertEqual(len(asked), first)  # not asked again within 6 hours
         self.assertIn("found nobody", play_engine.brief_prompt({"code": code, "name": "x", "offer": "y", "offering": "Rebar Studio", "accounts_raw": []}, "rebar", b))
 
 
