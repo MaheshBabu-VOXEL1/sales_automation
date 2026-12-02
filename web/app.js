@@ -97,6 +97,7 @@ async function load() {
   S.growth = growth;
   SERVICES.forEach((s) => { S.icp[s.id] = boot.icp[s.id]; S.leads[s.id] = boot.leads[s.id] || []; });
   S.budget = providerMode() ? boot.budget : null;
+  S.usage = boot.budget || null;  // Apollo and Brave this month, for the overview (sir, 2 Dec)
   S.pb = boot.playbook || S.pb || null;
   S.leadStates = boot.lead_states || null;
   S.emailDay = boot.email_day || null;  // today: planned, sent, to go, short and why (email_plan.day)
@@ -2072,6 +2073,17 @@ function ovFromCards(title, cardsHtml) {
     // What the number counts, and the card's second line (sir, 1 Dec: "Leads 0" read as no leads; it was 0 to review).
     sub: [c.querySelector("small")?.textContent || "", c.querySelector(".pb-card-l")?.textContent || ""].filter(Boolean).join(" · ") })));
 }
+// Apollo and Brave requests this month against each plan (sir, 2 Dec).
+function ovUsage() {
+  const b = S.usage;
+  if (!b?.limits) return "";
+  const rows = [["apollo", "Apollo"], ["brave", "Brave"]].filter(([k]) => b.limits[k]).map(([k, label]) => {
+    const used = (b.used[k] || 0) + (b.held?.[k] || 0), lim = b.limits[k];
+    return `<div class="px-bar"><span class="px-bl"><b>${label}</b><small>of ${fmtN(lim)} this month</small></span>
+      <span class="px-bt"><i style="width:${used ? Math.max(3, Math.min(100, Math.round(100 * used / lim))) : 0}%"></i></span><span class="px-bv">${fmtN(used)}</span></div>`;
+  });
+  return rows.length ? `<div class="pb-sh"><h2>Search usage</h2></div><div class="pbx ov-dash"><div class="px-card">${rows.join("")}</div></div>` : "";
+}
 // Overview (sir, 30 Nov): one card per section in the standard layout, then each section's own cards below it.
 function overviewPage() {
   const o = outreachData(), posts = S.growth.own_posts || [], drafts = posts.filter((p) => p.state === "draft").length;
@@ -2090,7 +2102,7 @@ function overviewPage() {
   const part = (view, charts) => `<div class="pb-sh"><h2>${esc(SECTIONS.find(([id]) => id === view)[1])}</h2></div><div class="pbx ov-dash">${charts}</div>`;
   const blk = S.pb?.blockers || [];
   const needsYou = blk.length ? `<div class="em-day needs-you"><p class="em-day-n"><b>Needs you · ${blk.length}</b></p>${blk.map((b) => `<p class="ny-line">${esc(b)}</p>`).join("")}</div>` : "";
-  return `<div class="pb pb-master ov">${needsYou}<div class="pb-cards">${cards}</div>
+  return `<div class="pb pb-master ov">${needsYou}<div class="pb-cards">${cards}</div>${ovUsage()}
     ${part("playbook", ovFromCards("", playbookCards()))}${part("emails", ovFromCards("", outreachCards(o)))}${part("content", ovFromCards("", postsCards() + perfCard(false)))}${part("clients", ovFromCards("", clientsCards()))}${part("visibility", ovFromCards("", visibilityCards(true)))}${part("events", ovFromCards("", eventsCards()))}</div>`;
 }
 function emailsPage() {
