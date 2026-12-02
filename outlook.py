@@ -37,7 +37,8 @@ def init(db, run):
         attempted_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
     # Which mailbox: 1 is the main mailbox; a seller's is sellers.ACCOUNT_BASE + their id (sir, 28 Nov).
     for table, column, kind in (("outlook_queue", "sender", "BIGINT NOT NULL DEFAULT 1"), ("outlook_states", "account", "BIGINT NOT NULL DEFAULT 1"),
-                                ("outlook_queue", "graph_id", "TEXT NOT NULL DEFAULT ''"), ("outlook_queue", "conversation_id", "TEXT NOT NULL DEFAULT ''")):
+                                ("outlook_queue", "graph_id", "TEXT NOT NULL DEFAULT ''"), ("outlook_queue", "conversation_id", "TEXT NOT NULL DEFAULT ''"),
+                                ("outlook_account", "auth_error", "TEXT NOT NULL DEFAULT ''")):
         if os.environ.get("DATABASE_URL"):
             run(db, f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {kind}")
         elif column not in [c[1] for c in run(db, f"PRAGMA table_info({table})").fetchall()]:
@@ -100,8 +101,16 @@ def http(url, *, form=None, token=None, data=None, method=None, extra=None):
             content = response.read()
             return response.status, json.loads(content) if content else {}
     except urllib.error.HTTPError as exc:
-        # Never expose provider responses containing credentials, codes, or messages.
-        raise ValueError(f"Microsoft request failed (HTTP {exc.code}). Check account permissions and reconnect if needed.") from None
+        # Never expose provider responses containing credentials, codes, or messages; only Microsoft's error name and code.
+        code = ""
+        try:
+            data = json.loads(exc.read() or b"{}")
+            name = re.sub(r"[^a-z_]", "", str(data.get("error") if isinstance(data.get("error"), str) else (data.get("error") or {}).get("code", "")).lower())[:40]
+            nums = [str(n) for n in (data.get("error_codes") or []) if str(n).isdigit()][:2]
+            code = ", ".join([name] + [f"AADSTS{n}" for n in nums] if name else [f"AADSTS{n}" for n in nums])
+        except Exception:
+            pass
+        raise ValueError(f"Microsoft request failed (HTTP {exc.code}{': ' + code if code else ''}). Check account permissions and reconnect if needed.") from None
     except (OSError, ValueError):
         raise RuntimeError("Microsoft response was unavailable. Check Sent Items before retrying a send.") from None
 
@@ -145,8 +154,12 @@ def callback(api, query, browser):
     tokens["expires_at"] = time.time() + int(tokens.get("expires_in", 3600))
     encrypted = cipher().encrypt(json.dumps(tokens).encode()).decode()
     with LOCK, closing(api.connect()) as db, db:
-        api.run(db, """INSERT INTO outlook_account (id, email, tokens, tested) VALUES (?, ?, ?, 0)
-            ON CONFLICT(id) DO UPDATE SET email=excluded.email, tokens=excluded.tokens, tested=0""", (account, email, encrypted))
+        reconnect = api.run(db, "SELECT tested FROM outlook_account WHERE id=? AND email=?", (account, email)).fetchone()
+        # Signing the same mailbox in again keeps its tested state, so emails held by an expired sign-in go out at once.
+        api.run(db, """INSERT INTO outlook_account (id, email, tokens, tested) VALUES (?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET email=excluded.email, tokens=excluded.tokens, tested=excluded.tested, auth_error=''""",
+                (account, email, encrypted, int(bool(reconnect and reconnect["tested"]))))
+        api.run(db, "UPDATE outlook_queue SET result='' WHERE sender=? AND state='queued'", (account,))
         growth.event(db, api.run, "global", None, None, "outlook_connected", {"sender": email})
 
 
@@ -163,13 +176,19 @@ def access_token(api, account=1):
         except Exception:
             raise ValueError("Stored Outlook connection cannot be decrypted. Restore its encryption key or reconnect.") from None
         if tokens.get("expires_at", 0) < time.time() + 90:
-            _, fresh = http(settings() + "/token", form={"client_id": os.environ["OUTLOOK_CLIENT_ID"],
-                "client_secret": os.environ["OUTLOOK_CLIENT_SECRET"], "grant_type": "refresh_token",
-                "refresh_token": tokens["refresh_token"], "scope": scopes})
+            try:
+                _, fresh = http(settings() + "/token", form={"client_id": os.environ["OUTLOOK_CLIENT_ID"],
+                    "client_secret": os.environ["OUTLOOK_CLIENT_SECRET"], "grant_type": "refresh_token",
+                    "refresh_token": tokens["refresh_token"], "scope": scopes})
+            except ValueError as exc:
+                # Sir, 1 Dec: Mirah's renewal failed after a password change and nothing said so. It shows on her card now.
+                with closing(api.connect()) as db, db:
+                    api.run(db, "UPDATE outlook_account SET auth_error=? WHERE id=?", (str(exc)[:300], int(account)))
+                raise
             tokens.update(fresh)
             tokens["expires_at"] = time.time() + int(fresh.get("expires_in", 3600))
             with closing(api.connect()) as db, db:
-                api.run(db, "UPDATE outlook_account SET tokens=? WHERE id=?", (cipher().encrypt(json.dumps(tokens).encode()).decode(), int(account)))
+                api.run(db, "UPDATE outlook_account SET tokens=?, auth_error='' WHERE id=?", (cipher().encrypt(json.dumps(tokens).encode()).decode(), int(account)))
         return tokens["access_token"]
 
 
@@ -189,8 +208,12 @@ def queue(api, payload):
         item = api.run(db, "SELECT * FROM growth_items WHERE id=?", (payload.get("item_id"),)).fetchone()
         # Lead emails go from the lead's seller's mailbox (sir, 28 Nov); client updates and leads with no seller from the main one.
         import sellers
-        seller = sellers.seller_for_lead(db, api.run, item["lead_id"]) if item and item["lead_id"] is not None else None
-        account = sellers.account_of(seller["id"]) if seller else 1
+        seller = sellers.seller_for_lead(db, api.run, item["lead_id"]) if item and item["lead_id"] is not None else sellers.default_seller(db, api.run)
+        if not seller:
+            # Sir, 1 Dec: "I'm not sending anything from my email": nothing automated goes from the main mailbox.
+            raise ValueError("No one from the sales team sends this email. Give its play to someone on the Sales team, or set "
+                             "Rules › Signature › Who sends when no one is set. Nothing goes from your own mailbox.")
+        account = sellers.account_of(seller["id"])
         row = api.run(db, "SELECT tested FROM outlook_account WHERE id=?", (account,)).fetchone()
         if seller and seller["state"] != "ready":
             raise ValueError(seller["name"] + "'s mailbox is " + ("warming up" if seller["state"] == "warming" else "paused") + ". The email waits until it is ready.")
@@ -234,32 +257,53 @@ def queue(api, payload):
     return {"message": "Queued for 09:00–17:00 weekdays in the recipient's timezone. Pause controls apply."}
 
 
-def with_signature(db, run, body, seller=None):
-    """The signature from Rules goes under every email (who it is from), once; a seller's email carries theirs."""
-    if seller:
-        import sellers
-        sig = sellers.signature(seller)
+def with_signature(db, run, body, seller=None, sig=None):
+    """The signature goes under "Kind regards," in every email, once: the seller's, or yours for the main mailbox.
+    `sig` may be given when it was already built (the previews build each seller's once)."""
+    import playbook
+    sig = playbook.signature_block(db, run, seller) if sig is None else sig
+    if sig:
         if sig in body:
             return body
         # The signature goes under "Kind regards," and above the opt-out line, with the seller's name once
-        # (sir, 29 Nov: name, phone, email and website; no image).
-        head, mark, tail = body.partition("If you would rather not hear from us")
+        # (sir, 29 Nov: name, phone, email and website; no image). An old opt-out line becomes the short one (30 Nov).
+        import ai_draft
+        body = ai_draft.OPT_OUT_OLD.sub(ai_draft.OPT_OUT, body)
+        head, mark, tail = body.partition(ai_draft.OPT_OUT)
         lines = head.rstrip().split("\n")
         closes = [i for i, x in enumerate(lines) if x.strip().lower().rstrip(",") in ("kind regards", "best regards", "regards")]
         if closes:
             lines = lines[:closes[-1] + 1]  # whatever the writer put under "Kind regards," is replaced by the real signature
-        if lines and lines[-1].strip().rstrip(",") in (seller["name"], seller["name"].split()[0], "The Voxel1 team"):
+        names = {"The Voxel1 team"} | ({seller["name"], seller["name"].split()[0]} if seller and seller.get("name") else set())
+        if lines and lines[-1].strip().rstrip(",") in names:
             lines.pop()
         head = "\n".join(lines).rstrip()
         joined = head + ("\n" if head.endswith(",") else "\n\n") + sig
         return joined + ("\n\n" + mark + tail if mark else "")
-    try:
-        import playbook
-        on, footer = playbook.rule(db, run, "footer")
-        footer = footer.strip() if on else ""
-    except Exception:
-        footer = ""
-    return body if not footer or footer in body else f"{body.rstrip()}\n\n{footer}"
+    import ai_draft
+    return ai_draft.OPT_OUT_OLD.sub(ai_draft.OPT_OUT, body)
+
+
+def to_html(text):
+    """The email as simple HTML (sir, 30 Nov: the name and company in bold): paragraphs and line breaks as written, **...**
+    in bold, the signature's website as a link (1 Dec), nothing else: no images, colours or fonts, so it still reads and
+    lands like a plain email."""
+    import html
+    import re as _re
+    paras = [p for p in str(text or "").replace("\r", "").split("\n\n")]
+    out = []
+    import ai_draft
+    for p in paras:
+        safe = html.escape(p).replace("\n", "<br>")
+        if p.strip() == ai_draft.OPT_OUT:
+            # A footnote (sir, 30 Nov): set apart by a thin line, small and grey; the only styling in the email.
+            out.append(f'<p style="margin:22px 0 0;padding-top:10px;border-top:1px solid #e4e4e7;font-size:11px;line-height:15px;color:#8a8a8f">{safe}</p>')
+            continue
+        line = _re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", safe)
+        # The website in the signature is a real link (sir, 1 Dec: "www.voxel1.com is not turning blue as a URL").
+        line = _re.sub(r"(?<![\w/@.])(www\.[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})(?![\w.])", r'<a href="https://\1">\1</a>', line, flags=_re.I)
+        out.append("<p>" + line + "</p>")
+    return "<html><body>" + "".join(out) + "</body></html>"
 
 
 def sending_rules(api):
@@ -288,7 +332,7 @@ def paused_play(api, job):
 
 def send(token, recipient, subject, body):
     code, _ = http("https://graph.microsoft.com/v1.0/me/sendMail", token=token, data={"message": {
-        "subject": subject, "body": {"contentType": "Text", "content": body},
+        "subject": subject, "body": {"contentType": "HTML", "content": to_html(body)},
         "toRecipients": [{"emailAddress": {"address": recipient}}]}, "saveToSentItems": True})
     if code != 202:
         raise RuntimeError("Microsoft did not acknowledge the send. Check Sent Items before retrying.")
@@ -299,15 +343,18 @@ GRAPH = "https://graph.microsoft.com/v1.0/me/messages"
 IMMUTABLE = {"Prefer": 'IdType="ImmutableId"'}  # ids that stay the same after the message moves to Sent Items
 
 
-def send_threaded(token, recipient, subject, body, reply_to=""):
+def send_threaded(token, recipient, subject, body, reply_to="", quote=False):
     """A seller's email: a follow-up goes as a reply to the first email, so the buyer sees one conversation.
     Returns (message id, conversation id) so replies can be matched to it."""
     if reply_to:
         _, draft = http(f"{GRAPH}/{urllib.parse.quote(reply_to)}/createReply", token=token, data={}, extra=IMMUTABLE)
+        content = to_html(body)
+        if quote:  # an answer to their message keeps it quoted underneath
+            content += str(((draft.get("body") or {}).get("content")) or "")
         http(f"{GRAPH}/{urllib.parse.quote(draft['id'])}", token=token, method="PATCH", extra=IMMUTABLE,
-             data={"body": {"contentType": "Text", "content": body}, "toRecipients": [{"emailAddress": {"address": recipient}}]})
+             data={"body": {"contentType": "HTML", "content": content}, "toRecipients": [{"emailAddress": {"address": recipient}}]})
     else:
-        _, draft = http(GRAPH, token=token, extra=IMMUTABLE, data={"subject": subject, "body": {"contentType": "Text", "content": body},
+        _, draft = http(GRAPH, token=token, extra=IMMUTABLE, data={"subject": subject, "body": {"contentType": "HTML", "content": to_html(body)},
                                                                     "toRecipients": [{"emailAddress": {"address": recipient}}]})
     code, _ = http(f"{GRAPH}/{urllib.parse.quote(draft['id'])}/send", token=token, data={}, extra=IMMUTABLE)
     if code != 202:
@@ -315,13 +362,58 @@ def send_threaded(token, recipient, subject, body, reply_to=""):
     return draft.get("id", ""), draft.get("conversationId", "")
 
 
+APPROVED_SUBJECT = "Saving on structural steel"
+
+
+def safe_subject(db, run, subject, lead=None):
+    """The subject as it may go out: the company name cut to how people say it, sentence case, and never a word the owner
+    ruled out (then the owner's approved subject is used, kept as a reply's "Re:" when it is one)."""
+    import subject_lab
+    company = ""
+    try:
+        company = (dict(lead) if lead is not None else {}).get("company") or ""
+    except (TypeError, ValueError):
+        company = ""
+    text = str(subject or "").strip()
+    reply = re.match(r"^\s*re:\s*", text, re.I)
+    core = text[reply.end():] if reply else text
+    core = subject_lab.clean(core, company)
+    if company:
+        # A long name written another way (e.g. "AFCONS Infrastructure Limited - A Shapoorji Pallonji Group Company").
+        short = subject_lab.short_company(company)
+        tail = company[len(short):] if company.lower().startswith(short.lower()) else ""
+        if tail.strip(" ,.-"):
+            core = core.replace(tail.strip(), "").replace(tail, "").strip(" ,.-") or core
+    if subject_lab.has_banned(core, subject_lab.banned(db, run)) or not core:
+        core = APPROVED_SUBJECT
+    return ("Re: " if reply else "") + core
+
+
+def _subject_ok(db, run, subject, lead_id):
+    lead = run(db, "SELECT company FROM leads WHERE id=?", (lead_id,)).fetchone()
+    return safe_subject(db, run, subject, lead) == str(subject or "").strip()
+
+
 def thread_of(db, run, job):
-    """The first email sent to the same person from the same mailbox: a follow-up replies to it."""
-    item = run(db, "SELECT lead_id FROM growth_items WHERE id=?", (job["item_id"],)).fetchone()
+    """The first email sent to the same person from the same mailbox: a follow-up replies to it. Our answer to their
+    reply replies to their message itself (it is in this seller's inbox)."""
+    item = run(db, "SELECT lead_id, label FROM growth_items WHERE id=?", (job["item_id"],)).fetchone()
     if not item or item["lead_id"] is None:
         return ""
-    row = run(db, """SELECT q.graph_id FROM outlook_queue q JOIN growth_items g ON g.id=q.item_id WHERE g.lead_id=? AND q.sender=? AND q.state='accepted'
+    if item["label"] == "Reply":
+        try:
+            row = run(db, """SELECT d.reply_id FROM pb_reply_draft d JOIN pb_replies r ON r.id=d.reply_id
+                             WHERE d.item_id=? AND ?=r.seller_id + 1000""", (job["item_id"], int(job["sender"]))).fetchone()
+        except Exception:
+            row = None
+        if row:
+            return row["reply_id"]
+    row = run(db, """SELECT q.graph_id, q.subject FROM outlook_queue q JOIN growth_items g ON g.id=q.item_id WHERE g.lead_id=? AND q.sender=? AND q.state='accepted'
                      AND q.graph_id<>'' ORDER BY q.attempted_at LIMIT 1""", (item["lead_id"], job["sender"])).fetchone()
+    if row and not _subject_ok(db, run, row["subject"], item["lead_id"]):
+        # The first email went with a subject that breaks the owner's rules (sir, 1 Dec: AFCONS): the follow-up starts a
+        # fresh email with a clean subject instead of repeating "RE: <that subject>" to the same person.
+        return ""
     return row["graph_id"] if row else ""
 
 
@@ -355,12 +447,33 @@ def recover(api):
         api.run(db, "UPDATE outlook_queue SET state='uncertain', result='Server restarted during submission. Check Sent Items; this email will not be retried automatically.' WHERE state='sending'")
 
 
+def _from_sellers_only(db, run):
+    """An email queued on the main mailbox before 1 Dec moves to the seller who now sends it; with nobody, it waits there and
+    is never sent from the main mailbox (sir, 1 Dec: "if anything goes from my email, it's by my choice and manually done")."""
+    import sellers
+    for job in [dict(r) for r in run(db, "SELECT q.id, g.lead_id FROM outlook_queue q LEFT JOIN growth_items g ON g.id=q.item_id "
+                                         "WHERE q.state='queued' AND q.sender=1").fetchall()]:
+        seller = sellers.seller_for_lead(db, run, job["lead_id"]) if job["lead_id"] is not None else sellers.default_seller(db, run)
+        if seller:
+            run(db, "UPDATE outlook_queue SET sender=?, result='' WHERE id=?", (sellers.account_of(seller["id"]), job["id"]))
+        else:
+            run(db, "UPDATE outlook_queue SET result=? WHERE id=?", ("Waiting: give its play to someone on the Sales team.", job["id"]))
+
+
+def gap_minutes(key):
+    """Minutes a mailbox waits before its next email: 3 to 6, varied, the way a person sends (sir, 1 Dec: a burst of
+    emails in the same minute looks like a campaign to spam filters)."""
+    return 3 + int(hashlib.sha256(str(key).encode()).hexdigest(), 16) % 4
+
+
 def tick(api, instant=None):
     require_private(api)
     instant = instant or datetime.now(timezone.utc)
-    with closing(api.connect()) as db:
+    with closing(api.connect()) as db, db:
+        _from_sellers_only(db, api.run)
         tested = {r["id"] for r in api.run(db, "SELECT id FROM outlook_account WHERE tested=1").fetchall()}
-        jobs = [dict(r) for r in api.run(db, "SELECT * FROM outlook_queue WHERE state='queued' ORDER BY created_at") if int(r["sender"] or 1) in tested]
+        jobs = [dict(r) for r in api.run(db, "SELECT * FROM outlook_queue WHERE state='queued' AND sender<>1 ORDER BY created_at")
+                if int(r["sender"] or 1) in tested]
     if not jobs:
         return
     sr = sending_rules(api)
@@ -378,7 +491,10 @@ def tick(api, instant=None):
             token = access_token(api, sender)
         except (ValueError, RuntimeError):
             with closing(api.connect()) as db, db:
-                api.run(db, "UPDATE outlook_queue SET result='Outlook authorization needs attention. Reconnect and test the mailbox.' WHERE state='queued' AND sender=?", (sender,))
+                import sellers as _s
+                who = (_s.get(db, api.run, _s.seller_of_account(sender)) or {}).get("name", "This mailbox") if sender != 1 else "The main mailbox"
+                api.run(db, "UPDATE outlook_queue SET result=? WHERE state='queued' AND sender=?",
+                        (f"Waits: {who}'s Outlook sign-in has expired; it goes out as soon as {who.split()[0]} signs in again", sender))
             continue
         with LOCK, closing(api.connect()) as db, db:
             if growth.is_paused(db, api.run, job["service"]):
@@ -392,6 +508,20 @@ def tick(api, instant=None):
                 lead = {"email": client["email"], "review_decision": "active", "status": "client"} if client else None
             if not item or item["state"] != "approved" or item["revision"] != job["revision"] or not lead or lead["email"] != job["recipient"] or lead["review_decision"] != "active" or lead["status"] == "not_interested":
                 api.run(db, "UPDATE outlook_queue SET state='cancelled', result='Draft or lead changed; review and queue again.' WHERE id=? AND state='queued'", (job["id"],))
+                continue
+            # One person, one conversation (sir, 1 Dec: "the same lead will not receive two different emails from us"): the
+            # address is checked, not only the lead, since one person can be saved twice (two offerings, a manual add).
+            # A second first email to an address we already wrote to is never sent, nor anything to an address that said stop.
+            blocked = None
+            if item["lead_id"] is not None:
+                if api.run(db, "SELECT 1 FROM leads WHERE LOWER(TRIM(email))=LOWER(TRIM(?)) AND status='not_interested' LIMIT 1", (job["recipient"],)).fetchone():
+                    blocked = "Not sent: this person asked not to be emailed."
+                elif item["label"] == "First contact" and api.run(db, """SELECT 1 FROM outlook_queue q JOIN growth_items g ON g.id=q.item_id
+                        WHERE LOWER(TRIM(q.recipient))=LOWER(TRIM(?)) AND q.id<>? AND g.id<>? AND q.state IN ('accepted', 'sending', 'uncertain') LIMIT 1""",
+                        (job["recipient"], job["id"], item["id"])).fetchone():
+                    blocked = "Not sent: this person already had an email from us."
+            if blocked:
+                api.run(db, "UPDATE outlook_queue SET state='cancelled', result=? WHERE id=? AND state='queued'", (blocked, job["id"]))
                 continue
             # One company hears from us at most once a week across all plays (sir, 29 Nov): an email to another person at
             # the same company waits. Follow-ups to the same person are not held back.
@@ -414,9 +544,28 @@ def tick(api, instant=None):
                 seller = sellers.get(db, api.run, sellers.seller_of_account(sender))
                 if not seller or sellers.sent_today(db, api.run, seller["id"], day) >= sellers.cap_today(seller, instant.date()):
                     continue
+                last = api.run(db, "SELECT MAX(attempted_at) AS t FROM outlook_queue WHERE sender=? AND attempted_at IS NOT NULL AND attempted_at<>''", (sender,)).fetchone()["t"]
+                try:
+                    if last and datetime.fromisoformat(str(last).replace("Z", "+00:00")) > instant - timedelta(minutes=gap_minutes(job["id"])):
+                        continue  # this mailbox sent a moment ago: the next email waits a few minutes
+                except ValueError:
+                    pass
             claimed = api.run(db, "UPDATE outlook_queue SET state='sending', attempted_at=? WHERE id=? AND state='queued' RETURNING id", (instant.isoformat(), job["id"])).fetchone()
             if not claimed:
                 continue
+            # The signature and opt-out line as they are now, not as they were when it was queued (sir, 30 Nov: a queued
+            # email still had the old signature). The approved wording itself is unchanged.
+            import sellers as _sellers
+            fresh = with_signature(db, api.run, item["body"], _sellers.get(db, api.run, _sellers.seller_of_account(sender)) if sender != 1 else None)
+            if fresh != job["body"]:
+                api.run(db, "UPDATE outlook_queue SET body=? WHERE id=?", (fresh, job["id"]))
+                job["body"] = fresh
+            # The last check before anything leaves (sir, 1 Dec: "a shit subject went to a very important potential
+            # client"): whoever wrote it, the subject goes with the company as people say it and without a word you ruled out.
+            subject = safe_subject(db, api.run, job["subject"], lead)
+            if subject != job["subject"]:
+                api.run(db, "UPDATE outlook_queue SET subject=? WHERE id=?", (subject, job["id"]))
+                job["subject"] = subject
         ids = ("", "")
         try:
             if sender == 1:
@@ -424,7 +573,9 @@ def tick(api, instant=None):
             else:
                 with closing(api.connect()) as db:
                     reply_to = thread_of(db, api.run, job)
-                ids = send_threaded(token, job["recipient"], job["subject"], job["body"], reply_to)
+                if not reply_to and str(job["subject"]).lower().startswith("re:") and item["label"] in ("Follow-up", "Last follow-up"):
+                    job["subject"] = job["subject"][3:].strip()  # a fresh email, not a reply: no "Re:"
+                ids = send_threaded(token, job["recipient"], job["subject"], job["body"], reply_to, quote=item["label"] == "Reply")
         except Exception:
             with closing(api.connect()) as db, db:
                 api.run(db, "UPDATE outlook_queue SET state='uncertain', result='Submission failed or outcome unknown. Check Sent Items; no automatic retry.' WHERE id=?", (job["id"],))

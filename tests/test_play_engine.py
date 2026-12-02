@@ -131,6 +131,55 @@ class PlayEngineTest(unittest.TestCase):
         self.assertEqual(out["found"], 0)
         self.assertIn("Singapore", out["note"])
 
+    def test_the_owner_play_only_looks_up_named_accounts(self):
+        # Sir, 1 Dec: V1's Search now found nothing; it searched its own name's words and skipped companies whose
+        # only person he had rejected.
+        with closing(server.connect()) as db, db:
+            for name in ("Navanaami", "VR Bharat", "Aparna"):
+                playbook.add_named_account(db, server.run, {"add": name})
+            code = playbook.owner_play(db, server.run)
+            nav = growth.add_company(db, server.run, {"service": "rebar", "company": "Navanaami", "contact_name": "Naveen G", "email": "n@nav.in"}, server.log_event)
+            vr = growth.add_company(db, server.run, {"service": "rebar", "company": "VR Bharat", "contact_name": "L N", "email": "l@vr.in"}, server.log_event)
+            play_engine.link(db, server.run, nav["id"], code, "account")
+            play_engine.link(db, server.run, vr["id"], code, "account")
+            lead_fit.decide(db, server.run, {"person": lead_fit.person_key("VR Bharat", "L N"), "decision": "rejected"})
+        discover, calls = self.fake_discover([])
+        env = {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}
+        with patch.dict(os.environ, env), patch.object(provider_search, "discover", discover), patch.object(lead_fit, "check", lambda *a: 0):
+            out = play_engine.search_play(server, code, want=5)
+            self.assertEqual([c.get("lookup_name") for c in calls][:2], ["VR Bharat", "Aparna"])  # named companies first
+            self.assertIn("real estate developer", calls[2]["keywords"])  # then owners at developers, never the play's own name
+            self.assertIn("Managing Director", calls[2]["titles"])
+            self.assertIn("1 of your 3 named accounts already has someone", out["note"])
+            again = play_engine.search_play(server, code, want=5)
+        self.assertNotIn("VR Bharat", [c.get("lookup_name") for c in calls[4:]])  # nobody found 14 days ago: not asked again yet
+        self.assertIn("asked again after 14 days", again["note"])
+
+    def test_a_brief_made_of_the_plays_name_is_fixed_and_the_play_searches_at_once(self):
+        # Sir, 1 Dec: "How do I get more leads into that play?" V1 searched for "owners, named, accounts" and found nobody.
+        with closing(server.connect()) as db, db:
+            playbook.add_named_account(db, server.run, {"add": "Navanaami"})
+            code = playbook.owner_play(db, server.run)
+            playbook.set_status(db, server.run, code, "live")
+            play_engine._store(db, server.run, code, {**play_engine.OWNER_BRIEF, "words": ["owners", "named", "accounts"]}, "you")
+            nav = growth.add_company(db, server.run, {"service": "rebar", "company": "Navanaami", "contact_name": "Naveen G", "email": "n@nav.in"}, server.log_event)
+            play_engine.link(db, server.run, nav["id"], code, "account")
+            self.assertIn(code, play_engine.fix_briefs(db, server.run))
+            server.run(db, "DELETE FROM pb_search_now WHERE code<>?", (code,))
+            self.assertIn("real estate developer", play_engine.briefs(db, server.run)[code]["words"])
+        found = {**self.company(41), "company": "Aparna Constructions", "contact_title": "Managing Director"}
+        discover, calls = self.fake_discover([[found]])
+        env = {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}
+        with patch.dict(os.environ, env), patch.object(provider_search, "discover", discover), patch.object(lead_fit, "check", lambda *a: 0):
+            self.assertEqual(play_engine.search_flagged(server), 1)  # searched now, not on its next turn
+            self.assertEqual(play_engine.search_flagged(server), 0)  # once
+        self.assertIn("real estate developer", calls[0]["keywords"])
+        with closing(server.connect()) as db:
+            names = [a["name"] for a in playbook.named_accounts(db, server.run)]
+            listed = [x["company"] for x in playbook.play_links(db, server.run)["play_leads"][code]]
+        self.assertIn("Aparna Constructions", names)  # a company found joins the named accounts
+        self.assertIn("Aparna Constructions", listed)
+
     def test_named_accounts_are_looked_up_by_name_first(self):
         with closing(server.connect()) as db, db:
             playbook.account_action(db, server.run, "R2", {"add": "G R Infraprojects"})
@@ -180,6 +229,52 @@ class PlayEngineTest(unittest.TestCase):
         self.assertIn("Free POC on box culverts", seen[0]["guidance"])
         with closing(server.connect()) as db:
             self.assertEqual(play_engine.first_drafts(db, server.run)[str(lead["id"])]["state"], "drafted")
+
+    def test_a_plays_list_matches_the_leads_tabs(self):
+        # Sir, 1 Dec: "some leads show up under a specific play which are not visible in the main lead section".
+        import lead_status
+        with closing(server.connect()) as db, db:
+            people = [growth.add_company(db, server.run, {"service": s, "company": c, "contact_name": n, "email": e}, server.log_event)
+                      for s, c, n, e in (("rebar", "Twin Co", "A One", "a@twin.in"), ("bim", "Twin Co", "A One", "a@twin.in"), ("rebar", "Nofit Co", "B Two", "b@nofit.in"))]
+            for p in people:
+                play_engine.link(db, server.run, p["id"], "R2", "search")
+            fake = {"states": {people[0]["id"]: "checking", people[1]["id"]: "checking", people[2]["id"]: "no_fit"}, "counts": {}}
+            with patch.object(lead_status, "states", lambda *a: fake):
+                listed = [x["company"] for x in playbook.play_links(db, server.run)["play_leads"].get("R2", [])]
+        self.assertEqual(listed.count("Twin Co"), 1)  # one person, once
+        self.assertNotIn("Nofit Co", listed)  # judged no fit: in no Leads tab, so not on the play either
+
+    def test_a_rejected_person_is_off_the_plays_list(self):
+        # Sir, 1 Dec: "I already rejected them and still showing up" (V1 › Prospects).
+        with closing(server.connect()) as db, db:
+            playbook.account_action(db, server.run, "R2", {"add": "KNR Constructions"})
+            lead = growth.add_company(db, server.run, {"service": "rebar", "company": "KNR Constructions", "contact_name": "S Reddy", "country": "India",
+                                                       "email": "s@knr.com"}, server.log_event)
+            play_engine.link(db, server.run, lead["id"], "R2", "search")
+            listed = lambda: [x["id"] for x in playbook.play_links(db, server.run)["play_leads"].get("R2", [])]
+            self.assertIn(lead["id"], listed())
+            lead_fit.decide(db, server.run, {"person": lead_fit.person_key("KNR Constructions", "S Reddy"), "decision": "rejected"})
+            self.assertNotIn(lead["id"], listed())
+
+    def test_one_person_saved_twice_gets_one_first_email(self):
+        # Sir, 1 Dec: "the same lead will not receive two different emails from us", even when saved under two offerings.
+        with closing(server.connect()) as db, db:
+            for service in ("rebar", "bim"):
+                growth.add_company(db, server.run, {"service": service, "company": "KNR Constructions", "contact_name": "S Reddy", "country": "India",
+                                                    "email": "S@KNR.com " if service == "bim" else "s@knr.com"}, server.log_event)
+            lead_fit.decide(db, server.run, {"person": lead_fit.person_key("KNR Constructions", "S Reddy"), "decision": "approved"})
+        drafted = []
+
+        def draft(service, lead_id, payload):
+            with closing(server.connect()) as db, db:
+                item = growth.save_item(db, server.run, None, {"service": service, "kind": "outreach", "title": "S", "body": "B", "channel": "Email",
+                                                               "label": "First contact", "lead_id": lead_id})
+            drafted.append(lead_id)
+            return item
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "g"}), patch.object(server, "ai_draft_lead", draft):
+            play_engine.draft_first_emails(server)
+            play_engine.draft_first_emails(server)
+        self.assertEqual(len(drafted), 1)
 
     def test_a_named_account_can_be_removed(self):
         with closing(server.connect()) as db, db:

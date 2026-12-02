@@ -45,7 +45,7 @@ class BootTest(unittest.TestCase):
     def test_one_request_returns_what_the_fifteen_did(self):
         code, boot = self.get("/api/boot")
         self.assertEqual(code, 200)
-        self.assertEqual(sorted(boot), ["budget", "growth", "icp", "leads", "playbook"])
+        self.assertEqual(sorted(boot), ["budget", "email_day", "email_plans", "growth", "icp", "lead_states", "leads", "playbook"])
         self.assertEqual(sorted(boot["icp"]), sorted(server.SERVICES))
         self.assertEqual(boot["growth"], self.get("/api/growth")[1] | {"worker": boot["growth"]["worker"]})
         for s in server.SERVICES:

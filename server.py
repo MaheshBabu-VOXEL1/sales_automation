@@ -42,6 +42,8 @@ import engagers
 import play_engine
 import web_watch
 import lead_fit
+import lead_status
+import email_plan
 import draft_outputs
 import rhythm_engine
 import social_publish
@@ -213,6 +215,10 @@ def run(db, statement: str, values: tuple = ()):
     # The fixed application queries use '?' placeholders on SQLite.
     # Psycopg uses '%s'; no user-supplied SQL is passed to this helper.
     if DATABASE_URL:
+        if not values:
+            # With no values psycopg does not look for placeholders, so a literal % (LIKE 'x%') cannot break the
+            # statement (sir, 1 Dec: a bare % in one update stopped the whole app from starting).
+            return db.execute(statement)
         statement = statement.replace("?", "%s")
     return db.execute(statement, values)
 
@@ -418,11 +424,16 @@ def month_key() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m")
 
 
+APOLLO_PLAN = 2500  # Apollo Basic, paid 1 Dec: about 2,500 credits a month; the app's request count is never below credits used
+
+
 def budget_limits() -> dict:
     limits = {}
     for key, name in BUDGET_ENV.items():
         value = os.environ.get(name, "").strip()
         limits[key] = int(value) if value.isdigit() else 0
+    if limits.get("apollo"):
+        limits["apollo"] = max(limits["apollo"], APOLLO_PLAN)
     return limits
 
 
@@ -508,10 +519,31 @@ def ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
         return _ai_draft_lead(service, lead_id, payload)
 
 
+def _format_draft(lead, service):
+    """A first email written from the owner's own approved emails and the lessons from his edits (email_learn; sir, 1 Dec:
+    "not something that is dumb following a template"), or None when there is nothing of his to learn from yet."""
+    import email_learn
+    try:
+        return email_learn.write_first(sys.modules[__name__], lead, service)
+    except Exception:  # could not write to his standard, or the AI failed: the usual writer takes over
+        return None
+
+
+def _note_format(item_id, draft, service=""):
+    import email_learn
+    with connect() as db:  # every first email the agent writes is kept as written, to learn from what you change
+        email_learn.record(db, run, item_id, draft.get("code", ""), service, draft["title"], draft["body"], draft.get("confident", False))
+    if draft.get("code") and "confident" not in draft:
+        with connect() as db:
+            run(db, """INSERT INTO pb_format_use (item_id, code, opening, at) VALUES (?, ?, ?, ?)
+                       ON CONFLICT(item_id) DO UPDATE SET code=excluded.code, opening=excluded.opening, at=excluded.at""",
+                (item_id, draft["code"], draft["line"], now()))
+
+
 def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
     purpose = payload.get("purpose")
     if purpose not in ai_draft.PURPOSES:
-        raise ValueError("Choose First contact or Follow-up.")
+        raise ValueError("Choose First contact, Follow-up or Reply.")
     guidance = payload.get("guidance") or ""
     if not isinstance(guidance, str) or len(guidance) > 500:
         raise ValueError("Keep the guidance under 500 characters.")
@@ -525,8 +557,11 @@ def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
             raise ValueError("Restore this company before drafting a message to it.")
         if growth.is_paused(db, run, service):
             raise ValueError("This workspace is paused. Resume it before drafting.")
-        if purpose == "First contact":
-            saved = run(db, "SELECT * FROM growth_items WHERE service=? AND lead_id=? AND kind='outreach' AND channel='Email' AND label='First contact' AND state IN ('pending','approved') ORDER BY id DESC LIMIT 1", (service, lead_id)).fetchone()
+        if purpose in ("First contact", "Reply"):
+            saved = run(db, "SELECT * FROM growth_items WHERE service=? AND lead_id=? AND kind='outreach' AND channel='Email' AND label=? AND state='pending' ORDER BY id DESC LIMIT 1"
+                        if purpose == "Reply" else
+                        "SELECT * FROM growth_items WHERE service=? AND lead_id=? AND kind='outreach' AND channel='Email' AND label=? AND state IN ('pending','approved') ORDER BY id DESC LIMIT 1",
+                        (service, lead_id, purpose)).fetchone()
             if saved:
                 return {**dict(saved), "reused": True}
         room = run(db, "SELECT room_notes FROM growth_leads WHERE lead_id=?", (lead_id,)).fetchone()
@@ -535,16 +570,95 @@ def _ai_draft_lead(service: str, lead_id: int, payload: dict) -> dict:
         rules_text, max_words = playbook.writer_rules(db, run, "Email writer"), playbook.rule_int(db, run, "email_words", 150)
         earlier = [{"subject": r["title"], "status": r["state"], "text": r["body"][:600]}
                    for r in run(db, "SELECT title, body, state FROM growth_items WHERE lead_id=? AND kind='outreach' AND state IN ('approved', 'done') ORDER BY id DESC LIMIT 3", (lead_id,))]
-    if purpose in ("Follow-up", "Last follow-up") and not earlier:
+    if purpose in ("Follow-up", "Last follow-up", "Reply") and not earlier:
         raise ValueError("There is no approved or sent message to follow up on yet. Draft a first contact instead.")
-    reserve_ai_draft()
-    draft = ai_draft.write_draft(dict(lead), service, purpose, room["room_notes"] if room else "", earlier, guidance.strip(), focus, rules_text, max_words)
+    their_subject = ""
+    if purpose == "Reply":
+        text = str(payload.get("reply_text") or "").strip()
+        if not text:
+            raise ValueError("There is no reply to answer.")
+        their_subject = __import__("re").sub(r"^\s*((re|fw|fwd)\s*:\s*)+", "", str(payload.get("reply_subject") or ""), flags=__import__("re").I).strip()
+        earlier = list(reversed(earlier)) + [{"subject": their_subject, "status": "their reply", "text": text[:1500]}]
+    with connect() as db:
+        example = playbook.email_model(db, run) if purpose == "First contact" else None
+        news = playbook.account_note(db, run, lead["company"])
+    draft = _format_draft(lead, service) if purpose == "First contact" else None
+    if draft is None:
+        reserve_ai_draft()
+        draft = ai_draft.write_draft({**dict(lead), "recent_news": news}, service, purpose, room["room_notes"] if room else "", earlier, guidance.strip(), focus, rules_text, max_words, example)
+    if purpose == "Reply":
+        draft["title"] = ("Re: " + (their_subject or (earlier[0]["subject"] if earlier else "") or draft["title"]))[:ai_draft.SUBJECT_MAX]
     with connect() as db:
         item = growth.save_item(db, run, None, {"service": service, "kind": "outreach", "lead_id": lead_id, "title": draft["title"],
                                                 "body": draft["body"], "channel": "Email", "label": purpose, "due": datetime.now(timezone.utc).strftime("%Y-%m-%d")})
         growth.event(db, run, service, item["id"], lead_id, "ai_drafted", {"title": item["title"], "kind": "outreach", "model": draft["model"], "purpose": purpose,
                                                                             "knowledge_pack": draft.get("knowledge_pack", "")})
+    if purpose == "First contact":
+        _note_format(item["id"], draft, service)
     return item
+
+
+def edit_draft(item_id: int, instruction: str) -> dict:
+    """The owner's instruction applied to one email still waiting for approval; the same draft is updated."""
+    with provider_search.DRAFT_LOCK, connect() as db:
+        item = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='outreach' AND channel='Email' AND state='pending'", (item_id,)).fetchone()
+        if not item:
+            raise ValueError("That draft is no longer waiting for approval.")
+        lead = run(db, "SELECT * FROM leads WHERE id=?", (item["lead_id"],)).fetchone() if item["lead_id"] else None
+        rules_text, max_words = playbook.writer_rules(db, run, "Email writer"), playbook.rule_int(db, run, "email_words", 150)
+    reserve_ai_draft()
+    draft = ai_draft.revise_draft(dict(lead) if lead else {}, item["service"], item["title"], item["body"], instruction, rules_text, max_words)
+    # Sir, 1 Dec: an edit about capitals turned "Steel review for Aliens Group's new towers" into "Steel review for Bar
+    # Bending Schedules". The subject only changes when the instruction is about it, and never loses the company it named.
+    import subject_lab
+    company = dict(lead).get("company", "") if lead else ""
+    short = subject_lab.short_company(company).lower()
+    about_subject = __import__("re").search(r"subject|title|heading|re:|caps|capital", instruction, __import__("re").I)
+    if not about_subject or (short and short in str(item["title"]).lower() and short not in draft["title"].lower()):
+        draft["title"] = subject_lab.clean(item["title"], company)
+    with connect() as db:
+        changed = run(db, "UPDATE growth_items SET title=?, body=?, revision=revision+1, updated_at=? WHERE id=? AND state='pending'",
+                      (draft["title"], draft["body"], now(), item_id))
+        if changed.rowcount != 1:
+            raise ValueError("That draft was approved or changed meanwhile; it was left as it is.")
+        growth.event(db, run, item["service"], item_id, item["lead_id"], "ai_edited", {"title": draft["title"], "kind": "outreach", "instruction": instruction[:300]})
+    return draft
+
+
+def rewrite_draft(item_id: int) -> dict:
+    """A first email still waiting for approval, written again from the owner's model email; the same draft is updated."""
+    with provider_search.DRAFT_LOCK, connect() as db:
+        item = run(db, "SELECT * FROM growth_items WHERE id=? AND kind='outreach' AND channel='Email' AND state='pending'", (item_id,)).fetchone()
+        if not item or not item["lead_id"]:
+            raise ValueError("That draft is no longer waiting for approval.")
+        lead = run(db, "SELECT * FROM leads WHERE id=?", (item["lead_id"],)).fetchone()
+        if not lead or lead["review_decision"] != "active":
+            raise ValueError("The lead is no longer active.")
+        example = playbook.email_model(db, run)
+        service = item["service"]
+        room = run(db, "SELECT room_notes FROM growth_leads WHERE lead_id=?", (lead["id"],)).fetchone()
+        campaign = run(db, "SELECT config FROM agent_campaigns WHERE service=?", (service,)).fetchone()
+        focus = ai_draft.campaign_focus(json.loads(campaign["config"]) if campaign else {})
+        rules_text, max_words = playbook.writer_rules(db, run, "Email writer"), playbook.rule_int(db, run, "email_words", 150)
+        news = playbook.account_note(db, run, lead["company"])
+    draft = _format_draft(lead, service)
+    if draft is None:
+        if not example:
+            raise ValueError("There is no approved email to copy yet.")
+        reserve_ai_draft()
+        draft = ai_draft.write_draft({**dict(lead), "recent_news": news}, service, "First contact", room["room_notes"] if room else "", [], "", focus, rules_text, max_words, example)
+    with connect() as db:
+        tested = None if draft.get("code") else run(db, "SELECT subject FROM pb_subject_use WHERE item_id=?", (item_id,)).fetchone()  # a tested line stays, except under a format
+        if draft.get("code"):
+            run(db, "DELETE FROM pb_subject_use WHERE item_id=?", (item_id,))
+        title = tested["subject"] if tested else draft["title"]
+        changed = run(db, "UPDATE growth_items SET title=?, body=?, revision=revision+1, updated_at=? WHERE id=? AND state='pending'",
+                      (title, draft["body"], now(), item_id))
+        if changed.rowcount != 1:
+            raise ValueError("That draft was approved or changed meanwhile; it was left as it is.")
+        growth.event(db, run, service, item_id, lead["id"], "ai_redrafted", {"title": title, "kind": "outreach", "model": draft["model"]})
+    _note_format(item_id, draft, service)
+    return draft
 
 
 def finish_search(run_id: int, meter: provider_search.Meter, error: str = "") -> None:
@@ -919,6 +1033,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if path == "/api/public/answers.json":
+            # Unauthenticated: the approved answer pages, for voxel1.com to publish by itself (sir, 1 Dec). Public text only.
+            import aeo_pages
+            with closing(connect()) as db:
+                body = json.dumps(aeo_pages.feed(db, run), ensure_ascii=False).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path == "/api/version":
             # Unauthenticated so an uptime check can confirm the deployed build; no secrets or data.
             return self.respond(200, {"commit": git_commit()})
@@ -1085,7 +1212,8 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as db:
                 shared = leads_shared(db)
                 return self.respond(200, {"growth": growth_payload(db), "budget": budget_status(db), "playbook": playbook.snapshot(db, run),
-                                          "icp": {s: get_icp(db, s) for s in SERVICES}, "leads": {s: leads_payload(db, s, shared) for s in SERVICES}})
+                                          "icp": {s: get_icp(db, s) for s in SERVICES}, "leads": {s: leads_payload(db, s, shared) for s in SERVICES},
+                                          "lead_states": lead_status.states(db, run), "email_plans": (plans := email_plan.plans(db, run)), "email_day": email_plan.day(db, run, plans)})
         if parts == ["api", "growth"]:
             with connect() as db:
                 return self.respond(200, growth_payload(db))
@@ -1302,6 +1430,15 @@ class Handler(BaseHTTPRequestHandler):
                         if os.environ.get("GEMINI_API_KEY"):
                             reserve_ai_draft(operation="client_update")
                         out = playbook.draft_update(db, run, int(rest[0]), payload)
+                    elif kind == "events" and rest == ["search"]:
+                        import events_agent
+                        events_agent.search_now(db, run)
+                        out = playbook.snapshot(db, run)
+                    elif kind == "pages" and len(rest) == 1 and rest[0].isdigit():
+                        # An answer page the agent wrote: {"action": "approve" | "save" | "live" | "redo"} (sir, 1 Dec).
+                        import aeo_pages
+                        aeo_pages.act(db, run, int(rest[0]), payload)
+                        out = playbook.snapshot(db, run)
                     elif kind == "questions" and rest[1:] == ["check"] and rest[0].isdigit():
                         if os.environ.get("GEMINI_API_KEY"):
                             reserve_ai_draft(operation="visibility_check")
@@ -1376,6 +1513,18 @@ class Handler(BaseHTTPRequestHandler):
                 payload = self.read_json()
                 with connect() as db:
                     learn.decide(db, run, int(parts[3]), payload.get("op"), playbook.play_links(db, run)["lead_plays"])
+                    return self.respond(200, playbook.snapshot(db, run))
+            except LookupError as exc:
+                return self.respond(404, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
+        if parts[:3] == ["api", "playbook", "plays"] and len(parts) == 5 and parts[4] == "format":
+            # A play's email format: {"action": "approve" | "save" | "redo", "subject", "body"} (sir, 1 Dec).
+            import email_format
+            try:
+                payload = self.read_json()
+                with connect() as db:
+                    email_format.act(db, run, parts[3], payload)
                     return self.respond(200, playbook.snapshot(db, run))
             except LookupError as exc:
                 return self.respond(404, {"error": str(exc)})
@@ -1459,6 +1608,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(200, (playbook.set_rule if parts[2] == "rules" else playbook.add_note)(db, run, payload))
             except (ValueError, json.JSONDecodeError) as exc:
                 return self.respond(400, {"error": str(exc)})
+        if parts[:3] == ["api", "playbook", "notes"] and len(parts) == 5 and parts[4] == "remove" and parts[3].isdigit():
+            with connect() as db:
+                return self.respond(200, playbook.remove_note(db, run, parts[3]))
         if parts == ["api", "playbook", "transcribe"]:
             # A voice message, recorded quietly in the app: Gemini writes out what was said.
             try:
@@ -1475,7 +1627,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(502, {"error": "Couldn't write out the recording just now. Try again."})
         if parts == ["api", "playbook", "chat"]:
             # The owner talks to the agent; it answers and may pause/resume a play, file a note or add an account.
-            # Screenshots and files may come with the message (up to 4, about 8 MB in all).
+            # Screenshots and files may come with the message (up to 10; the app makes pictures small so they fit 4.5 MB).
             try:
                 payload = self.read_json(limit=8_500_000)
                 with connect() as db:
@@ -1649,6 +1801,7 @@ class Handler(BaseHTTPRequestHandler):
                 # "Add to email list": Approve or Reject a lead (sir, 21 Nov); sending comes in a later step.
                 with connect() as db:
                     out = lead_fit.decide(db, run, self.read_json())
+                    out["lead_states"] = lead_status.states(db, run)  # every screen's numbers, fresh after the decision
                 self.respond(200, out)
                 if out.get("decision") == "approved":
                     # Approve starts outreach: the first email is drafted now with the lead's play offer (in the background).
@@ -1824,6 +1977,11 @@ class Handler(BaseHTTPRequestHandler):
                     result = draft_outputs.apply_room(db, run, payload)
                 else:
                     result = growth.mutate(db, run, method, parts[2:], payload, log_event)
+            if method == "PATCH" and len(parts) == 4 and parts[2] == "items" and payload.get("action") == "approve":
+                try:  # an approved email is queued with Outlook at once, not on the next background run
+                    playbook.send_approved(sys.modules[__name__])
+                except Exception:
+                    logging.exception("Could not queue the approved email at once; the next run will.")
             self.respond(200, result)
         except LookupError as exc:
             self.respond(404, {"error": str(exc)})
@@ -1873,7 +2031,7 @@ def record_heartbeat(error: str = "") -> None:
 def _playbook_tick() -> None:
     with connect() as db:
         growth.drop_nameless(db, run)  # a lead is a person: nameless ones are deleted (sir, 29 Nov)
-    for name, step in (("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("send_approved", playbook.send_approved), ("web_watch", web_watch.run_watch)):
+    for name, step in (("autonomy", lambda api: __import__("autonomy").tick(api)), ("decide_offerings", playbook.decide_offerings), ("play_briefs", play_engine.draft_briefs), ("lead_check", lambda api: __import__("lead_check").check(api)), ("email_formats", lambda api: __import__("email_format").tick(api)), ("email_learn", lambda api: __import__("email_learn").tick(api)), ("event_dates", playbook.fill_event_dates), ("event_finder", lambda api: __import__("events_agent").find(api)), ("aeo_questions", playbook.seed_questions), ("aeo_pages", lambda api: __import__("aeo_pages").tick(api)), ("aeo_live", lambda api: __import__("aeo_pages").check_live(api)), ("lead_top_up", play_engine.top_up), ("search_flagged", play_engine.search_flagged), ("first_emails", play_engine.draft_first_emails), ("follow_ups", play_engine.draft_followups), ("reply_drafts", play_engine.draft_replies), ("seller_sent", lambda api: __import__("sellers").read_sent(api)), ("weekly_review", learn.weekly), ("post_engagers", engagers.collect), ("seller_inboxes", lambda api: __import__("sellers").read_inboxes(api)), ("auto_approve", playbook.auto_approve), ("rewrite_drafts", playbook.rewrite_tick), ("subject_lab", lambda api: __import__("subject_lab").tick(api)), ("web_watch", web_watch.run_watch)):
         try:
             step(sys.modules[__name__])
         except Exception as exc:
@@ -1893,8 +2051,10 @@ def worker_tick() -> None:
         steps = [("content_rhythm.prepare", lambda: content_rhythm.prepare_approved(sys.modules[__name__]))]
     # Queued emails go out in every worker mode (content-only too, which the live server uses): the sender only sends
     # emails a person approved and queued, after the mailbox passed its self-test, inside the sending rules.
+    # Sir, 1 Dec ("not a single email went"): queuing used to be the last step of a long run of AI work, so it could be
+    # starved; approved emails are now queued and sent first, every minute, before anything else.
     if not PUBLIC_NO_AUTH and AUTH_USER and AUTH_PASSWORD:
-        steps.append(("outlook.tick", lambda: outlook.tick(sys.modules[__name__])))
+        steps = [("send_approved", lambda: playbook.send_approved(sys.modules[__name__])), ("outlook.tick", lambda: outlook.tick(sys.modules[__name__]))] + steps
     # Every lead gets Gemini's Yes / No for each offering, a few leads a minute (sir, 21 Nov); nothing to do once all are checked.
     steps.append(("lead_fit.tick", lambda: lead_fit.tick(sys.modules[__name__])))
     # The daily lead search: once a day after the set time, only while its switch is on (sir, 25 Nov).
@@ -1981,6 +2141,11 @@ def cron_tick() -> dict:
 
 
 SESSION_SECRET = os.environ.get("VOXEL1_SESSION_SECRET", "")
+if not SESSION_SECRET and AUTH_USER and AUTH_PASSWORD:
+    # Without its own secret a sign-in lived only in one server copy's memory, so every deploy or new copy signed
+    # everyone out (sir, 30 Nov). The sign-in details are server-only and fixed, so a key made from them survives;
+    # changing the password still signs everyone out.
+    SESSION_SECRET = hashlib.sha256(f"voxel1-session|{AUTH_USER}|{AUTH_PASSWORD}".encode()).hexdigest()
 
 
 def _session_signature(expires: str) -> str:

@@ -2683,3 +2683,163 @@ aside.drawer > .drawer-head, aside.drawer > .secnav, aside.drawer > .drawer-link
   html body .pbx .px-chip.px-pick { min-height: 34px; }
   html body .pbx .px-link.px-danger-t { min-height: 36px; }
 }
+/* The agent as a sheet (sir, 30 Nov): when it is open the page behind is dimmed and blurred, a tap on it closes the
+   agent, and the sheet sits above everything but the menu. Messages scrolled up fade out under the header. */
+.pb-veil[hidden] { display: none !important; }
+.pb-veil { position: fixed; inset: 0; z-index: 62; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; cursor: default;
+  background: rgba(15, 23, 42, .32); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: veil-in .2s ease-out; }
+.pb-dock.open { z-index: 63; border-top: 0; border-radius: 18px 18px 0 0; box-shadow: 0 -12px 32px rgba(15, 23, 42, .18); }
+.pb-dock.open .pb-msgs { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 20px); mask-image: linear-gradient(to bottom, transparent 0, #000 20px); padding-top: 14px; }
+/* When an email really goes out, above its text (sir, 30 Nov). */
+.em-plan { margin: 8px 0 0; font-size: 12.5px; font-weight: 600; color: var(--v-navy, #2563eb); }
+/* Scrolling (sir, 30 Nov: "I don't want the entire top bar to scroll away"): on a phone too, the top bar stays put, and
+   each page's tab row stays just under it (To approve / Going out / Sent, the Leads tabs, a play's tabs); the rest scrolls. */
+@media (max-width: 699px) {
+  html body .topbar { position: sticky !important; top: 0; z-index: 60; }
+}
+html body .rf-top, html body header.std-top { position: sticky !important; top: var(--tb-h, 61px); z-index: 55; background: #fff; }
+html body .pbx .px-tabs { position: sticky; top: var(--tb-h, 61px); z-index: 54; background: #fff; }
+/* The email card (sir, 30 Nov: "design that card"): who it is to, when it goes out as a calendar tile, the subject,
+   then the email as it reads in the inbox (the signature's name and company in bold). */
+.em-sched { display: flex; align-items: center; gap: 14px; margin: 14px 0 4px; padding: 12px 14px; border: 1px solid var(--v-line, #ececef); border-radius: 14px; background: var(--x-phone, #fff); }
+.em-tile { flex: none; width: 54px; border-radius: 11px; overflow: hidden; text-align: center; border: 1px solid var(--v-line, #ececef); background: #fff; line-height: 1; }
+.em-tile small:first-child { display: block; padding: 4px 0 3px; background: var(--x-blue, #2563eb); color: #fff; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.em-tile b { display: block; padding: 5px 0 1px; font-size: 22px; font-weight: 700; color: var(--v-ink, #18181b); }
+.em-tile small:last-child { display: block; padding: 0 0 6px; font-size: 11px; font-weight: 600; color: var(--v-muted, #71717a); text-transform: uppercase; letter-spacing: .04em; }
+.em-sched-t { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.em-sched-t b { font-size: 16px; font-weight: 700; color: var(--v-ink, #18181b); }
+.em-sched-t small { font-size: 13px; color: var(--v-muted, #71717a); }
+.em-status { align-self: flex-start; font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: var(--x-fill, #f4f4f5); color: var(--v-ink-2, #3f3f46); }
+.em-status.on { background: var(--x-blue-soft, #eef3fe); color: var(--x-blue, #2563eb); }
+.em-status.done { background: var(--x-green-soft, #ecfdf3); color: var(--x-green, #16a34a); }
+.em-status.wait { background: #fff4e0; color: #b45309; }
+.em-text b { font-weight: 700; color: var(--v-ink, #18181b); }
+/* Email signatures card on the Sales team page. */
+.pbx .sig-row { padding: 10px 0; border-top: 1px solid var(--x-line, #ececef); }
+.pbx .sig-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.pbx .sig-h small { font-size: 12px; color: var(--x-muted, #71717a); }
+.pbx .sig-prev { margin: 6px 0 0; font-size: 14px; line-height: 20px; color: var(--x-ink2, #3f3f46); }
+.pbx .sig-prev b { color: var(--x-ink, #18181b); }
+/* The opt-out line in small type, as in the email (sir, 30 Nov). */
+.em-text small.em-optout { font-size: 12px; color: var(--v-muted, #71717a); }
+/* Mic blocked: the steps for this phone, Try again, and the keyboard mic (sir, 30 Nov). */
+.pb-michelp[hidden] { display: none !important; }
+.pb-michelp { margin: 8px 14px 0; padding: 12px 14px; border: 1px solid #fde7c2; border-radius: 14px; background: #fffaf0; }
+.pb-mh-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.pb-mh-h b { font-size: 14px; font-weight: 700; color: var(--v-ink, #18181b); }
+.pb-michelp ol { margin: 8px 0 0; padding-left: 20px; font-size: 13.5px; line-height: 20px; color: var(--v-ink-2, #3f3f46); }
+.pb-michelp li + li { margin-top: 4px; }
+.pb-mh-btns { display: flex; gap: 8px; margin-top: 10px; }
+.pb-mh-btns .pb-btn { flex: 1; }
+.pb-michelp .pb-hint { margin: 8px 0 0; font-size: 12.5px; }
+/* Outreach › LinkedIn (sir, 30 Nov): the standard lead rows; a tapped person shows their actions under the row. */
+.li-head { margin: 10px 16px 4px; font-size: 13px; color: var(--v-muted, #71717a); }
+.li-rows { border-top: 0; }
+.li-item.open { background: var(--x-blue-soft, #eef3fe); }
+.li-item.open .lead-row { background: transparent; border-bottom: 0; }
+.li-acts { display: flex; gap: 8px; padding: 0 16px 4px 68px; }
+.li-acts .li-btn { flex: 1; height: 40px; }
+.li-tip { margin: 6px 0 0; padding: 0 16px 12px 68px; font-size: 12.5px; line-height: 18px; color: var(--v-muted, #71717a); border-bottom: 1px solid var(--line); }
+.li-item.open:not(:has(.li-tip)) .li-acts { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+@media (max-width: 520px) { .li-acts, .li-tip { padding-left: 64px; padding-right: 12px; } }
+/* Target accounts (sir, 30 Nov): the project in full under the name, then the status and actions on their own line. */
+.acc-list { display: grid; }
+.acc-row { padding: 10px 0; border-bottom: 1px solid var(--x-line, #ececef); }
+.acc-row:last-child { border-bottom: 0; }
+.acc-top { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: default; }
+button.acc-top { cursor: pointer; }
+.acc-top .lc-avatar { width: 40px; height: 40px; }
+.acc-top .lc-avatar b { font-size: 14px; }
+.acc-main { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.acc-main b { font-size: 15px; font-weight: 600; color: var(--x-ink, #18181b); }
+.acc-note { font-size: 13.5px; line-height: 19px; color: var(--x-ink2, #3f3f46); }
+.acc-main small { font-size: 12.5px; color: var(--x-muted, #71717a); }
+.acc-top .lr-go { align-self: center; color: var(--x-faint, #a1a1aa); font-size: 20px; }
+.acc-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 8px 0 0 52px; }
+.acc-acts { display: flex; gap: 16px; margin-left: auto; }
+.acc-acts .acc-del { color: var(--x-muted, #71717a); font-weight: 500; }
+/* The STOP line as a footnote, as in the email (sir, 30 Nov). */
+.em-text small.em-optout { display: block; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--v-line, #e4e4e7); font-size: 11.5px; line-height: 16px; color: #8a8a8f; }
+
+/* An opened email (sir, 1 Dec: "you couldn't design this better"): one header (date, time, from, to), then the email on
+   its own sheet as it will look in their inbox. The row above keeps only the subject once it is open. */
+.pb-blk.em-blk.open > .pb-it .pb-rm small, .em-item.open .em-mid small { display: none; }
+.em-detail { display: grid; gap: 12px; margin-top: 6px; }
+.em-head { display: flex; align-items: flex-start; gap: 14px; }
+.em-head-t { display: grid; gap: 3px; min-width: 0; }
+.em-headline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.em-headline b { font-size: 15.5px; font-weight: 700; color: var(--v-ink, #18181b); }
+.em-head-t small { font-size: 13px; line-height: 18px; color: var(--v-muted, #71717a); }
+.em-head-t small b { font-weight: 600; color: var(--v-ink-2, #3f3f46); }
+.em-head-t .em-addr { color: var(--x-blue, #2563eb); overflow-wrap: anywhere; }
+.em-head .em-tile { margin-top: 2px; }
+.em-paper { padding: 16px 16px 14px; border: 1px solid var(--v-line, #e4e4e7); border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+.em-paper .em-text { font-size: 15px; line-height: 23px; color: var(--v-ink-2, #27272a); }
+.em-card .em-subj { margin: 14px 0 6px; }
+
+/* Subject line tests in a play's Results (sir, 1 Dec). */
+.pbx .sl-row { padding: 10px 0; border-top: 1px solid var(--x-line, #ececef); display: grid; gap: 3px; }
+.pbx .sl-row.off { opacity: .6; }
+.pbx .sl-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.pbx .sl-top b { font-size: 15px; font-weight: 600; color: var(--x-ink, #18181b); }
+.pbx .sl-angle { font-size: 12px; font-weight: 600; color: var(--x-blue, #2563eb); text-transform: uppercase; letter-spacing: .03em; }
+.pbx .sl-why { margin: 0; font-size: 13px; line-height: 18px; color: var(--x-ink2, #3f3f46); }
+.pbx .sl-nums { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--x-muted, #71717a); font-variant-numeric: tabular-nums; }
+.pbx .sl-note { font-size: 12px; color: var(--x-muted, #71717a); }
+.pbx .sl-log { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 13px; line-height: 18px; color: var(--x-ink2, #3f3f46); }
+.pbx .sl-log small { color: var(--x-muted, #71717a); margin-right: 4px; }
+.pbx .sl-ph { display: inline-block; padding: 0 6px; border-radius: 5px; background: #eef2ff; color: var(--x-blue, #2563eb); font-size: 13px; font-weight: 600; line-height: 20px; }
+.pbx .sl-h { margin: 6px 0 -4px !important; padding-top: 12px; border-top: 1px solid var(--x-line, #ececef); }
+
+/* Play and sender on every email row (sir, 1 Dec). */
+.em-tags { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; margin-top: 6px; font-size: 12px; line-height: 18px; color: var(--v-muted, #71717a); min-width: 0; }
+.em-play { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
+.em-play i { font-style: normal; font-weight: 600; font-size: 11px; padding: 0 6px; border-radius: 5px; background: #eef2ff; color: var(--x-blue, #2563eb); flex: none; }
+.em-play span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.em-from { font-weight: 600; color: var(--v-ink2, #3f3f46); white-space: nowrap; flex: none; }
+.em-from.none { color: #b45309; }
+.pb-blk.em-blk.open > .pb-it .em-tags { display: none; }
+
+/* Their reply above our answer (sir, 1 Dec). */
+.em-theirs { padding: 10px 12px; border-left: 3px solid var(--x-blue, #2563eb); background: #f6f8ff; border-radius: 0 8px 8px 0; }
+.em-theirs small { display: block; font-size: 11.5px; font-weight: 600; color: var(--v-muted, #71717a); margin-bottom: 3px; }
+.em-theirs p { margin: 0; font-size: 13.5px; line-height: 19px; color: var(--v-ink2, #3f3f46); white-space: pre-line; overflow-wrap: anywhere; }
+
+/* The website in an email preview, a link as it is sent (sir, 1 Dec). */
+.em-text a.em-link { color: #1662a5; text-decoration: underline; }
+
+/* A lead whose fit is not checked yet, or on the LinkedIn route (sir, 1 Dec: every lead is in a Leads tab). */
+.lr-tag.lr-wait { background: #fff7ed; color: #b45309; border-radius: 5px; padding: 0 6px; font-size: 11px; font-weight: 600; }
+
+/* A play's email format and the one line written for each person (sir, 1 Dec). */
+.fm-subj { display: grid; gap: 2px; margin: 6px 0 8px; }
+.fm-subj small { font-size: 11.5px; color: var(--v-muted, #71717a); font-weight: 600; }
+.fm-subj b { font-size: 15px; }
+.fm-body .em-text { font-size: 14px; line-height: 20px; }
+mark.fm-slot, mark.em-new { background: #fff3c4; color: inherit; padding: 1px 3px; border-radius: 4px; }
+mark.fm-slot { font-style: italic; color: #92400e; }
+.fm-var { background: #eef2ff; color: #1d4ed8; padding: 0 4px; border-radius: 4px; font-size: 13px; }
+.em-fmt { margin: 0 0 8px; font-size: 12.5px; color: #92400e; font-weight: 600; }
+#px-fmt-form textarea { width: 100%; font: inherit; font-size: 14px; line-height: 20px; }
+
+/* Answer page (sir, 1 Dec) */
+.pb-body #ap-live, .pb-body #ap-form { display: grid; gap: 10px; margin-top: 10px; }
+.pb-body > .pb-hint + #ap-live { margin-top: 0; }
+#ap-live .px-field, #ap-form .px-field { display: grid; gap: 4px; min-width: 0; }
+#ap-live .px-field > span, #ap-form .px-field > span { font-size: 11.5px; font-weight: 600; color: var(--x-muted, #6b7280); }
+#ap-live input, #ap-form input, #ap-form textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--x-line, #d6dbe4); border-radius: 11px; font: inherit; font-size: 14.5px; color: var(--x-ink, #111827); background: var(--x-phone, #fff); }
+#ap-form textarea { line-height: 1.5; resize: vertical; }
+#ap-live input:focus, #ap-form input:focus, #ap-form textarea:focus { outline: none; border-color: var(--x-blue, #2563eb); box-shadow: 0 0 0 3px var(--x-blue-soft, rgba(37,99,235,.15)); }
+.pb-body .em-paper ~ .pb-hint { margin-left: 0; }
+.fm-lessons { margin: 8px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; color: #3f3f46; }
+.ev-search { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ev-search .pb-btn { flex: none; height: 36px; padding: 0 14px; }
+.em-day { margin: 12px 0 8px; padding: 12px 14px; border: 1px solid #e4e4e7; border-radius: 12px; background: #fafafa; }
+.em-day-n { margin: 0; font-size: 14px; color: #3f3f46; }
+.em-day-n b { color: #18181b; margin-right: 6px; }
+.em-day-short { color: #b45309; font-weight: 600; }
+.em-day-why { margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: #52525b; }
+
+/* Needs you (2 Dec): only what a person must fix */
+.needs-you{border-color:#f3c2bd;background:#fff6f5;flex-direction:column;align-items:flex-start;gap:4px}
+.needs-you .ny-line{margin:0;font-size:14px;color:#9b2c22}

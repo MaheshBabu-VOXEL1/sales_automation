@@ -14,7 +14,7 @@ import provider_search
 PER_DAY = 5
 # The brief's focus countries for every offering (Qatar kept: leads elsewhere are welcome).
 COUNTRIES = ["India", "UAE", "Saudi Arabia", "Qatar", "USA", "UK", "Germany", "Singapore"]
-DEFAULT = {"enabled": False, "time": "10:00"}
+DEFAULT = {"enabled": True, "time": "10:00"}  # on by itself (sir, 2 Dec: the app searches on its own)
 
 
 def init(db, run):
@@ -127,9 +127,9 @@ def tick(server, instant=None):
         current = config(db, server.run)
     if not current["enabled"]:
         return
-    day, clock = today(instant)
-    if clock >= current["time"]:
-        run_day(server, day)
+    # Round the clock (sir, 2 Dec: "It's not IST exercise"): the next play due searches whenever its turn comes, one at a time.
+    import play_engine
+    return play_engine.search_next(server, instant)
 
 
 def run_now(server):

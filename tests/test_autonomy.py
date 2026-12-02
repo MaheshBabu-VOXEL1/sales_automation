@@ -1,0 +1,72 @@
+import os
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+import autonomy
+import playbook
+import server
+
+os.environ.setdefault("VOXEL1_SAMPLE_PLAYS", "1")
+
+
+class AutonomyTest(unittest.TestCase):
+    """The app runs by itself (sir, 2 Dec): approvals go to the agent, drafts start, suggestions are taken, only blockers show."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.patches = [patch.object(server, "DB_PATH", Path(self.temp.name) / "test.db"), patch.object(server, "PUBLIC_NO_AUTH", False)]
+        for p in self.patches:
+            p.start()
+        server.init_db()
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        try:
+            self.temp.cleanup()
+        except PermissionError:
+            pass
+
+    def test_once_switches_every_approval_to_the_agent(self):
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO pb_events (name, when_text, where_text, kind, plays, who, cost, note, status, starts_on, ends_on, created_at, updated_at) "
+                           "VALUES ('Expo', '', 'Delhi, India', 'Trade show', 'R1', '', '', '', 'suggested', '2027-02-01', '2027-02-03', 'x', 'x')")
+            autonomy._once(db, server.run)
+            for key in autonomy.APPROVALS_OFF:
+                self.assertFalse(playbook.rule(db, server.run, key)[0], key)
+            self.assertEqual(server.run(db, "SELECT status FROM pb_events WHERE name='Expo'").fetchone()["status"], "planned")
+            import daily_leads
+            self.assertTrue(daily_leads.config(db, server.run)["enabled"])
+
+    def test_a_draft_play_starts_with_its_card_filled(self):
+        answers = [{"who": "Precast plant heads"}, {"trigger": "New plant lines", "proof": "Hyderabad pilot"}]
+        with closing(server.connect()) as db, db:
+            code = playbook.add_play(db, server.run, {"name": "Test market", "offering": "Rebar Studio", "accounts": ["Acme Precast"]})
+            with patch.object(playbook, "ask_gemini", side_effect=answers):
+                self.assertIn(code, autonomy.start_drafts(db, server.run))
+            self.assertEqual(autonomy.approve_accounts(db, server.run), 1)
+            p = next(x for x in playbook.plays(db, server.run) if x["code"] == code)
+        self.assertEqual((p["status"], p["who"], p["trigger"], p["proof"]), ("live", "Precast plant heads", "New plant lines", "Hyderabad pilot"))
+        self.assertEqual([a["state"] for a in p["accounts"]], ["approved"])
+
+    def test_blockers_name_only_what_a_person_must_fix(self):
+        with patch.dict(os.environ, {"APOLLO_API_KEY": "", "GEMINI_API_KEY": "k", "BRAVE_SEARCH_API_KEY": "k"}):
+            with closing(server.connect()) as db, db:
+                out = autonomy.blockers(db, server.run)
+        self.assertIn("Lead search not connected", out)
+        self.assertNotIn("Writing agent not connected", out)
+
+    def test_every_recipient_gets_their_own_clock(self):
+        self.assertEqual(playbook.zone_for("USA", "Los Angeles"), "America/Los_Angeles")
+        self.assertEqual(playbook.zone_for("United States", "Boston"), "America/New_York")
+        self.assertEqual(playbook.zone_for("Australia", "Perth"), "Australia/Perth")
+        self.assertEqual(playbook.zone_for("France"), "Europe/Paris")
+        self.assertEqual(playbook.zone_for("", "", "ana@firm.co.uk"), "Europe/London")
+        self.assertIsNone(playbook.zone_for("", "", "ana@firm.com"))
+
+
+if __name__ == "__main__":
+    unittest.main()

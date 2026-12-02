@@ -11,6 +11,7 @@ the product works from it:
   * Approve starts outreach: an approved lead with an email gets its first email drafted with its leading play's offer.
   * Posts: each post belongs to the play whose topics it covers; people who engage become leads on that play.
 """
+import calendar
 import json
 import logging
 import math
@@ -47,6 +48,7 @@ def init(db, run, identity):
         lead_id BIGINT NOT NULL, play TEXT NOT NULL, source TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', at TEXT NOT NULL,
         PRIMARY KEY (lead_id, play))""")
     run(db, "CREATE TABLE IF NOT EXISTS pb_post_play (post_id TEXT PRIMARY KEY, play TEXT NOT NULL)")
+    run(db, "CREATE TABLE IF NOT EXISTS pb_search_now (code TEXT PRIMARY KEY, at TEXT NOT NULL)")  # a play to search on the next round
     run(db, """CREATE TABLE IF NOT EXISTS pb_first_draft (
         lead_id BIGINT PRIMARY KEY, state TEXT NOT NULL, item_id BIGINT, error TEXT NOT NULL DEFAULT '', at TEXT NOT NULL)""")
 
@@ -88,6 +90,88 @@ def default_brief(play, service):
     roles = list(provider_search.DEFAULT_TITLES.get(service) or provider_search.DEFAULT_TITLES["icp"])[:4]
     return {"countries": countries[:4], "words": words[:5], "more_words": [], "leave_out": LEAVE_OUT[:3], "roles": roles,
             "size_min": 50, "size_max": 0, "topics": [], "by": "rules"}
+
+
+# Words that come from a play's name but describe no company (sir, 1 Dec: V1 searched "owners, named, accounts").
+GENERIC = {"owners", "owner", "named", "accounts", "account", "play", "plays", "leads", "lead", "companies", "company", "new", "test",
+           "the", "of", "and", "people", "contacts", "targets", "target", "team", "voxel1"}
+# The owner play: the owner, MD or CEO of property developers, found by name first and otherwise by this brief.
+OWNER_BRIEF = {"countries": ["India"], "words": ["real estate developer", "residential developer", "builders and developers"],
+               "more_words": ["real estate", "construction company", "infrastructure developer", "property developer"],
+               "leave_out": ["broker", "property portal", "interior design"], "roles": ["Managing Director", "CEO", "Founder", "Chairman", "Director"],
+               "size_min": 50, "size_max": 0, "topics": []}
+
+
+def junk(brief):
+    """True when a brief's company words say nothing about a company (they only repeat the play's name)."""
+    words = [w.strip().lower() for w in (brief or {}).get("words") or [] if str(w).strip()]
+    return not words or all(set(re.findall(r"[a-z0-9]+", w)) <= GENERIC for w in words)
+
+
+def fix_briefs(db, run):
+    """Briefs made of a play's own name are replaced: the owner play gets its real brief, any other play goes back to the
+    agent to write. A play whose brief changed searches again on the next round. Returns the plays changed."""
+    import playbook
+    owner = playbook.owner_play(db, run)
+    changed = []
+    for code, b in briefs(db, run).items():
+        if not junk(b):
+            continue
+        if code == owner:
+            _store(db, run, code, {**OWNER_BRIEF, "countries": b.get("countries") or OWNER_BRIEF["countries"]}, "agent")
+        else:
+            run(db, "UPDATE pb_play_search SET by_='rules' WHERE code=?", (code,))  # the agent writes it on its next round
+        run(db, "INSERT INTO pb_search_now (code, at) VALUES (?, ?) ON CONFLICT(code) DO NOTHING", (code, stamp()))
+        changed.append(code)
+    return changed
+
+
+def search_flagged(server):
+    """A play whose brief was just put right searches once now, not on its next turn."""
+    with closing(server.connect()) as db, db:
+        fix_briefs(db, server.run)
+        codes = [r["code"] for r in server.run(db, "SELECT code FROM pb_search_now ORDER BY at").fetchall()]
+        live = {p["code"] for p in _plays_raw(db, server.run) if p["status"] == "live"}
+        each = rotation(db, server.run)["each"]
+    done = 0
+    for code in codes[:1]:  # one a round: each search costs
+        with closing(server.connect()) as db, db:
+            server.run(db, "DELETE FROM pb_search_now WHERE code=?", (code,))
+            if code not in live or junk(briefs(db, server.run).get(code)):
+                continue  # not running, or its brief is still being written
+        search_play(server, code, each)
+        done += 1
+    return done
+
+
+def top_up(server, now=None):
+    """Enough people for the sending days ahead (sir, 1 Dec: "what are we doing to make sure this meets"). Every 6 hours:
+    when the emails waiting or approved plus the approved people still to be written to cover less than two days of
+    what the sellers' mailboxes may send, every running play is searched again on the next rounds (search_flagged)."""
+    import lead_fit
+    import sellers
+    now = now or datetime.now(timezone.utc)
+    with closing(server.connect()) as db, db:
+        row = server.run(db, "SELECT last FROM pb_ticks WHERE name='lead_top_up'").fetchone()
+        if row and row["last"] > (now - timedelta(hours=6)).isoformat():
+            return 0
+        server.run(db, "DELETE FROM pb_ticks WHERE name='lead_top_up'")
+        server.run(db, "INSERT INTO pb_ticks (name, last) VALUES ('lead_top_up', ?)", (now.isoformat(),))
+        daily = sum(s["cap_today"] or s["daily_max"] for s in sellers.overview(db, server.run) if s["state"] in ("ready", "warming") and s["connected"])
+        if not daily:
+            return 0
+        emails = server.run(db, """SELECT COUNT(*) AS n FROM growth_items WHERE kind='outreach' AND channel='Email' AND state IN ('pending', 'approved')
+                                   AND lead_id IS NOT NULL""").fetchone()["n"]
+        approved = {p for p, d in lead_fit.email_list(db, server.run).items() if d == "approved"}
+        unwritten = sum(1 for l in server.run(db, """SELECT company, contact_name FROM leads l WHERE l.review_decision='active' AND l.email IS NOT NULL AND l.email<>''
+                        AND NOT EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.channel='Email')""").fetchall()
+                        if lead_fit.person_key(l["company"], l["contact_name"]) in approved)
+        if emails + unwritten >= 2 * daily:
+            return 0
+        live = [p["code"] for p in _plays_raw(db, server.run) if p["status"] == "live"]
+        for code in live:
+            server.run(db, "INSERT INTO pb_search_now (code, at) VALUES (?, ?) ON CONFLICT(code) DO NOTHING", (code, stamp()))
+    return len(live)
 
 
 def _brief_row(r):
@@ -177,7 +261,7 @@ def draft_briefs(server, ask=None, limit=3):
     ask = ask or playbook.ask_gemini
     with closing(server.connect()) as db, db:
         current = briefs(db, server.run)
-        todo = [p for p in _plays_raw(db, server.run) if current.get(p["code"], {}).get("by") == "rules"][:limit]
+        todo = [p for p in _plays_raw(db, server.run) if current.get(p["code"], {}).get("by") == "rules" or junk(current.get(p["code"]))][:limit]
     done = 0
     for p in todo:
         try:
@@ -196,7 +280,7 @@ def draft_briefs(server, ask=None, limit=3):
                 b["size_max"] = 0
             with closing(server.connect()) as db, db:
                 row = server.run(db, "SELECT by_ FROM pb_play_search WHERE code=?", (p["code"],)).fetchone()
-                if row and row["by_"] == "rules":  # you may have edited it meanwhile: yours wins
+                if row and (row["by_"] == "rules" or junk(current.get(p["code"]))) and not junk(b):  # you may have edited it meanwhile: yours wins
                     _store(db, server.run, p["code"], b, "agent")
                     done += 1
         except Exception as exc:
@@ -272,17 +356,29 @@ def runs(db, run, limit_per_play=6):
     return out
 
 
+SPARE = 1.5   # people found per email slot: some are rejected, have no checked email or are already in a conversation
+MOST = 60     # a ceiling on lookups a day, to keep the search and email-check credits in hand
+
+
 def per_day(db, run):
+    """New people a day (sir, 1 Dec: "4 are still pending; why don't we have those 4 already and more?"). It was a fixed 5
+    a day while the mailboxes send 20, rising to 40 each: the list ran dry every day. Now it is at least one and a half
+    times what the sellers' mailboxes may send in a day, or your own setting when that is higher."""
     import playbook
-    return max(1, playbook.rule_int(db, run, "daily_leads", 5))
+    setting = max(1, playbook.rule_int(db, run, "daily_leads", 5))
+    try:
+        import sellers
+        slots = sum(s["cap_today"] or s["daily_max"] for s in sellers.overview(db, run) if s["state"] in ("ready", "warming") and s["connected"])
+    except Exception:
+        slots = 0
+    return max(setting, min(MOST, math.ceil(slots * SPARE)))
 
 
 def rotation(db, run, today=None):
     """Which plays search today, and who goes next: the play waiting longest goes first (fewest leads breaks a tie).
     Enough plays search each day that every live play gets a turn at least once a week."""
-    import growth
     import playbook
-    today = today or datetime.now(growth.IST).date()
+    today = today or datetime.now(timezone.utc).date()  # a world day, not India's
     live = [p for p in playbook._play_rows(db, run) if p["status"] == "live"]
     if not live:
         return {"today": [], "next": [], "per_day": per_day(db, run), "plays_per_day": 0, "each": 0, "each_of": {}, "schedule": {}}
@@ -327,9 +423,45 @@ def rotation(db, run, today=None):
             "done_today": done_today, "each_of": each_of, "schedule": schedule}
 
 
+def _apollo_today(server, now):
+    """Apollo requests spent or held by searches started today (UTC)."""
+    total = 0
+    with server.connect() as db:
+        for r in server.run(db, "SELECT status, estimate_json, actual_json FROM search_runs WHERE started_at >= ?", (now.date().isoformat(),)).fetchall():
+            data = r["actual_json"] if r["status"] in ("completed", "failed") else r["estimate_json"]
+            try:
+                total += int(json.loads(data or "{}").get("apollo", 0))
+            except (ValueError, TypeError):
+                pass
+    return total
+
+
+def _fit(server, want, now=None):
+    """Fewer leads when this month's Apollo requests are short, so the search still runs (sir, 2 Dec: 189 needed, 170 left)."""
+    import provider_search
+    if not want or not hasattr(server, "budget_status"):
+        return want
+    with server.connect() as db:
+        st = server.budget_status(db, {"apollo": 0, "brave": 0, "gemini": 0})
+    left = st["limits"].get("apollo", 0) - st["used"].get("apollo", 0) - st["held"].get("apollo", 0)
+    # Spread over the month (sir, 2 Dec: "What if the app uses them all in day one?"): today gets an even share of what
+    # was left this morning.
+    now = now or datetime.now(timezone.utc)
+    days = calendar.monthrange(now.year, now.month)[1] - now.day + 1
+    spent = _apollo_today(server, now)
+    share = math.ceil((left + spent) / days) - spent
+    if left > 0 and share < provider_search.estimate_requests(want=1)["apollo"]:
+        raise server.BudgetBlocked("Today's Apollo share is used · next search tomorrow")
+    left = min(left, share) if left > 0 else left
+    while want > 1 and provider_search.estimate_requests(want=want)["apollo"] > left:
+        want -= 1
+    return want
+
+
 def _discover(server, service, profile, want, cursor, skip):
     """One budgeted company search; saves what it finds and returns (lead ids with a contact, how many have an email)."""
     import provider_search
+    want = _fit(server, want)
     run_id, allowance = server.reserve_search(service, provider_search.estimate_requests(want=want))
     meter = provider_search.Meter(allowance)
     try:
@@ -382,13 +514,63 @@ def search_play(server, code, want=None):
 
     # Named accounts: this play's own, and (for a team play) the named companies, looked up for this play's job titles
     # until someone from that company is on this play.
+    import lead_fit
     with closing(server.connect()) as db:
-        here = {str(r["company"]).strip().lower() for r in server.run(db, "SELECT l.company FROM leads l JOIN pb_lead_play p ON p.lead_id=l.id WHERE p.play=?", (code,)).fetchall()}
+        decided = lead_fit.email_list(db, server.run)
+        # A company counts as done only when someone you did not reject is on this play (sir, 1 Dec: after rejecting two
+        # people at VR, V1 never looked for anyone else there).
+        here = {str(r["company"]).strip().lower() for r in server.run(db, "SELECT l.company, l.contact_name FROM leads l JOIN pb_lead_play p ON p.lead_id=l.id WHERE p.play=?", (code,)).fetchall()
+                if decided.get(lead_fit.person_key(r["company"], r["contact_name"])) != "rejected"}
         owner = playbook.owner_play(db, server.run)
         named = [a[0] for a in (next((p for p in _plays_raw(db, server.run) if p["code"] == owner), {}).get("accounts_raw", []))] if owner and owner != code else []
-    accounts = [a for a in dict.fromkeys([a[0] for a in play["accounts_raw"]] + named) if a.strip().lower() not in here][:2]
+        # A company looked up in the last 14 days with nobody found is not asked again yet (each lookup costs).
+        since = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
+        empty = set()
+        for r in server.run(db, "SELECT steps FROM pb_search_runs WHERE play=? AND at>=?", (code, since)).fetchall():
+            for s in json.loads(r["steps"] or "[]"):
+                if str(s.get("label", "")).startswith("Named account: ") and not s.get("found"):
+                    empty.add(s["label"][len("Named account: "):].strip().lower())
+    is_owner = code == owner
+    todo = [a for a in dict.fromkeys([a[0] for a in play["accounts_raw"]] + named) if a.strip().lower() not in here]
+    accounts = [a for a in todo if a.strip().lower() not in empty][:want if is_owner else 2]
     for name in accounts:
         step(f"Named account: {name}", "account", {**base, "lookup_name": name, "keywords": "", "exclusions": ""}, 1, f"name:{code}")
+    if is_owner and not junk(b) and len(ids) < want:
+        # Sir, 1 Dec ("how do I get more leads into that play?"): when the named companies are done, V1 finds the owner, MD
+        # or CEO of property developers by its brief; each company found joins the named accounts (the team plays then
+        # look it up for their own job titles).
+        step("Owners at developers", "search", base, want - len(ids), f"play:{code}")
+        if len(ids) < want and b.get("more_words"):
+            step("Fallback keywords added: " + ", ".join(b["more_words"][:3]), "search",
+                 {**base, "keywords": ", ".join(b["more_words"]), "employee_min": "", "employee_max": ""}, want - len(ids), f"play:{code}:more")
+        with closing(server.connect()) as db, db:
+            for i in ids:
+                row = server.run(db, "SELECT company, city FROM leads WHERE id=?", (i,)).fetchone()
+                if row and row["company"]:
+                    try:
+                        playbook.account_action(db, server.run, code, {"add": row["company"], "city": row["city"] or "", "source": "lead"})
+                    except ValueError:
+                        pass  # the play's list is full
+    if is_owner:
+        note = ""
+        if not ids:
+            waiting = [a for a in todo if a.strip().lower() in empty]
+            done = len(play["accounts_raw"]) - len(todo)
+            note = ("Nobody new found" + (f" at {', '.join(accounts)}" if accounts else "") + ". "
+                    + ((f"Your only named account already has someone on {code}. " if len(play["accounts_raw"]) == 1 and done == 1 else
+                        f"{done} of your {len(play['accounts_raw'])} named accounts already {'has' if done == 1 else 'have'} someone on {code}. ") if play["accounts_raw"] else "")
+                    + (f"{', '.join(waiting[:3])} had nobody last time and are asked again after 14 days. " if waiting else "")
+                    + (f"No new owners at developers in {', '.join(b['countries'][:3])} either; the next search widens the words." if not junk(b) else ""))
+            if warnings:
+                note += " The database reported: " + str(warnings[0])[:120]
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO pb_search_runs (play, at, found, with_email, steps, note, lead_ids) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       (code, stamp(), len(ids), emails, json.dumps(steps), note, json.dumps(ids)))
+        try:
+            lead_fit.check(server, min(len(ids), 5))
+        except Exception:
+            pass
+        return {"play": code, "found": len(ids), "with_email": emails, "steps": steps, "note": note}
     if len(ids) < want:
         step("Search with the brief", "search", base, want - len(ids), f"play:{code}")
     if len(ids) < want and (b["size_min"] or b["size_max"]):
@@ -402,8 +584,7 @@ def search_play(server, code, want=None):
         step(f"From the news: {name}", "news", {**base, "lookup_name": name, "keywords": "", "exclusions": ""}, 1, f"name:{code}")
     note = ""
     if not ids:
-        note = (f"Nothing new for {', '.join(b['words'][:3])} in {', '.join(b['countries'][:3])}. "
-                + ("Add related words or another country in the brief." if not b.get("more_words") else "Try other words or countries in the brief."))
+        note = f"Nothing new for {', '.join(b['words'][:3])} in {', '.join(b['countries'][:3])}."
         if warnings:
             note += " The database reported: " + str(warnings[0])[:120]
     with closing(server.connect()) as db, db:
@@ -415,6 +596,35 @@ def search_play(server, code, want=None):
     except Exception:
         pass
     return {"play": code, "found": len(ids), "with_email": emails, "steps": steps, "note": note}
+
+
+SEARCH_GAP_MIN = 20  # minutes between automatic searches, day and night
+
+
+def search_next(server, now=None):
+    """The next play due today (UTC) searches now, any hour; one search every SEARCH_GAP_MIN minutes."""
+    now = now or datetime.now(timezone.utc)
+    if server.PUBLIC_NO_AUTH or not all(os.environ.get(k) for k in ("APOLLO_API_KEY", "BRAVE_SEARCH_API_KEY", "GEMINI_API_KEY")):
+        return None
+    if not server.search_lock.acquire(blocking=False):
+        return None  # a search by hand is running: the next round tries again
+    try:
+        with closing(server.connect()) as db, db:
+            row = server.run(db, "SELECT last FROM pb_ticks WHERE name='search_next'").fetchone()
+            if row and row["last"] > (now - timedelta(minutes=SEARCH_GAP_MIN)).isoformat():
+                return None
+            r = rotation(db, server.run, now.date())
+            due = [c for c in r["today"] if c not in r.get("done_today", [])]
+            if not due:
+                return None
+            server.run(db, "DELETE FROM pb_ticks WHERE name='search_next'")
+            server.run(db, "INSERT INTO pb_ticks (name, last) VALUES ('search_next', ?)", (now.isoformat(),))
+        return search_play(server, due[0], r["each_of"].get(due[0], r["each"]))
+    except Exception as exc:
+        logging.warning("Automatic search for %s stopped: %s", due[0], exc)
+        return None
+    finally:
+        server.search_lock.release()
 
 
 def search_today(server):
@@ -438,8 +648,13 @@ def draft_first_emails(server, limit=3):
     with closing(server.connect()) as db:
         approved = {p for p, d in lead_fit.email_list(db, server.run).items() if d == "approved"}
         tried = {r["lead_id"]: r for r in server.run(db, "SELECT * FROM pb_first_draft").fetchall()}
+        # One person, one conversation (sir, 1 Dec): no first email to an address any lead record already has an email to.
         leads = [dict(r) for r in server.run(db, """SELECT l.* FROM leads l WHERE l.review_decision='active' AND l.email IS NOT NULL AND l.email<>''
-                 AND NOT EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.channel='Email')""").fetchall()]
+                 AND NOT EXISTS (SELECT 1 FROM growth_items g JOIN leads o ON o.id=g.lead_id WHERE g.kind='outreach' AND g.channel='Email'
+                                 AND LOWER(TRIM(o.email))=LOWER(TRIM(l.email)))
+                 AND NOT EXISTS (SELECT 1 FROM leads o WHERE LOWER(TRIM(o.email))=LOWER(TRIM(l.email)) AND o.status='not_interested')""").fetchall()]
+        seen = set()
+        leads = [l for l in leads if not (l["email"].strip().lower() in seen or seen.add(l["email"].strip().lower()))]  # two records, one draft
         leads = [l for l in leads if lead_fit.person_key(l["company"], l["contact_name"]) in approved]
         if os.environ.get("APOLLO_API_KEY"):
             # Only an address Apollo has confirmed, at the person's own company (lead_check; sir, 29 Nov: low bounces).
@@ -508,6 +723,71 @@ def draft_followups(server, limit=3):
             done += 1
         except Exception:
             continue
+    return done
+
+
+REPLY_KINDS = ("positive", "not_now", "other")  # never STOP, not interested, wrong person, out of office or a bounce
+QUOTED = re.compile(r"^(from:|sent:|-{2,}\s*original message|on .{4,120} wrote:|_{5,})", re.I | re.M)
+
+
+def their_text(server, reply):
+    """What they wrote, without the quoted earlier emails: the full message from the seller's mailbox, else the preview."""
+    text = reply.get("preview") or ""
+    try:
+        import urllib.parse
+        import outlook
+        import sellers
+        token = outlook.access_token(server, sellers.account_of(reply["seller_id"]))
+        _, m = outlook.http("https://graph.microsoft.com/v1.0/me/messages/" + urllib.parse.quote(reply["id"]) + "?$select=body,uniqueBody",
+                            token=token, extra={"Prefer": 'outlook.body-content-type="text"'})
+        text = str(((m.get("uniqueBody") or m.get("body") or {}).get("content")) or text)
+    except Exception:
+        pass
+    cut = QUOTED.search(text)
+    return (text[:cut.start()] if cut else text).strip()[:1500]
+
+
+def draft_replies(server, limit=3, fetch=None):
+    """When someone answers (positive, not now, or a question), the agent drafts our answer for approval (sir, 1 Dec).
+    Only their newest message is answered, once; not when the seller already answered in Outlook or the person said stop."""
+    if not os.environ.get("GEMINI_API_KEY"):
+        return 0
+    import playbook
+    with closing(server.connect()) as db:
+        if not playbook.rule(db, server.run, "reply_drafts")[0]:
+            return 0
+        since = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
+        rows = [dict(r) for r in server.run(db, """SELECT r.*, l.service FROM pb_replies r JOIN leads l ON l.id=r.lead_id
+            WHERE r.bounce=0 AND r.received_at>=? AND l.review_decision='active' AND l.status<>'not_interested'
+              AND NOT EXISTS (SELECT 1 FROM pb_replies n WHERE n.lead_id=r.lead_id AND n.received_at>r.received_at)
+              AND NOT EXISTS (SELECT 1 FROM pb_reply_draft d WHERE d.reply_id=r.id AND (d.state<>'failed' OR d.at>?))
+              AND NOT EXISTS (SELECT 1 FROM pb_answers a WHERE a.lead_id=r.lead_id AND a.sent_at>r.received_at)
+            ORDER BY r.received_at""", (since, (datetime.now(timezone.utc) - timedelta(days=1)).isoformat())).fetchall()]
+    rows = [r for r in rows if r["kind"] in REPLY_KINDS]
+    done = 0
+    for r in rows[:limit]:
+        text = fetch(r) if fetch else their_text(server, r)
+        guidance = ""
+        try:
+            import sellers
+            with closing(server.connect()) as db:
+                writer = sellers.get(db, server.run, r["seller_id"])
+            if writer:
+                guidance = f"Write as {writer['name']}{', ' + writer['title'] if writer.get('title') else ''} at Voxel1, in the first person; end with 'Kind regards,' only (the name and signature are added). "
+        except Exception:
+            pass
+        try:
+            item = server.ai_draft_lead(r["service"], r["lead_id"], {"purpose": "Reply", "reply_text": text or r["preview"], "reply_subject": r["subject"], "guidance": guidance})
+            state, item_id, error = "drafted", item.get("id"), ""
+            done += 1
+        except Exception as exc:
+            state, item_id, error = "failed", None, str(exc)[:300]
+        with closing(server.connect()) as db, db:
+            server.run(db, """INSERT INTO pb_reply_draft (reply_id, lead_id, item_id, state, error, at) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(reply_id) DO UPDATE SET item_id=excluded.item_id, state=excluded.state, error=excluded.error, at=excluded.at""",
+                       (r["id"], r["lead_id"], item_id, state, error, stamp()))
+        if state == "failed" and "budget" in error.lower():
+            break
     return done
 
 

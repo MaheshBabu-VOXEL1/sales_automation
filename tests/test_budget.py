@@ -108,7 +108,8 @@ class BudgetTest(unittest.TestCase):
 
     def test_exhausted_cap_blocks_next_search_before_any_request(self):
         limits = {**LIMITS, "VOXEL1_MONTHLY_APOLLO_REQUESTS": "27"}
-        with patch.dict(os.environ, {**KEYS, **limits}, clear=True), patch.object(provider_search, "request_json", side_effect=fake_providers) as call:
+        with patch.dict(os.environ, {**KEYS, **limits}, clear=True), patch.object(provider_search, "request_json", side_effect=fake_providers) as call, \
+                patch.object(server, "APOLLO_PLAN", 0):
             self.assertEqual(self.request("POST", "/api/services/training/discover", CONFIRM)[0], 200)
             self.assertEqual(self.request("POST", "/api/services/bim/discover", CONFIRM)[0], 200)
             calls_before = call.call_count

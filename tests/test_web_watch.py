@@ -67,6 +67,32 @@ class WebWatchTests(unittest.TestCase):
         item = next(f for f in playbook.feed(self.s.db, self.s.run) if f.get("url"))
         self.assertEqual((item["icon"], item["so_what"]), ("job", "They are hiring detailers: offer per-tonne detailing."))
 
+    def test_a_launch_in_the_news_suggests_its_developer_as_a_named_account(self):
+        # Sir, 1 Dec: V1 had one named account, so nobody to find. Launches in the news now suggest companies for his Approve.
+        db, run = self.s.db, self.s.run
+        playbook.add_named_account(db, run, {"add": "Navanaami"})
+        playbook.set_rule(db, run, {"key": "watch_searches", "value": "60"})
+
+        def search(q):
+            if "new residential project launch Hyderabad" in q:
+                return brave("Aparna launches Zenon towers in Gachibowli", "https://example.com/aparna", "Aparna Constructions launched")
+            return {"web": {"results": []}}
+
+        def ask(prompt):
+            return {"keep": [{"i": 0, "kind": "news", "so_what": "A new launch: write to the MD.", "developer": "Aparna Constructions", "project": "Zenon", "city": "Hyderabad"}]}
+        out = web_watch.run_watch(self.s, search=search, ask=ask, now=MORNING)
+        self.assertEqual(out["suggested"], 1)
+        hit = next(a for a in playbook.named_accounts(db, run) if a["name"] == "Aparna Constructions")
+        self.assertEqual((hit["state"], hit["source"], hit["city"]), ("suggested", "news", "Hyderabad"))
+        self.assertIn("Launch: Zenon, Hyderabad", hit["note"])
+        # Removed once, never suggested again.
+        playbook.remove_account(db, run, hit["play"], "Aparna Constructions")
+        self.assertFalse(playbook.suggest_named_account(db, run, "Aparna Constructions", "Hyderabad", "again"))
+        # When the news check cannot run, the reason is kept for the Named accounts page.
+        with mock.patch.dict(os.environ, {"BRAVE_SEARCH_API_KEY": ""}):
+            web_watch.run_watch(self.s, force=True, now=MORNING)
+        self.assertIn("BRAVE_SEARCH_API_KEY", playbook._watch_state(db, run)["skip"])
+
     def test_once_a_day_after_seven_and_respects_the_switch_and_cap(self):
         calls = []
         def search(q):

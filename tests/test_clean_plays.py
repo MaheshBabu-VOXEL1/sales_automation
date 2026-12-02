@@ -85,8 +85,16 @@ class CleanPlaysTest(unittest.TestCase):
         with closing(server.connect()) as db, db:
             code = playbook.add_play(db, server.run, {"name": "Test market", "offering": "Rebar Studio"})
             self.assertNotIn(code, play_engine.rotation(db, server.run)["today"] + [x["code"] for x in play_engine.rotation(db, server.run)["next"]])
-            with self.assertRaises(ValueError):
-                playbook.set_status(db, server.run, code, "live")  # no "who buys" yet
+            with patch.object(playbook, "ask_gemini", return_value={"who": "Plant heads at precast factories."}):
+                playbook.set_status(db, server.run, code, "live")  # no "who buys" yet: the agent writes it
+            self.assertEqual((self.play(db, code)["status"], self.play(db, code)["who"]), ("live", "Plant heads at precast factories"))
+            other = playbook.add_play(db, server.run, {"name": "Second market", "offering": "Rebar Studio"})
+            with patch.object(playbook, "ask_gemini", side_effect=OSError("no model")):
+                playbook.set_status(db, server.run, other, "live")
+            self.assertTrue(self.play(db, other)["who"])
+            playbook.set_status(db, server.run, code, "paused")
+            run_sql = server.run
+            run_sql(db, "UPDATE plays SET status='draft' WHERE code=?", (code,))
             playbook.edit_play(db, server.run, code, {"who": "Precast plant heads", "trigger": "New plant lines", "proof": "Hyderabad test", "offer": "Free POC on one element"})
             playbook.set_status(db, server.run, code, "live")
             p = self.play(db, code)
@@ -107,8 +115,8 @@ class CleanPlaysTest(unittest.TestCase):
             playbook.add_named_account(db, server.run, {"add": "Prestige Group"})
             self.assertEqual(playbook.owner_play(db, server.run), code)  # one owner play
             m = sellers.add(db, server.run, {"name": "Mirah Sen", "email": "mirah.s@voxel1.ai"})
-            with self.assertRaises(ValueError):
-                sellers.assign(db, server.run, code, m["id"])  # owner emails go from your mailbox
+            sellers.assign(db, server.run, code, m["id"])  # a seller may run it too (sir, 1 Dec: V1 to Risha)
+            self.assertEqual(sellers.play_sellers(db, server.run)[code], m["id"])
             playbook.set_status(db, server.run, code, "live")
 
     def test_retiring_a_play_moves_its_leads(self):

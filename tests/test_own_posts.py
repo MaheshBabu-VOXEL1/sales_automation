@@ -52,7 +52,11 @@ class OwnPostsTest(unittest.TestCase):
         self.assertEqual(self.request("POST", f"/api/growth/own-posts/{post['id']}/image/portrait", b"not an image", "image/png")[0], 400)
         past = self.made(when=-timedelta(hours=1), instagram={"on": False})
         code, body = self.approve(past)
-        self.assertIn("future", body["error"])
+        # Sir, 30 Nov: a post whose time has passed takes the next free slot instead of asking for a time; it never posts at once.
+        self.assertEqual((code, body["state"]), (200, "approved"))
+        self.assertGreater(datetime.fromisoformat(body["moved_to"]), datetime.now(timezone.utc) + timedelta(minutes=59))
+        self.assertEqual(body["scheduled_at"], body["moved_to"])
+        self.assertIn(datetime.fromisoformat(body["moved_to"]).astimezone(timezone(timedelta(hours=5, minutes=30))).hour, (9, 12, 15, 18))
         code, approved = self.approve(post)
         self.assertEqual((code, approved["state"]), (200, "approved"))
         self.assertEqual(self.request("PUT", f"/api/growth/own-posts/{post['id']}", {"revision": approved["revision"], "title": "x"})[0], 400)

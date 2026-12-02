@@ -495,14 +495,20 @@ def approve(db, run, post_id, payload):
     found = problems(db, run, post)
     if found:
         raise ValueError(" ".join(i for issues in found.values() for i in issues))
-    if datetime.fromisoformat(post["scheduled_at"]) <= datetime.now(timezone.utc):
-        raise ValueError("Choose a time in the future, so approving never posts at once.")
-    changed = run(db, "UPDATE own_posts SET state='approved', results='{}', revision=revision+1, updated_at=? WHERE id=? AND revision=?",
-                  (growth.stamp(), post_id, post["revision"]))
+    moved = ""
+    if not post["scheduled_at"] or datetime.fromisoformat(post["scheduled_at"]) <= datetime.now(timezone.utc):
+        # Its time has passed: it takes the next free slot instead of asking you for a time, and never posts at once.
+        import post_schedule
+        moved = post_schedule.next_free_slot(db, run, post_id)
+        if not moved:
+            raise ValueError("No free posting slot was found. Choose a time for this post.")
+        run(db, "UPDATE own_post_schedule SET scheduled_at=?, reason=? WHERE post_id=?", (moved, "Its time had passed: the next free slot.", post_id))
+    changed = run(db, "UPDATE own_posts SET state='approved', results='{}', scheduled_at=COALESCE(NULLIF(?, ''), scheduled_at), revision=revision+1, updated_at=? WHERE id=? AND revision=?",
+                  (moved, growth.stamp(), post_id, post["revision"]))
     if changed.rowcount != 1:
         raise growth.Conflict("This post changed. Reload and try again.")
-    growth.event(db, run, post["service"], None, None, "own_post_approved", {"id": post_id, "title": post["title"]})
-    return get(db, run, post_id)
+    growth.event(db, run, post["service"], None, None, "own_post_approved", {"id": post_id, "title": post["title"], **({"moved_to": moved} if moved else {})})
+    return {**get(db, run, post_id), "moved_to": moved}
 
 
 def unapprove(db, run, post_id, payload):

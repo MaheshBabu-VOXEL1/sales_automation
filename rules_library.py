@@ -9,12 +9,20 @@ used_by: who applies it. Writers get the text in their instructions; the rest ar
 Research behind the rules (27 Nov 2026): see `why` and `url`.
 """
 
-AREAS = ["Goal", "Approvals", "Leads", "Emails", "Sending", "Posts", "Clients", "Visibility", "Events", "Web watch"]
+AREAS = ["Goal", "Approvals", "Leads", "Emails", "Signature", "Sending", "Posts", "Clients", "Visibility", "Events", "Web watch"]
 
 # key, area, label, default value, kind, used_by, why, url
 LIBRARY = [
     ("goal_projects", "Goal", "Projects to win this quarter", "", "number", "Playbook", "The number of projects to win this quarter; the agent works towards it.", ""),
     ("approval", "Approvals", "Approval", "Each channel below says whether it needs your approval. Anything that does waits in To approve.", "fixed", "Sending", "Your rule.", ""),
+    ("approve_leads", "Approvals", "Leads need my approval", "New leads wait in To review for your Approve or Reject", "toggle", "Agent",
+     "Off: the agent approves a lead when it has a full name, a verified email, a Yes from Gemini for an offering, and is not a client or Kunal Arora's; the rest wait for you. It never rejects.", ""),
+    ("subject_tests", "Emails", "Subject-line tests", "The agent tests subject lines on each running play and keeps what gets replies", "toggle", "Subject tests",
+     "Up to 3 lines per play take turns; a line is dropped only after 30 sends each and when it has under a 5% chance of being the best. Every decision is in the play's Results.", ""),
+    ("reply_drafts", "Emails", "Answers to replies", "The agent drafts an answer when someone replies", "toggle", "Reply drafts",
+     "For positive replies, 'not now' and questions; never for STOP, not interested, wrong person or out of office. The answer goes in the same thread, from the same person, after your approval.", ""),
+    ("subject_never", "Emails", "Never in a subject", "handmade, hand made, hand-made", "text", "Email writer, Subject tests, Agent",
+     "Words you ruled out (sir, 1 Dec: \"don't use handmade\"). Lines with them are never tested, waiting emails are changed, and no writer uses them.", ""),
     ("approve_emails", "Approvals", "Emails need my approval", "Emails to leads wait for you before they go out", "toggle", "Sending", "Off: drafts that pass the email rules are approved on their own.", ""),
     ("approve_posts", "Approvals", "Social posts need my approval", "Posts wait for you before they are published", "toggle", "Post schedule", "Off: posts are approved on their own and published at their time.", ""),
     ("approve_updates", "Approvals", "Client updates need my approval", "Weekly client updates wait for you before they go out", "toggle", "Sending", "Off: updates are approved on their own.", ""),
@@ -30,9 +38,10 @@ LIBRARY = [
     ("email_words", "Emails", "Most words in an email", "90", "number", "Email writer", "Gong: top cold emails are 50–100 words. Hunter (34M emails): shorter gets more replies.", "https://hunter.io/blog/cold-email-word-count"),
     ("one_to_one", "Emails", "One person, their project", "Write to one person about their own project, tender, plant or need; never a mass mail", "text", "Email writer", "Personalised emails get about twice the replies (Woodpecker, 20M emails).", "https://woodpecker.co/blog/cold-email-statistics/"),
     ("one_ask", "Emails", "One easy question", "End with one easy question about interest, not a request for a meeting slot", "text", "Email writer", "Gong (304K emails): interest-based asks did best.", "https://www.gong.io/resources/labs/this-surprising-cold-email-cta-will-help-you-book-a-lot-more-meetings/"),
-    ("subject", "Emails", "Subject line", "2–6 plain words, no hype", "text", "Email writer", "Short, plain subjects do best across Lavender, Reply.io and Hunter data.", "https://reply.io/reply-research-subject-lines/"),
+    ("subject", "Emails", "Subject style", "Sentence case, like the approved 'Saving on structural steel': a capital first letter, names and acronyms as written (3D, BBS, BIM, Bar Bending Schedules), the rest small; never all lowercase, never Title Case On Every Word. 2–7 plain words, no hype, no exclamation marks, no 'free', no RE: or FW:. A company name is written without Pvt. Ltd., Limited or LLP.", "text", "Email writer, Subject tests, Agent",
+     "Every subject writer gets this (first emails, the agent's edits, subject tests), whichever AI model is used; the app also corrects the case and company name of every subject it saves (sir, 1 Dec). Short, plain subjects do best across Lavender, Reply.io and Hunter data.", "https://reply.io/reply-research-subject-lines/"),
     ("email_content", "Emails", "Never in an email", "Discounts, a price that is not approved, or an invented client, project or number", "fixed", "Email writer", "From the build spec (claudePlane.md), checked before a draft is saved. Real results from Voxel1's own facts are allowed.", ""),
-    ("optout", "Emails", "Opt-out line", "Every email ends: \"If you would rather not hear from us, reply and we will not contact you again.\"", "fixed", "Email writer", "Required by anti-spam rules (UK PECR and others).", "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guidance-on-direct-marketing-using-electronic-mail/how-do-we-comply-with-the-pecr-electronic-mail-marketing-rules/"),
+    ("optout", "Emails", "Opt-out line", "Every email ends with a small grey footnote: \"If this isn't relevant, just reply STOP and we won't email you again.\"", "fixed", "Email writer", "Required by anti-spam rules (UK PECR and others).", "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guidance-on-direct-marketing-using-electronic-mail/how-do-we-comply-with-the-pecr-electronic-mail-marketing-rules/"),
 
     ("auto_send", "Sending", "Approved emails go out on their own", "When an email is approved it is queued with Outlook for the recipient's working hours, no extra Send step", "toggle", "Sending",
      "Saves a step per email. Every approved email counts as your confirmation that it is a one-to-one business email to a work address.", ""),
@@ -41,7 +50,17 @@ LIBRARY = [
      "Saudi Arabia and Qatar work Sunday–Thursday; the UAE moved to Monday–Friday in 2022.", "https://www.thenationalnews.com/uae/government/2021/12/07/breaking-uae-makes-major-changes-to-working-week"),
     ("pauses", "Sending", "Pause dates", "", "pauses", "Sending", "For Ramadan, Eid or Diwali weeks. One line each, e.g. 2027-02-08 to 2027-03-09: Saudi Arabia, UAE, Qatar", "https://mohre.gov.ae/en/media-center/news/12/2/2026/reduction-of-working-hours-for-private-sector-employees-by-two-hours-daily-during-the-holy-month-of"),
     ("send_cap", "Sending", "Emails per offering a day", "5", "number", "Sending", "Keeps volume low and personal; protects the sending domain.", ""),
-    ("footer", "Sending", "Signature", "Voxel1 · voxel1.com", "text", "Sending", "Every email says who it is from (anti-spam rules everywhere).", "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/"),
+    # The signature under every email (sir, 30 Nov): the sender's name in bold, their title, the company in bold, what we
+    # do, their phone. Sellers' names, titles and phones are in their Sales team profiles; yours and the shared lines are here.
+    ("default_sender", "Signature", "Who sends when no one is set", "", "text", "Sending",
+     "A seller's name. Emails from a play with no seller, your named accounts' play and client updates go from their mailbox, with their signature. Empty: those emails wait. Nothing automated goes from your own mailbox.", ""),
+    ("sig_title", "Signature", "Title when a person has none", "Business Development Manager", "text", "Email signature", "Used under a seller's name when their profile has no title (sir, 1 Dec).", ""),
+    ("sig_company", "Signature", "Company (bold)", "Voxel1 Construction Technologies", "text", "Email signature", "Every email says who it is from (anti-spam rules everywhere).", "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/business-to-business-marketing/"),
+    ("sig_line", "Signature", "What we do", "BIM · XIM · Vitals · Rebar Studio", "text", "Email signature", "One line under the company name.", ""),
+    ("sig_website", "Signature", "Website", "www.voxel1.com", "text", "Email signature", "Last line of every signature (sir, 29 Nov: the website, no email address).", ""),
+    ("owner_name", "Signature", "Your name (bold)", "", "text", "Email signature", "For emails from your own mailbox (your named accounts).", ""),
+    ("owner_title", "Signature", "Your title", "", "text", "Email signature", "Left out when empty.", ""),
+    ("owner_phone", "Signature", "Your phone", "", "text", "Email signature", "Left out when empty.", ""),
     ("not_interested", "Sending", "Not interested", "Anyone marked not interested is never emailed again", "fixed", "Sending", "Respect every opt-out.", ""),
 
     ("posts_per_day", "Posts", "Posts a day", "4", "number", "Post schedule", "Your setting; posts at least 2 hours apart, offerings mixed.", ""),

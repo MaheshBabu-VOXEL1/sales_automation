@@ -135,5 +135,22 @@ class VercelTest(unittest.TestCase):
         server._commit = None
 
 
+class SignInSurvivesDeploysTest(unittest.TestCase):
+    def test_a_sign_in_survives_a_new_server_copy_without_a_session_secret(self):
+        # Sir, 30 Nov: the app kept signing out after every deploy; without VOXEL1_SESSION_SECRET a sign-in lived in one copy's memory.
+        import importlib
+        import time
+        env = {"VOXEL1_AUTH_USER": "voxel1", "VOXEL1_AUTH_PASSWORD": "pw", "VOXEL1_SESSION_SECRET": ""}
+        with patch.dict("os.environ", env):
+            first = importlib.reload(server)
+            token = first.signed_session(int(time.time()) + 3600)
+            second = importlib.reload(server)  # a new copy, as after a deploy
+            self.assertTrue(second.SESSION_SECRET)
+            self.assertTrue(second.signed_session_ok(token))
+        with patch.dict("os.environ", {**env, "VOXEL1_AUTH_PASSWORD": "changed"}):
+            self.assertFalse(importlib.reload(server).signed_session_ok(token))  # a new password signs everyone out
+        importlib.reload(server)
+
+
 if __name__ == "__main__":
     unittest.main()
