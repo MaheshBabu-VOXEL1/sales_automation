@@ -1333,7 +1333,7 @@ function pxSearchTab(p, part = "all") {
   if (part === "icp") return card;
   if (part === "cadence") return sched;
   return `${part === "runs" ? "" : sched + card}<div class="px-card" id="px-sec-runs"><div class="px-phase" style="margin:0">Search history</div><div>${list}</div>
-    <div class="px-row px-flat px-searchnow"><span class="px-m"><b>${nextLine}</b><small>${S.pb.search_ready ? `Or run one now: up to ${r.each || 1} ${r.each === 1 ? "lead" : "leads"}, counted in this month's budget` : "Lead search needs its keys on the server."}</small></span>
+    <div class="px-row px-flat px-searchnow"><span class="px-m"><b>${nextLine}</b><small>${S.pb.search_ready ? `Up to ${r.each || 1} ${r.each === 1 ? "lead" : "leads"}` : "Lead search is not connected"}</small></span>
     <button type="button" class="px-btn pri px-go" data-act="px-search" data-code="${esc(p.code)}" ${S.pb.search_ready && !busy ? "" : "disabled"}>${busy ? "Searching…" : "Search now"}</button></div></div>`;
 }
 function pxKeepSize() {

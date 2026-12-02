@@ -423,9 +423,23 @@ def rotation(db, run, today=None):
             "done_today": done_today, "each_of": each_of, "schedule": schedule}
 
 
+def _fit(server, want):
+    """Fewer leads when this month's Apollo requests are short, so the search still runs (sir, 2 Dec: 189 needed, 170 left)."""
+    import provider_search
+    if not want or not hasattr(server, "budget_status"):
+        return want
+    with server.connect() as db:
+        st = server.budget_status(db, {"apollo": 0, "brave": 0, "gemini": 0})
+    left = st["limits"].get("apollo", 0) - st["used"].get("apollo", 0) - st["held"].get("apollo", 0)
+    while want > 1 and provider_search.estimate_requests(want=want)["apollo"] > left:
+        want -= 1
+    return want
+
+
 def _discover(server, service, profile, want, cursor, skip):
     """One budgeted company search; saves what it finds and returns (lead ids with a contact, how many have an email)."""
     import provider_search
+    want = _fit(server, want)
     run_id, allowance = server.reserve_search(service, provider_search.estimate_requests(want=want))
     meter = provider_search.Meter(allowance)
     try:
@@ -548,8 +562,7 @@ def search_play(server, code, want=None):
         step(f"From the news: {name}", "news", {**base, "lookup_name": name, "keywords": "", "exclusions": ""}, 1, f"name:{code}")
     note = ""
     if not ids:
-        note = (f"Nothing new for {', '.join(b['words'][:3])} in {', '.join(b['countries'][:3])}. "
-                + ("Add related words or another country in the brief." if not b.get("more_words") else "Try other words or countries in the brief."))
+        note = f"Nothing new for {', '.join(b['words'][:3])} in {', '.join(b['countries'][:3])}."
         if warnings:
             note += " The database reported: " + str(warnings[0])[:120]
     with closing(server.connect()) as db, db:
