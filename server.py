@@ -426,6 +426,7 @@ def month_key() -> str:
 
 SEARCH_FLOOR = 3000  # company searches a month at least
 APOLLO_PLAN = 2500  # Apollo Basic, paid 1 Dec: about 2,500 credits a month; the app's request count is never below credits used
+BRAVE_PLAN = 1000  # Brave Search, $5 a month (sir, 2 Dec): $5 per 1,000 requests
 
 
 def budget_limits() -> dict:
@@ -435,6 +436,8 @@ def budget_limits() -> dict:
         limits[key] = int(value) if value.isdigit() else 0
     if limits.get("apollo"):
         limits["apollo"] = max(limits["apollo"], APOLLO_PLAN)
+    if limits.get("brave"):
+        limits["brave"] = BRAVE_PLAN
     if limits.get("searches"):
         # Each play search is several company searches (one per named account and step); 40 a month ran out on the 2nd
         # (sir, 3 Dec). The spend is held by Apollo's requests, spread over the month; this only stops a runaway loop.

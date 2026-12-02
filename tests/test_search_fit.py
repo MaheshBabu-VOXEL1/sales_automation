@@ -51,6 +51,22 @@ class SearchFitTest(unittest.TestCase):
         with patch.dict(os.environ, {"VOXEL1_MONTHLY_APOLLO_REQUESTS": "9000"}):
             self.assertEqual(real_server.budget_limits()["apollo"], 9000)
 
+    def test_brave_is_the_5_dollar_plan_spread_over_the_month(self):
+        import os
+        with patch.dict(os.environ, {"VOXEL1_MONTHLY_BRAVE_REQUESTS": "50000"}):
+            self.assertEqual(real_server.budget_limits()["brave"], 1000)
+
+        class Brave(FakeServer):
+            def budget_status(self, db, estimate):
+                return {"limits": {"brave": 1000}, "used": {"brave": 1000 - self.left}, "held": {"brave": 0}}
+
+        with patch.object(play_engine, "_used_today", return_value=0):
+            self.assertEqual(play_engine._brave_share(Brave(900), FIRST_DAY), 30)   # 900 over 30 days
+            self.assertEqual(play_engine._brave_share(Brave(5), LAST_DAY), 5)
+        with patch.object(play_engine, "_used_today", return_value=30):
+            with self.assertRaises(real_server.BudgetBlocked):
+                play_engine._brave_share(Brave(870), FIRST_DAY)             # today's 30 already spent
+
 
 if __name__ == "__main__":
     unittest.main()

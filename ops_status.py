@@ -57,6 +57,12 @@ def _rest(db, run, n, today):
     except Exception as exc:
         blockers = [f"blockers failed: {type(exc).__name__}"]
     try:
+        import server
+        st = server.budget_status(db, {"apollo": 0, "brave": 0, "gemini": 0})
+        budget = {k: {"used": st["used"].get(k, 0) + st["held"].get(k, 0), "limit": st["limits"].get(k, 0)} for k in ("apollo", "brave")}
+    except Exception as exc:
+        budget = {"failed": type(exc).__name__}
+    try:
         import daily_leads
         search_on = daily_leads.config(db, run)["enabled"]
     except Exception:
@@ -77,7 +83,7 @@ def _rest(db, run, n, today):
                    "queued": n("SELECT COUNT(*) AS n FROM outlook_queue WHERE state='queued'"),
                    "sent_today": n("SELECT COUNT(*) AS n FROM outlook_queue WHERE state='accepted' AND attempted_at>=?", (today,)),
                    "blocked": n("SELECT COUNT(*) AS n FROM pb_send_block")},
-        "blockers": blockers, "step_errors": errors, "waiting_why": waiting_why(db, run),
+        "budget": budget, "blockers": blockers, "step_errors": errors, "waiting_why": waiting_why(db, run),
         "runs_today": runs_today(db, run, today),
     }
 

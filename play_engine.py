@@ -443,12 +443,16 @@ def rotation(db, run, today=None):
 
 def _apollo_today(server, now):
     """Apollo requests spent or held by searches started today (UTC)."""
+    return _used_today(server, now, "apollo")
+
+
+def _used_today(server, now, provider):
     total = 0
     with server.connect() as db:
         for r in server.run(db, "SELECT status, estimate_json, actual_json FROM search_runs WHERE started_at >= ?", (now.date().isoformat(),)).fetchall():
             data = r["actual_json"] if r["status"] in ("completed", "failed") else r["estimate_json"]
             try:
-                total += int(json.loads(data or "{}").get("apollo", 0))
+                total += int(json.loads(data or "{}").get(provider, 0))
             except (ValueError, TypeError):
                 pass
     return total
@@ -476,11 +480,28 @@ def _fit(server, want, now=None):
     return want
 
 
+def _brave_share(server, now=None):
+    """Brave checks every company before it becomes a lead; the $5 plan (sir, 2 Dec) is spread evenly over the month."""
+    with server.connect() as db:
+        st = server.budget_status(db, {"apollo": 0, "brave": 0, "gemini": 0})
+    left = st["limits"].get("brave", 0) - st["used"].get("brave", 0) - st["held"].get("brave", 0)
+    now = now or datetime.now(timezone.utc)
+    days = calendar.monthrange(now.year, now.month)[1] - now.day + 1
+    spent = _used_today(server, now, "brave")
+    share = min(left, math.ceil((left + spent) / days) - spent)
+    if share < 1:
+        raise server.BudgetBlocked("Today's Brave share is used · next search tomorrow")
+    return share
+
+
 def _discover(server, service, profile, want, cursor, skip):
     """One budgeted company search; saves what it finds and returns (lead ids with a contact, how many have an email)."""
     import provider_search
     want = _fit(server, want)
-    run_id, allowance = server.reserve_search(service, provider_search.estimate_requests(want=want))
+    estimate = provider_search.estimate_requests(want=want)
+    if hasattr(server, "budget_status"):
+        estimate["brave"] = min(estimate["brave"], _brave_share(server))
+    run_id, allowance = server.reserve_search(service, estimate)
     meter = provider_search.Meter(allowance)
     try:
         _, page = server.search_inputs(cursor)
