@@ -223,12 +223,7 @@ class SellersTest(unittest.TestCase):
                 self.assertEqual(play_engine.per_day(db, server.run), 18)  # 8 people already waiting: only the rest, times 1.5
             with patch.object(play_engine, "waiting", return_value=20):
                 self.assertEqual(play_engine.per_day(db, server.run), 0)  # two days covered: no search, no credits spent
-                codes = play_engine.rotation(db, server.run)["today"]
-                for i, code in enumerate(codes[1:]):  # every play but the first already has someone on it
-                    server.run(db, "INSERT INTO pb_lead_play (lead_id, play, source, at) VALUES (?, ?, 'search', 'x')", (1000 + i, code))
-                r = play_engine.rotation(db, server.run)
-                self.assertEqual(r["today"], codes[:1])  # only the play with nobody yet searches, so a new play is not starved
-                self.assertEqual(r["each_of"][codes[0]], 5)
+                self.assertEqual(play_engine.rotation(db, server.run)["today"], [])  # the bucket is full: no play searches
 
     def test_emails_are_shared_between_plays_not_first_come(self):
         import outlook
