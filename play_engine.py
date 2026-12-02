@@ -11,6 +11,7 @@ the product works from it:
   * Approve starts outreach: an approved lead with an email gets its first email drafted with its leading play's offer.
   * Posts: each post belongs to the play whose topics it covers; people who engage become leads on that play.
 """
+import calendar
 import json
 import logging
 import math
@@ -423,7 +424,20 @@ def rotation(db, run, today=None):
             "done_today": done_today, "each_of": each_of, "schedule": schedule}
 
 
-def _fit(server, want):
+def _apollo_today(server, now):
+    """Apollo requests spent or held by searches started today (UTC)."""
+    total = 0
+    with server.connect() as db:
+        for r in server.run(db, "SELECT status, estimate_json, actual_json FROM search_runs WHERE started_at >= ?", (now.date().isoformat(),)).fetchall():
+            data = r["actual_json"] if r["status"] in ("completed", "failed") else r["estimate_json"]
+            try:
+                total += int(json.loads(data or "{}").get("apollo", 0))
+            except (ValueError, TypeError):
+                pass
+    return total
+
+
+def _fit(server, want, now=None):
     """Fewer leads when this month's Apollo requests are short, so the search still runs (sir, 2 Dec: 189 needed, 170 left)."""
     import provider_search
     if not want or not hasattr(server, "budget_status"):
@@ -431,6 +445,15 @@ def _fit(server, want):
     with server.connect() as db:
         st = server.budget_status(db, {"apollo": 0, "brave": 0, "gemini": 0})
     left = st["limits"].get("apollo", 0) - st["used"].get("apollo", 0) - st["held"].get("apollo", 0)
+    # Spread over the month (sir, 2 Dec: "What if the app uses them all in day one?"): today gets an even share of what
+    # was left this morning.
+    now = now or datetime.now(timezone.utc)
+    days = calendar.monthrange(now.year, now.month)[1] - now.day + 1
+    spent = _apollo_today(server, now)
+    share = math.ceil((left + spent) / days) - spent
+    if left > 0 and share < provider_search.estimate_requests(want=1)["apollo"]:
+        raise server.BudgetBlocked("Today's Apollo share is used · next search tomorrow")
+    left = min(left, share) if left > 0 else left
     while want > 1 and provider_search.estimate_requests(want=want)["apollo"] > left:
         want -= 1
     return want
