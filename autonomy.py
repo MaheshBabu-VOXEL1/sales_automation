@@ -31,7 +31,11 @@ def _once(db, run):
             run(db, "DELETE FROM pb_search_runs WHERE at>='2026-12-02T09:00' AND at<'2026-12-02T10:30' AND found=0")
         except Exception:
             pass
-    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('events_search_now_3', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('virtual_webinars_out', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # 2 Dec: the first virtual search brought vendor webinars ("2026 in the Rearview…"); they go, and it searches again
+        # for real online conferences only.
+        run(db, "DELETE FROM pb_events WHERE kind='Virtual' AND meetings_json IN ('[]', '') AND prep_json IN ('[]', '')")
+    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('events_search_now_4', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         try:  # sir, 2 Dec: "get app to search and find the events": the next round searches instead of waiting for the week
             import events_agent
             events_agent.search_now(db, run)
