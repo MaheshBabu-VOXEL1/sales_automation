@@ -59,6 +59,12 @@ class AutonomyTest(unittest.TestCase):
         self.assertIn("Lead search not connected", out)
         self.assertNotIn("Writing agent not connected", out)
 
+    def test_brave_used_up_is_a_blocker(self):
+        full = {"limits": {"apollo": 2500, "brave": 1000}, "used": {"apollo": 0, "brave": 1000}, "held": {"apollo": 0, "brave": 0}, "blocked_reasons": []}
+        with patch.dict(os.environ, {"APOLLO_API_KEY": "k", "GEMINI_API_KEY": "k", "BRAVE_SEARCH_API_KEY": "k"}), patch.object(server, "budget_status", return_value=full):
+            with closing(server.connect()) as db, db:
+                self.assertIn("Brave $5 used up this month · no new leads until the 1st", autonomy.blockers(db, server.run))
+
     def test_every_recipient_gets_their_own_clock(self):
         self.assertEqual(playbook.zone_for("USA", "Los Angeles"), "America/Los_Angeles")
         self.assertEqual(playbook.zone_for("United States", "Boston"), "America/New_York")
