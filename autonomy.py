@@ -31,6 +31,12 @@ def _once(db, run):
             run(db, "DELETE FROM pb_search_runs WHERE at>='2026-12-02T09:00' AND at<'2026-12-02T10:30' AND found=0")
         except Exception:
             pass
+    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('events_search_now', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        try:  # sir, 2 Dec: "get app to search and find the events": the next round searches instead of waiting for the week
+            import events_agent
+            events_agent.search_now(db, run)
+        except Exception:
+            pass
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('daily_search_on', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         try:
             import daily_leads

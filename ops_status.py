@@ -63,6 +63,11 @@ def _rest(db, run, n, today):
     except Exception as exc:
         budget = {"failed": type(exc).__name__}
     try:
+        import events_agent
+        events = {**events_agent.status(db, run), "upcoming": run(db, "SELECT COUNT(*) AS n FROM pb_events WHERE status IN ('suggested','planned','budget','booked') AND COALESCE(ends_on, starts_on, '9') >= ?", (today,)).fetchone()["n"]}
+    except Exception as exc:
+        events = {"failed": type(exc).__name__}
+    try:
         import daily_leads
         search_on = daily_leads.config(db, run)["enabled"]
     except Exception:
@@ -83,7 +88,7 @@ def _rest(db, run, n, today):
                    "queued": n("SELECT COUNT(*) AS n FROM outlook_queue WHERE state='queued'"),
                    "sent_today": n("SELECT COUNT(*) AS n FROM outlook_queue WHERE state='accepted' AND attempted_at>=?", (today,)),
                    "blocked": n("SELECT COUNT(*) AS n FROM pb_send_block")},
-        "budget": budget, "blockers": blockers, "step_errors": errors, "waiting_why": waiting_why(db, run),
+        "budget": budget, "events": events, "blockers": blockers, "step_errors": errors, "waiting_why": waiting_why(db, run),
         "runs_today": runs_today(db, run, today),
     }
 

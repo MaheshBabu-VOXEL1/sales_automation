@@ -47,7 +47,6 @@ def _queries(db, run):
 
 def find(server, search=None, ask=None, now=None):
     """Once a week: new suggested events from web searches, for the running plays."""
-    import playbook
     import provider_search
     now = now or datetime.now(timezone.utc)
     key = os.environ.get("BRAVE_SEARCH_API_KEY", "")
@@ -63,9 +62,34 @@ def find(server, search=None, ask=None, now=None):
         queries = _queries(db, server.run)[:QUERIES]
         known = {re.sub(r"\W+", "", str(r["name"]).lower()) for r in server.run(db, "SELECT name FROM pb_events").fetchall()}
     today, until = now.date().isoformat(), (now + timedelta(days=AHEAD_DAYS)).date().isoformat()
+    added, meter, run_id = 0, provider_search.Meter(), None
+    if search is None and hasattr(server, "reserve_search"):
+        # Counted against the Brave plan like every other web search (sir, 2 Dec: Brave stays at $5).
+        run_id, allowance = server.reserve_search("event_finder", {"apollo": 0, "brave": len(queries), "gemini": 0})
+        meter = provider_search.Meter(allowance)
+    try:
+        added = _search(server, queries, search, ask, key, meter, known, today, until)
+    finally:
+        if run_id is not None:
+            server.finish_search(run_id, meter)
+    with server.connect() as db:
+        _result(db, server.run, f"{added} new" if added else "Nothing new")
+    return added
+
+
+def _search(server, queries, search, ask, key, meter, known, today, until):
+    import playbook
+    import provider_search
     added = 0
     for q in queries:
-        data = search(q["q"]) if search else provider_search.request_json(provider_search.BRAVE, "X-Subscription-Token", key, {"q": q["q"], "count": 10})
+        try:
+            if search:
+                data = search(q["q"])
+            else:
+                meter.charge("brave", "event_finder")
+                data = provider_search.request_json(provider_search.BRAVE, "X-Subscription-Token", key, {"q": q["q"], "count": 10})
+        except provider_search.ProviderError:
+            continue  # one failed search does not stop the rest
         results = [{"title": r.get("title", ""), "text": r.get("description", ""), "url": r.get("url", "")}
                    for r in ((data or {}).get("web") or {}).get("results") or []][:10]
         if not results:
@@ -97,8 +121,6 @@ def find(server, search=None, ask=None, now=None):
                            (name, where, " · ".join(q["plays"])[:60], note, starts, ends, stamp(), stamp()))
             known.add(norm)
             added += 1
-    with server.connect() as db:
-        _result(db, server.run, f"{added} new" if added else "Nothing new")
     return added
 
 
