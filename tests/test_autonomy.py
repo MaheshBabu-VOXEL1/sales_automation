@@ -83,6 +83,18 @@ class AutonomyTest(unittest.TestCase):
         self.assertEqual(got["Nowhere fair"], ("-", "-"))
         self.assertNotIn("Online", seen)
         self.assertIn("shortlist", playbook.EVENT_STATES)
+        facts = lambda name: {"website": "https://expo.example", "register": "https://expo.example/register", "time": "10:00–18:00 IST"} if name == "Expo" else {}
+        self.assertEqual(playbook.fill_event_links(server, facts=facts, limit=10), 3)
+        with closing(server.connect()) as db, db:
+            got = {r["name"]: (r["url"], r["register_url"], r["time_text"]) for r in server.run(db, "SELECT name, url, register_url, time_text FROM pb_events").fetchall()}
+        self.assertEqual(got["Expo"], ("https://expo.example", "https://expo.example/register", "10:00–18:00 IST"))
+        self.assertEqual(got["Web summit"][0], "-")  # not found: not searched again
+
+    def test_event_links_come_only_from_the_results(self):
+        found = {"web": {"results": [{"title": "Expo 2027", "description": "12-14 May", "url": "https://www.expo.example/dates"}]}}
+        said = {"starts": "2027-05-12", "ends": "2027-05-14", "website": "https://expo.example", "register": "https://made-up.example/r", "time": "10:00 IST"}
+        f = playbook.event_facts("Expo", search=lambda q: found, ask=lambda p: said)
+        self.assertEqual((f["website"], f["register"], f["time"]), ("https://expo.example", "", "10:00 IST"))
 
     def test_every_recipient_gets_their_own_clock(self):
         self.assertEqual(playbook.zone_for("USA", "Los Angeles"), "America/Los_Angeles")
