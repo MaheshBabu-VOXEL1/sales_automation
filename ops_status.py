@@ -78,6 +78,7 @@ def _rest(db, run, n, today):
                    "sent_today": n("SELECT COUNT(*) AS n FROM outlook_queue WHERE state='accepted' AND attempted_at>=?", (today,)),
                    "blocked": n("SELECT COUNT(*) AS n FROM pb_send_block")},
         "blockers": blockers, "step_errors": errors, "waiting_why": waiting_why(db, run),
+        "runs_today": runs_today(db, run, today),
     }
 
 
@@ -105,3 +106,14 @@ def waiting_why(db, run):
         return out
     except Exception as exc:
         return {"failed": f"{type(exc).__name__}"}
+
+
+def runs_today(db, run, today):
+    """Each search today: the play, what each step found, and its note (search words only, no people)."""
+    import json
+    try:
+        return [{"play": r["play"], "at": r["at"][11:16], "found": r["found"], "with_email": r["with_email"],
+                 "steps": [(str(x.get("label", ""))[:60], x.get("found")) for x in json.loads(r["steps"] or "[]")][:8], "note": (r["note"] or "")[:200]}
+                for r in run(db, "SELECT play, at, found, with_email, steps, note FROM pb_search_runs WHERE at>=? ORDER BY at", (today,)).fetchall()]
+    except Exception as exc:
+        return [f"failed: {type(exc).__name__}"]
