@@ -44,6 +44,13 @@ class SearchFitTest(unittest.TestCase):
             with self.assertRaises(real_server.BudgetBlocked):
                 play_engine._fit(FakeServer(2905), 30, FIRST_DAY)       # today's 100 already spent
 
+    def test_apollo_cap_is_at_least_the_plan(self):
+        import os
+        with patch.dict(os.environ, {"VOXEL1_MONTHLY_APOLLO_REQUESTS": "300"}):
+            self.assertEqual(real_server.budget_limits()["apollo"], real_server.APOLLO_PLAN)
+        with patch.dict(os.environ, {"VOXEL1_MONTHLY_APOLLO_REQUESTS": "9000"}):
+            self.assertEqual(real_server.budget_limits()["apollo"], 9000)
+
 
 if __name__ == "__main__":
     unittest.main()
