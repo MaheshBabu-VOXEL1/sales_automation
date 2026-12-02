@@ -390,7 +390,7 @@ def rotation(db, run, today=None):
     counts = {}
     for r in run(db, "SELECT play, COUNT(*) AS n FROM pb_lead_play GROUP BY play").fetchall():
         counts[r["play"]] = r["n"]
-    n_day = math.ceil(len(rows) / 7)
+    n_day = len(rows)  # every running play searches every day (sir, 3 Dec: one play a day found 5 leads); Apollo's daily share caps the spend
     each = max(1, per_day(db, run) // max(1, n_day))
     iso = today.isoformat()
     done_today = [p["code"] for p in rows if (last.get(p["code"]) or "")[:10] == iso]
