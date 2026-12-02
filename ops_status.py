@@ -77,5 +77,31 @@ def _rest(db, run, n, today):
                    "queued": n("SELECT COUNT(*) AS n FROM outlook_queue WHERE state='queued'"),
                    "sent_today": n("SELECT COUNT(*) AS n FROM outlook_queue WHERE state='accepted' AND attempted_at>=?", (today,)),
                    "blocked": n("SELECT COUNT(*) AS n FROM pb_send_block")},
-        "blockers": blockers, "step_errors": errors,
+        "blockers": blockers, "step_errors": errors, "waiting_why": waiting_why(db, run),
     }
+
+
+def waiting_why(db, run):
+    """Why each lead still in To review was not approved by the agent (the same checks as playbook.agent_approves_leads)."""
+    try:
+        import growth
+        import lead_fit
+        import playbook
+        decided = lead_fit.email_list(db, run)
+        verdicts = {r["person"]: r["fit"] for r in run(db, "SELECT person, MAX(fit) AS fit FROM lead_fit WHERE offering<>? GROUP BY person", (lead_fit.FAILED,)).fetchall()}
+        kinds = {k: v["type"] for k, v in lead_fit.types(db, run).items()}
+        rivals = playbook.competitors(db, run)
+        out = {}
+        for r in run(db, "SELECT company, contact_name, email, email_check, review_reason FROM leads WHERE review_decision='active'").fetchall():
+            person = lead_fit.person_key(r["company"], r["contact_name"])
+            kind = kinds.get(lead_fit.company_of(person))
+            why = ("decided" if person in decided else "partner" if (r["review_reason"] or "") == "partner"
+                   else "no email" if not (r["email"] or "").strip() else f"email {r['email_check'] or 'unchecked'}" if r["email_check"] != "verified"
+                   else "no fit check yet" if person not in verdicts else "not a fit" if not verdicts[person]
+                   else "no full name" if not growth.full_name(r["contact_name"]) else "type not set" if kind is None
+                   else f"type {kind}" if kind in ("none", "competitor") else "competitor" if playbook.is_competitor(db, run, r["company"], rivals)
+                   else "client" if playbook.is_client_company(db, run, r["company"], r["email"] or "") else "should be approved")
+            out[why] = out.get(why, 0) + 1
+        return out
+    except Exception as exc:
+        return {"failed": f"{type(exc).__name__}"}
