@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -67,10 +68,9 @@ class DailyLeadsTest(unittest.TestCase):
                 patch.object(provider_search, "discover", side_effect=self.fake_discover):
             daily_leads.tick(server, instant)
 
-    def test_off_until_turned_on_then_one_search_a_day_after_the_time(self):
-        self.tick(AFTER)
-        self.assertEqual(self.calls, [])  # off by default: nothing is spent
-        self.turn_on()
+    def test_on_by_itself_then_one_search_a_day_after_the_time(self):
+        with closing(server.connect()) as db:
+            self.assertTrue(daily_leads.config(db, server.run)["enabled"])  # on by itself (sir, 2 Dec)
         self.tick(BEFORE)
         self.assertEqual(self.calls, [])  # not before the set time
         self.tick(AFTER)

@@ -14,7 +14,7 @@ import provider_search
 PER_DAY = 5
 # The brief's focus countries for every offering (Qatar kept: leads elsewhere are welcome).
 COUNTRIES = ["India", "UAE", "Saudi Arabia", "Qatar", "USA", "UK", "Germany", "Singapore"]
-DEFAULT = {"enabled": False, "time": "10:00"}
+DEFAULT = {"enabled": True, "time": "10:00"}  # on by itself (sir, 2 Dec: the app searches on its own)
 
 
 def init(db, run):

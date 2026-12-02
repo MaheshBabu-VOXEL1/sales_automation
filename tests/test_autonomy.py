@@ -38,6 +38,8 @@ class AutonomyTest(unittest.TestCase):
             for key in autonomy.APPROVALS_OFF:
                 self.assertFalse(playbook.rule(db, server.run, key)[0], key)
             self.assertEqual(server.run(db, "SELECT status FROM pb_events WHERE name='Expo'").fetchone()["status"], "planned")
+            import daily_leads
+            self.assertTrue(daily_leads.config(db, server.run)["enabled"])
 
     def test_a_draft_play_starts_with_its_card_filled(self):
         answers = [{"who": "Precast plant heads"}, {"trigger": "New plant lines", "proof": "Hyderabad pilot"}]

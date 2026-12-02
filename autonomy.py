@@ -20,6 +20,13 @@ def stamp():
 
 def _once(db, run):
     import playbook
+    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('daily_search_on', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        try:
+            import daily_leads
+            daily_leads.init(db, run)
+            daily_leads.save(db, run, {"enabled": True})  # the plays search on their own schedule every day (sir, 2 Dec)
+        except Exception:
+            pass
     if not run(db, "INSERT INTO pb_migrations (key, at) VALUES ('full_autonomy', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         return
     for key in APPROVALS_OFF:
@@ -28,6 +35,7 @@ def _once(db, run):
         except Exception:
             pass
     run(db, "UPDATE pb_events SET status='planned', updated_at=? WHERE status='suggested'", (stamp(),))
+
     try:
         for r in run(db, "SELECT service, config FROM content_rhythm_config").fetchall():
             config = json.loads(r["config"] or "{}")
