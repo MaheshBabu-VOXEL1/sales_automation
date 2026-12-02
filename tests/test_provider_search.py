@@ -8,6 +8,11 @@ import provider_search
 
 
 class ProviderSearchTest(unittest.TestCase):
+    def setUp(self):
+        size = patch.object(provider_search, "PAGE_SIZE", provider_search.LIMIT)  # these model 10-company pages
+        size.start()
+        self.addCleanup(size.stop)
+
     def test_gemini_screen_skips_rejected_leads_before_contact_enrichment(self):
         seen = []
         def fake(url, _header, _key, _params):

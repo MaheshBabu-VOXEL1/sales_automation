@@ -33,6 +33,10 @@ class BudgetTest(unittest.TestCase):
         self.old_db = server.DB_PATH
         server.DB_PATH = Path(self.temp.name) / "test.db"
         server.init_db()
+        self.floors = [patch.object(server, "SEARCH_FLOOR", 0), patch.object(server, "APOLLO_PLAN", 0)]
+        for f in self.floors:
+            f.start()
+        self.addCleanup(lambda: [f.stop() for f in self.floors])
 
     def tearDown(self):
         server.DB_PATH = self.old_db

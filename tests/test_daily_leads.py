@@ -44,6 +44,9 @@ def with_email(url, params, has_email=lambda org_id: True):
 
 class DailyLeadsTest(unittest.TestCase):
     def setUp(self):
+        size = patch.object(provider_search, "PAGE_SIZE", provider_search.LIMIT)  # these model 10-company pages
+        size.start()
+        self.addCleanup(size.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.old_db = server.DB_PATH
         server.DB_PATH = Path(self.temp.name) / "test.db"

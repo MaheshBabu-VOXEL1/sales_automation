@@ -424,6 +424,7 @@ def month_key() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m")
 
 
+SEARCH_FLOOR = 3000  # company searches a month at least
 APOLLO_PLAN = 2500  # Apollo Basic, paid 1 Dec: about 2,500 credits a month; the app's request count is never below credits used
 
 
@@ -434,6 +435,10 @@ def budget_limits() -> dict:
         limits[key] = int(value) if value.isdigit() else 0
     if limits.get("apollo"):
         limits["apollo"] = max(limits["apollo"], APOLLO_PLAN)
+    if limits.get("searches"):
+        # Each play search is several company searches (one per named account and step); 40 a month ran out on the 2nd
+        # (sir, 3 Dec). The spend is held by Apollo's requests, spread over the month; this only stops a runaway loop.
+        limits["searches"] = max(limits["searches"], SEARCH_FLOOR)
     return limits
 
 
@@ -1049,6 +1054,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/version":
             # Unauthenticated so an uptime check can confirm the deployed build; no secrets or data.
             return self.respond(200, {"commit": git_commit()})
+        if path == "/api/status":
+            # Unauthenticated: counts and step errors only, no names, emails or text (sir, 3 Dec: "check yourself").
+            return self.respond(200, __import__("ops_status").status(connect, run))
         if path == "/api/cron/tick":
             # Vercel's scheduler calls this every minute with "Bearer <CRON_SECRET>"; it replaces the always-on worker thread.
             secret = os.environ.get("CRON_SECRET", "")
@@ -2036,6 +2044,11 @@ def _playbook_tick() -> None:
             step(sys.modules[__name__])
         except Exception as exc:
             logging.warning("%s skipped this round: %s", name, type(exc).__name__)
+            try:
+                with connect() as db:
+                    __import__("ops_status").step_failed(db, run, name, exc)
+            except Exception:
+                pass
     with connect() as db:
         playbook.scan_linkedin(db, run)
     with connect() as db:

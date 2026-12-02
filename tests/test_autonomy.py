@@ -67,6 +67,18 @@ class AutonomyTest(unittest.TestCase):
         self.assertEqual(playbook.zone_for("", "", "ana@firm.co.uk"), "Europe/London")
         self.assertIsNone(playbook.zone_for("", "", "ana@firm.com"))
 
+    def test_two_empty_searches_send_the_brief_back_to_the_agent(self):
+        import play_engine
+        with closing(server.connect()) as db, db:
+            code = next(c for c, b in play_engine.briefs(db, server.run).items() if c != playbook.owner_play(db, server.run))
+            server.run(db, "UPDATE pb_play_search SET by_='agent', updated_at='2026-01-01' WHERE code=?", (code,))
+            for at in ("2026-12-01T01", "2026-12-02T01"):
+                server.run(db, "INSERT INTO pb_search_runs (play, at, found) VALUES (?, ?, 0)", (code, at))
+            self.assertIn(code, play_engine.fix_briefs(db, server.run))
+            b = play_engine.briefs(db, server.run)[code]
+        self.assertEqual(b["by"], "empty")
+        self.assertIn("found nobody", play_engine.brief_prompt({"code": code, "name": "x", "offer": "y", "offering": "Rebar Studio", "accounts_raw": []}, "rebar", b))
+
 
 if __name__ == "__main__":
     unittest.main()

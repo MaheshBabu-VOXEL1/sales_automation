@@ -20,6 +20,17 @@ def stamp():
 
 def _once(db, run):
     import playbook
+    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('cursor_pages_of_100', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # Saved places were pages of 10; Apollo now reads 100 a page, so they pointed past the end (3 Dec: searches found
+        # nobody). Every search starts again from page 1; companies already saved are still passed over.
+        try:
+            run(db, "UPDATE lead_search_cursor SET page=1")
+        except Exception:
+            pass
+        try:  # the empty searches that bug made are forgotten, so their named accounts are looked up again
+            run(db, "DELETE FROM pb_search_runs WHERE at>='2026-12-02T09:00' AND at<'2026-12-02T10:30' AND found=0")
+        except Exception:
+            pass
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('daily_search_on', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         try:
             import daily_leads
@@ -144,6 +155,8 @@ def blockers(db, run):
         left = st["limits"].get("apollo", 0) - st["used"].get("apollo", 0) - st["held"].get("apollo", 0)
         if os.environ.get("APOLLO_API_KEY") and left < provider_search.estimate_requests(want=1)["apollo"]:
             out.append("Apollo requests used up this month")
+        if any(r.startswith("Monthly search limit") for r in st["blocked_reasons"]):
+            out.append("Monthly search limit reached")
     except Exception:
         pass
     try:
