@@ -622,6 +622,11 @@ def search_next(server, now=None):
         return search_play(server, due[0], r["each_of"].get(due[0], r["each"]))
     except Exception as exc:
         logging.warning("Automatic search for %s stopped: %s", due[0], exc)
+        try:
+            with closing(server.connect()) as db, db:
+                __import__("ops_status").step_failed(db, server.run, "search:" + due[0], exc)
+        except Exception:
+            pass
         return None
     finally:
         server.search_lock.release()
