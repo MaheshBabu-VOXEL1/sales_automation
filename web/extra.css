@@ -2826,3 +2826,7 @@ mark.fm-slot { font-style: italic; color: #92400e; }
 .em-day-n b { color: #18181b; margin-right: 6px; }
 .em-day-short { color: #b45309; font-weight: 600; }
 .em-day-why { margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: #52525b; }
+
+/* Needs you (2 Dec): only what a person must fix */
+.needs-you{border-color:#f3c2bd;background:#fff6f5;flex-direction:column;align-items:flex-start;gap:4px}
+.needs-you .ny-line{margin:0;font-size:14px;color:#9b2c22}

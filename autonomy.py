@@ -1,0 +1,148 @@
+"""The app runs by itself (sir, 2 Dec: "I want the app to take decisions and run search for leads, draft emails, and do
+everything and only send me notification if there is a blockage that I need to look at").
+
+Once: every "you approve" switch goes to the agent (leads, emails, follow-ups, replies, client updates, posts), posts publish
+on their own, and events the agent found are recorded as upcoming. Every round: a draft play gets its card written and
+starts, the agent's named-account suggestions are approved (never a competitor or an existing client), and answer pages
+that pass their checks are approved. `blockers` is the only list that reaches sir: what nobody but a person can fix.
+"""
+import json
+import os
+import re
+from datetime import datetime, timezone
+
+APPROVALS_OFF = ("approve_leads", "approve_emails", "approve_updates", "approve_posts")
+
+
+def stamp():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _once(db, run):
+    import playbook
+    if not run(db, "INSERT INTO pb_migrations (key, at) VALUES ('full_autonomy', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        return
+    for key in APPROVALS_OFF:
+        try:
+            playbook.set_rule(db, run, {"key": key, "on": False})
+        except Exception:
+            pass
+    run(db, "UPDATE pb_events SET status='planned', updated_at=? WHERE status='suggested'", (stamp(),))
+    try:
+        for r in run(db, "SELECT service, config FROM content_rhythm_config").fetchall():
+            config = json.loads(r["config"] or "{}")
+            if isinstance(config.get("agent"), dict) and not config["agent"].get("auto_publish"):
+                config["agent"]["auto_publish"] = True
+                run(db, "UPDATE content_rhythm_config SET config=? WHERE service=?", (json.dumps(config), r["service"]))
+    except Exception:
+        pass  # no content settings yet
+
+
+def _card(row):
+    """Trigger and proof for a play the agent starts, when they are empty."""
+    import playbook
+    try:
+        said = playbook.ask_gemini("For this B2B sales play write two short lines, each under 20 words, no full stop: trigger (what makes "
+                                   "these buyers act now) and proof (the evidence Voxel1 shows). Never invent client names or numbers. "
+                                   "Return JSON {\"trigger\": str, \"proof\": str}.\n"
+                                   + json.dumps({"play": row["name"], "offer": row["offer"], "who": row["who"]}, ensure_ascii=False)) or {}
+    except Exception:
+        said = {}
+    clean = lambda v: re.sub(r"\s+", " ", str(v or "")).strip().rstrip(".")[:400]
+    return clean(said.get("trigger")), clean(said.get("proof"))
+
+
+def start_drafts(db, run):
+    import playbook
+    started = []
+    for r in run(db, "SELECT * FROM plays WHERE status='draft'").fetchall():
+        playbook.set_status(db, run, r["code"], "live")  # writes "who buys" when it is empty
+        row = playbook._play(db, run, r["code"])
+        if not (row["trigger"] and row["proof"]):
+            trigger, proof = _card(row)
+            run(db, "UPDATE plays SET trigger=?, proof=?, updated_at=? WHERE code=?",
+                (row["trigger"] or trigger, row["proof"] or proof, stamp(), row["code"]))
+        started.append(r["code"])
+    return started
+
+
+def approve_accounts(db, run):
+    import playbook
+    rivals = playbook.competitors(db, run)
+    done = 0
+    for r in run(db, "SELECT code, accounts_json FROM plays WHERE status<>'retired'").fetchall():
+        accounts = playbook._accounts(r["accounts_json"])
+        changed = False
+        for a in accounts:
+            if a["state"] != "suggested":
+                continue
+            if playbook.is_competitor(db, run, a["name"], rivals) or playbook.is_client_company(db, run, a["name"]):
+                continue
+            a["state"] = "approved"
+            changed, done = True, done + 1
+        if changed:
+            playbook._store_accounts(db, run, r["code"], accounts)
+    return done
+
+
+def approve_pages(db, run):
+    import aeo_pages
+    aeo_pages.init(db, run)
+    done = 0
+    for r in run(db, "SELECT id, title, body FROM pb_pages WHERE status='To approve'").fetchall():
+        if not aeo_pages.problems(r["title"] or "", r["body"] or ""):
+            aeo_pages.act(db, run, r["id"], {"action": "approve"})
+            done += 1
+    return done
+
+
+def tick(server):
+    with server.connect() as db:
+        _once(db, server.run)
+        start_drafts(db, server.run)
+        approve_accounts(db, server.run)
+        try:
+            approve_pages(db, server.run)
+        except Exception:
+            pass
+    return 0
+
+
+def blockers(db, run):
+    """What only a person can fix, one short line each. Empty when the app is running by itself."""
+    import sellers
+    out = []
+    try:
+        team = sellers.overview(db, run)
+    except Exception:
+        team = []
+    for s in team:
+        if s.get("auth_error"):
+            out.append(f"{s['name']}: Outlook sign-in expired")
+        elif s["state"] in ("ready", "warming") and not s["connected"]:
+            out.append(f"{s['name']}: Outlook not connected")
+    if team and not any(s["state"] in ("ready", "warming") and s["connected"] and not s.get("auth_error") for s in team):
+        out.append("No mailbox can send")
+    if not os.environ.get("APOLLO_API_KEY"):
+        out.append("Lead search not connected")
+    if not os.environ.get("GEMINI_API_KEY"):
+        out.append("Writing agent not connected")
+    if not os.environ.get("BRAVE_SEARCH_API_KEY"):
+        out.append("Web search not connected")
+    try:
+        import server
+        import provider_search
+        st = server.budget_status(db, {"apollo": 0, "brave": 0, "gemini": 0})
+        left = st["limits"].get("apollo", 0) - st["used"].get("apollo", 0) - st["held"].get("apollo", 0)
+        if os.environ.get("APOLLO_API_KEY") and left < provider_search.estimate_requests(want=1)["apollo"]:
+            out.append("Apollo requests used up this month")
+    except Exception:
+        pass
+    try:
+        import linkedin
+        li = linkedin.status(db, run)
+        if li["configured"] and not li["connected"]:
+            out.append("LinkedIn page sign-in expired")
+    except Exception:
+        pass
+    return out

@@ -1558,9 +1558,21 @@ function pbForm(id, title, fields, submit = "Add") {
 const pbRow = (attrs, ic, title, sub, pill, on) => `<div class="pb-blk"><button type="button" class="pb-it" ${attrs}><span class="pb-ic">${pbSvg(ic)}</span><span class="pb-rm"><b>${esc(title)}</b><small>${esc(sub)}</small></span>${pill ? `<span class="pb-pill${on ? " on" : ""}">${esc(pill)}</span>` : `<span class="pb-chev">›</span>`}</button></div>`;
 const pbStepCards = (groups) => groups.map(([phase, list]) => `<p class="pb-phase">${phase}</p><div class="pb-steps">${list.map(([day, title, what, who, live]) => `<div class="pb-step${live ? "" : " off"}"><span class="pb-sday">${day}</span><span class="pb-smain"><b>${title}</b><small>${what}</small><span class="pb-schips"><span class="pb-sc${/you/i.test(who) ? " you" : ""}">${who}</span><span class="pb-sc ${live ? "live" : "plan"}">${live ? "Runs today" : "Not built yet"}</span></span></span></div>`).join("")}</div>`).join("");
 
-const EV_STATE = { suggested: "Suggested", planned: "Going", budget: "Budget waiting", booked: "Booked", skipped: "Not going", done: "Done" };
+// How far ahead an event is (sir, 2 Dec: "not tell me there is an event tomorrow, but next week or 2 weeks later or 2 months later").
+function evAhead(e) {
+  if (!e.starts_on) return "";
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const days = Math.round((Date.parse(e.starts_on + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86400000);
+  if (days < 0) return (e.ends_on || e.starts_on) >= today ? "On now" : "";
+  if (days < 7) return "This week";
+  if (days < 14) return "Next week";
+  if (days < 56) return `In ${Math.floor(days / 7)} weeks`;
+  const m = Math.round(days / 30);
+  return m <= 1 ? "Next month" : `In ${m} months`;
+}
+const EV_STATE = { suggested: "Upcoming", planned: "Upcoming", budget: "Budget waiting", booked: "Booked", skipped: "Not going", done: "Done" };
 function eventsCards() {
-  const evs = S.pb?.events || [], up = evs.filter((e) => !["done", "skipped", "suggested"].includes(e.status)), thisMonth = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
+  const evs = S.pb?.events || [], up = evs.filter((e) => !["done", "skipped"].includes(e.status)), thisMonth = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
   return statCard("events", "upcoming", "Upcoming", up.length, "events", up[0] ? `Next: ${up[0].name}${evWhen(up[0]) ? ` · ${evWhen(up[0])}` : ""}` : "")
     + statCard("events", "booked", "Booked", evs.filter((e) => e.status === "booked").length, "booked", "")
     + statCard("events", "done", "Done", evs.filter((e) => e.status === "done").length, "attended", "")
@@ -1595,7 +1607,7 @@ function eventsPage() {
   const evs = S.pb?.events || [], open = evs.find((e) => e.id === S.evOpen);
   if (open) {
     const tab = ["overview", "meet", "meetings", "prep"].includes(S.evTab) ? S.evTab : "overview";
-    const next = { suggested: [["skipped", "Skip"], ["planned", "Going"]], planned: [["skipped", "Not going"], ["booked", "Booked"]], budget: [["skipped", "Not going"], ["booked", "Approve and book"]], booked: [["skipped", "Cancel"], ["done", "Mark done"]], done: [["planned", "Reopen"]], skipped: [["planned", "Reopen"]] }[open.status] || [];
+    const next = { suggested: [["skipped", "Not going"], ["booked", "Booked"]], planned: [["skipped", "Not going"], ["booked", "Booked"]], budget: [["skipped", "Not going"], ["booked", "Approve and book"]], booked: [["skipped", "Cancel"], ["done", "Mark done"]], done: [["planned", "Reopen"]], skipped: [["planned", "Reopen"]] }[open.status] || [];
     let body = "";
     if (tab === "overview") body = [["When", evWhen(open)], ["Where", open.where_text], ["Kind", open.kind], ["For plays", open.plays], ["Who goes", open.who], ["Cost", open.cost], ["Why", open.note], ["Result", open.result]].filter(([, v]) => v).map(([k, v]) => `<div class="pb-bl"><small>${k}</small><p>${esc(v)}</p></div>`).join("")
       + `<div class="pb-btns${next.length === 1 ? " one" : ""}">${next.map(([st, label], i) => `<button type="button" class="pb-btn${i === next.length - 1 ? " pri" : ""}" data-act="ev-status" data-status="${st}" data-busy="Saving…">${label}</button>`).join("")}</div>`;
@@ -1607,18 +1619,19 @@ function eventsPage() {
     else body = pbForm(`prep:${open.id}`, "Add a prep item", [{ name: "what", label: "What", req: true, ph: "Visas, booth, slides…" }, { name: "detail", label: "Detail" }])
       + (open.prep.length ? open.prep.map(([what, detail, stt], i) => `<div class="pb-blk"><button type="button" class="pb-it" data-act="ev-prep" data-i="${i}"><span class="pb-ic">${pbSvg(stt === "Done" ? "check" : "clock")}</span><span class="pb-rm"><b>${esc(what)}</b><small>${esc(detail || "")}</small></span><span class="pb-pill${stt === "Done" ? " on" : ""}">${esc(stt)}</span></button></div>`).join("") : `<p class="pb-empty">Nothing to prepare yet.</p>`)
       + (S.pbForm === `prep:${open.id}` ? "" : `<button type="button" class="pb-addline" data-act="pb-form" data-form="prep:${open.id}">+ Add a prep item</button>`);
-    return pbShell("Event", pbSeg("ev-tab", [["overview", "Overview"], ...(open.status === "suggested" ? [] : [["meet", "Who to meet", (open.to_meet || []).length]]), ["meetings", "Meetings", open.meetings.length], ["prep", "Prep", open.prep.length]], tab),
+    return pbShell("Event", pbSeg("ev-tab", [["overview", "Overview"], ["meet", "Who to meet", (open.to_meet || []).length], ["meetings", "Meetings", open.meetings.length], ["prep", "Prep", open.prep.length]], tab),
       `<h2 class="pb-ptitle">${esc(open.name)}</h2><p class="pb-hint" style="margin:-4px 0 6px">${esc(EV_STATE[open.status] || open.status)}</p>${body}`);
   }
   // Events opens like the other sections (sir, 30 Nov): Upcoming, Booked and Done as cards, then what needs your OK.
   const isDone = (e) => ["done", "skipped"].includes(e.status), sub = subOf();
-  const row = (e) => pbRow(`data-act="ev-open" data-id="${e.id}"`, "calendar", e.name, [evWhen(e), e.where_text, e.plays].filter(Boolean).join(" · ") || "Details to add", EV_STATE[e.status], e.status === "booked" || e.status === "done");
+  const row = (e) => pbRow(`data-act="ev-open" data-id="${e.id}"`, "calendar", e.name, [evWhen(e), e.where_text, e.plays].filter(Boolean).join(" · ") || "Details to add", ["planned", "suggested"].includes(e.status) ? (evAhead(e) || EV_STATE[e.status]) : EV_STATE[e.status], e.status === "booked" || e.status === "done");
   if (!sub) {
-    const budget = evs.filter((e) => ["suggested", "budget"].includes(e.status)).sort((a, b) => (a.starts_on || "").localeCompare(b.starts_on || ""));
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const budget = evs.filter((e) => ["suggested", "planned", "budget", "booked"].includes(e.status) && (!e.starts_on || (e.ends_on || e.starts_on) >= today)).sort((a, b) => (a.starts_on || "9").localeCompare(b.starts_on || "9"));
     const es = S.pb?.event_search || {}, busy = es.result === "Searching" || !es.last;
     const line = `<div class="em-day ev-search"><p class="em-day-n"><b>Searching</b> ${esc((es.countries || []).join(" · ") || "No running plays")}${es.last && !busy ? ` · ${esc(new Date(es.last).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }))}: ${esc(es.result || "")}` : busy ? " · now" : ""}</p>
       <button type="button" class="pb-btn" data-act="ev-search" data-busy="…" ${busy ? "disabled" : ""}>${busy ? "Searching…" : "Search now"}</button></div>`;
-    return masterPage(eventsCards(), `Waiting for your approval${budget.length ? ` · ${budget.length}` : ""}`, line + (budget.length ? budget.map(row).join("") : `<p class="pb-empty">Nothing to approve.</p>`));
+    return masterPage(eventsCards(), `Coming up${budget.length ? ` · ${budget.length}` : ""}`, line + (budget.length ? budget.map(row).join("") : `<p class="pb-empty">None found yet.</p>`));
   }
   if (sub === "calendar") return subPage("events", "", evCalendar(evs, row));
   const tab = sub === "done" ? "done" : "up", list = evs.filter((e) => sub === "done" ? isDone(e) : sub === "booked" ? e.status === "booked" : !isDone(e));
@@ -2075,7 +2088,9 @@ function overviewPage() {
       return statCard("events", "", "Events", up.length, "coming up", next ? `Next: ${next.name}${next.when_text ? ` · ${next.when_text}` : ""}` : "None planned"); })();
   // Below the cards, each section's dashboard as graphs (sir, 30 Nov: "dashboard for each, not cards, like graphs").
   const part = (view, charts) => `<div class="pb-sh"><h2>${esc(SECTIONS.find(([id]) => id === view)[1])}</h2></div><div class="pbx ov-dash">${charts}</div>`;
-  return `<div class="pb pb-master ov"><div class="pb-cards">${cards}</div>
+  const blk = S.pb?.blockers || [];
+  const needsYou = blk.length ? `<div class="em-day needs-you"><p class="em-day-n"><b>Needs you · ${blk.length}</b></p>${blk.map((b) => `<p class="ny-line">${esc(b)}</p>`).join("")}</div>` : "";
+  return `<div class="pb pb-master ov">${needsYou}<div class="pb-cards">${cards}</div>
     ${part("playbook", ovFromCards("", playbookCards()))}${part("emails", ovFromCards("", outreachCards(o)))}${part("content", ovFromCards("", postsCards() + perfCard(false)))}${part("clients", ovFromCards("", clientsCards()))}${part("visibility", ovFromCards("", visibilityCards(true)))}${part("events", ovFromCards("", eventsCards()))}</div>`;
 }
 function emailsPage() {

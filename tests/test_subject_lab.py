@@ -298,7 +298,7 @@ class SubjectLabTest(unittest.TestCase):
         with closing(server.connect()) as db:
             self.assertEqual(events_agent.status(db, server.run)["result"], "Nothing new")
         ev = self.run_sql("SELECT * FROM pb_events")[0]
-        self.assertEqual((ev["status"], ev["starts_on"], ev["where_text"]), ("suggested", future, "Bombay Exhibition Centre, Mumbai, India"))
+        self.assertEqual((ev["status"], ev["starts_on"], ev["where_text"]), ("planned", future, "Bombay Exhibition Centre, Mumbai, India"))
         lead_id, _ = self.lead_with_draft("m")
         self.run_sql("UPDATE leads SET city='Mumbai', country='India' WHERE id=?", (lead_id,))
         self.run_sql("UPDATE pb_events SET status='planned', plays=?", (self.code,))

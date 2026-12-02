@@ -93,7 +93,7 @@ def find(server, search=None, ask=None, now=None):
             note = (str(e.get("why") or "").strip()[:200] + (f" Dates from {e['source']}" if e.get("source") else "")).strip()[:1000]
             with server.connect() as db:
                 server.run(db, """INSERT INTO pb_events (name, when_text, where_text, kind, plays, who, cost, note, status, starts_on, ends_on, created_at, updated_at)
-                                  VALUES (?, '', ?, 'Trade show', ?, '', '', ?, 'suggested', ?, ?, ?, ?)""",
+                                  VALUES (?, '', ?, 'Trade show', ?, '', '', ?, 'planned', ?, ?, ?, ?)""",
                            (name, where, " · ".join(q["plays"])[:60], note, starts, ends, stamp(), stamp()))
             known.add(norm)
             added += 1
