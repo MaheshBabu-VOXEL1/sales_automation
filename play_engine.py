@@ -154,7 +154,6 @@ def top_up(server, now=None):
     """Enough people for the sending days ahead (sir, 1 Dec: "what are we doing to make sure this meets"). Every 6 hours:
     when the emails waiting or approved plus the approved people still to be written to cover less than two days of
     what the sellers' mailboxes may send, every running play is searched again on the next rounds (search_flagged)."""
-    import lead_fit
     import sellers
     now = now or datetime.now(timezone.utc)
     with closing(server.connect()) as db, db:
@@ -166,13 +165,7 @@ def top_up(server, now=None):
         daily = sum(s["cap_today"] or s["daily_max"] for s in sellers.overview(db, server.run) if s["state"] in ("ready", "warming") and s["connected"])
         if not daily:
             return 0
-        emails = server.run(db, """SELECT COUNT(*) AS n FROM growth_items WHERE kind='outreach' AND channel='Email' AND state IN ('pending', 'approved')
-                                   AND lead_id IS NOT NULL""").fetchone()["n"]
-        approved = {p for p, d in lead_fit.email_list(db, server.run).items() if d == "approved"}
-        unwritten = sum(1 for l in server.run(db, """SELECT company, contact_name FROM leads l WHERE l.review_decision='active' AND l.email IS NOT NULL AND l.email<>''
-                        AND NOT EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.channel='Email')""").fetchall()
-                        if lead_fit.person_key(l["company"], l["contact_name"]) in approved)
-        if emails + unwritten >= 2 * daily:
+        if waiting(db, server.run) >= COVER_DAYS * daily:
             return 0
         live = [p["code"] for p in _plays_raw(db, server.run) if p["status"] == "live"]
         for code in live:
@@ -366,20 +359,34 @@ def runs(db, run, limit_per_play=6):
 
 SPARE = 1.5   # people found per email slot: some are rejected, have no checked email or are already in a conversation
 MOST = 60     # a ceiling on lookups a day, to keep the search and email-check credits in hand
+COVER_DAYS = 2  # days of sending the ready people should cover before the plays search again
+
+
+def waiting(db, run):
+    """People ready to be written to: emails waiting or approved, plus approved people with an email and no email yet."""
+    import lead_fit
+    emails = run(db, """SELECT COUNT(*) AS n FROM growth_items WHERE kind='outreach' AND channel='Email' AND state IN ('pending', 'approved')
+                        AND lead_id IS NOT NULL""").fetchone()["n"]
+    approved = {p for p, d in lead_fit.email_list(db, run).items() if d == "approved"}
+    unwritten = sum(1 for l in run(db, """SELECT company, contact_name FROM leads l WHERE l.review_decision='active' AND l.email IS NOT NULL AND l.email<>''
+                    AND NOT EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.channel='Email')""").fetchall()
+                    if lead_fit.person_key(l["company"], l["contact_name"]) in approved)
+    return emails + unwritten
 
 
 def per_day(db, run):
-    """New people a day (sir, 1 Dec: "4 are still pending; why don't we have those 4 already and more?"). It was a fixed 5
-    a day while the mailboxes send 20, rising to 40 each: the list ran dry every day. Now it is at least one and a half
-    times what the sellers' mailboxes may send in a day, or your own setting when that is higher."""
+    """New people to look up today: what the sellers' mailboxes need for the next COVER_DAYS days, less the people already
+    waiting, with some spare for those rejected (sir, 2 Dec: the search follows the emails needed, no Apollo credits wasted).
+    With no mailbox connected there is nothing to send: your own "New leads a day" setting."""
     import playbook
-    setting = max(1, playbook.rule_int(db, run, "daily_leads", 5))
     try:
         import sellers
         slots = sum(s["cap_today"] or s["daily_max"] for s in sellers.overview(db, run) if s["state"] in ("ready", "warming") and s["connected"])
     except Exception:
         slots = 0
-    return max(setting, min(MOST, math.ceil(slots * SPARE)))
+    if not slots:
+        return max(1, playbook.rule_int(db, run, "daily_leads", 5))
+    return min(MOST, math.ceil(max(0, COVER_DAYS * slots - waiting(db, run)) * SPARE))
 
 
 def rotation(db, run, today=None):
@@ -399,7 +406,8 @@ def rotation(db, run, today=None):
     for r in run(db, "SELECT play, COUNT(*) AS n FROM pb_lead_play GROUP BY play").fetchall():
         counts[r["play"]] = r["n"]
     n_day = len(rows)  # every running play searches every day (sir, 3 Dec: one play a day found 5 leads); Apollo's daily share caps the spend
-    each = max(1, per_day(db, run) // max(1, n_day))
+    need = per_day(db, run)
+    each = max(1, math.ceil(need / max(1, n_day)))
     iso = today.isoformat()
     done_today = [p["code"] for p in rows if (last.get(p["code"]) or "")[:10] == iso]
     queue = sorted([p for p in rows if p["code"] not in done_today], key=lambda p: (last.get(p["code"]) or "", counts.get(p["code"], 0)))
@@ -425,7 +433,9 @@ def rotation(db, run, today=None):
         else:
             nxt.append({"code": p["code"], "day": due.isoformat()})
     nxt.sort(key=lambda x: x["day"])
-    each_of = {p["code"]: p["per_search"] or each for p in live}
+    if not need:  # enough people are already waiting for the sending days ahead: no search, no credits spent
+        todays = list(done_today)
+    each_of ={p["code"]: p["per_search"] or each for p in live}
     schedule = {p["code"]: {"per_week": p["per_week"], "per_search": p["per_search"] or each, "auto": not p["per_week"]} for p in live}
     return {"today": todays, "next": nxt, "per_day": per_day(db, run), "plays_per_day": n_day, "each": each,
             "done_today": done_today, "each_of": each_of, "schedule": schedule}

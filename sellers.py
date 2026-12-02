@@ -228,9 +228,10 @@ def seller_for_lead(db, run, lead_id):
     return get(db, run, sid) if sid else default_seller(db, run)
 
 
-def sellers_for_leads(db, run, lead_ids):
+def sellers_for_leads(db, run, lead_ids, play_codes=None):
     """seller_for_lead for many leads at once (the email previews; sir, 30 Nov: the app got slow): the same answer,
-    in a handful of queries instead of several per lead."""
+    in a handful of queries instead of several per lead. A dict passed as play_codes is filled with each lead's leading
+    play ("" when none), so the caller does not look the plays up a second time."""
     ids = sorted({int(x) for x in lead_ids if x is not None})
     if not ids:
         return {}
@@ -252,10 +253,12 @@ def sellers_for_leads(db, run, lead_ids):
     fallback = default_seller(db, run)
     out = {}
     for lead in leads:
+        leading = next((x for x in lists.get(lead["id"], []) if x["lead"]), None)
+        if play_codes is not None:
+            play_codes[lead["id"]] = leading["code"] if leading else ""
         if lead["id"] in first:
             out[lead["id"]] = everyone.get(first[lead["id"]])
             continue
-        leading = next((x for x in lists.get(lead["id"], []) if x["lead"]), None)
         sid = owners.get(leading["code"]) if leading else None
         out[lead["id"]] = everyone.get(sid) if sid else fallback
     return out

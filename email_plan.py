@@ -125,7 +125,8 @@ def plans(db, run, now=None):
     rows = run(db, """SELECT g.id, g.lead_id, g.body, g.state, g.updated_at, l.country, l.email FROM growth_items g LEFT JOIN leads l ON l.id=g.lead_id
                       WHERE g.kind='outreach' AND g.channel='Email' AND g.state IN ('pending', 'approved', 'done') AND g.body<>''""").fetchall()
     rows = [dict(r) for r in rows]
-    seller_of = sellers.sellers_for_leads(db, run, [r["lead_id"] for r in rows if r["lead_id"] is not None])
+    play_of = {}
+    seller_of = sellers.sellers_for_leads(db, run, [r["lead_id"] for r in rows if r["lead_id"] is not None], play_of)
     rule_rows, sig_of, out = playbook.rules(db, run), {}, {}
     try:
         blocked = {r["item_id"]: r["reason"] for r in run(db, "SELECT item_id, reason FROM pb_send_block").fetchall()}
@@ -187,6 +188,7 @@ def plans(db, run, now=None):
             order = (0, str(q["created_at"])) if q and q["state"] == "queued" else (1, str(r["updated_at"])) if r["state"] == "approved" else (2, str(r["id"]).zfill(12))
             sender = int(q["sender"]) if q and q["state"] == "queued" and q.get("sender") else sellers.account_of(seller["id"])
             (jobs if r["state"] == "approved" else waiting).append({"key": r["id"], "sender": sender, "zone": zone, "recipient": recipient, "lead": r["lead_id"] is not None,
+                                                                   "play": play_of.get(r["lead_id"], ""),
                                                                    "gap": outlook.gap_minutes(q["id"] if q and q["state"] == "queued" else r["id"]), "order": order})
         out[r["id"]] = plan
     if sr is not None and (jobs or waiting):
@@ -206,6 +208,7 @@ def plans(db, run, now=None):
                 people[sender] = sellers.get(db, run, sellers.seller_of_account(sender)) if sender > sellers.ACCOUNT_BASE else None
             return sellers.cap_today(people[sender], day) if people[sender] else 0
         jobs.sort(key=lambda j: j["order"])
+        jobs = outlook.fair_order(jobs, lambda j: (j["sender"], j["play"]))  # the plays in turns, as the sender takes them
         waiting.sort(key=lambda j: j["order"])
         state = _start(hist)
         placed = _place(sr, jobs, state, caps, now)

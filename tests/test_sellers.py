@@ -218,7 +218,18 @@ class SellersTest(unittest.TestCase):
             sellers.save(db, server.run, m["id"], {"state": "ready", "daily_max": 40})
         self.connect_mailbox(m["id"])
         with closing(server.connect()) as db:
-            self.assertEqual(play_engine.per_day(db, server.run), 15)  # 10 a day in week 1, times 1.5
+            self.assertEqual(play_engine.per_day(db, server.run), 30)  # 10 a day in week 1, two days ahead, times 1.5
+            with patch.object(play_engine, "waiting", return_value=8):
+                self.assertEqual(play_engine.per_day(db, server.run), 18)  # 8 people already waiting: only the rest, times 1.5
+            with patch.object(play_engine, "waiting", return_value=20):
+                self.assertEqual(play_engine.per_day(db, server.run), 0)  # two days covered: no search, no credits spent
+                self.assertEqual(play_engine.rotation(db, server.run)["today"], [])
+
+    def test_emails_are_shared_between_plays_not_first_come(self):
+        import outlook
+        jobs = [{"id": i, "play": p} for i, p in enumerate(["B1", "B1", "B1", "B2", "R1", "B1"])]
+        order = [j["id"] for j in outlook.fair_order(jobs, lambda j: j["play"])]
+        self.assertEqual(order, [0, 3, 4, 1, 2, 5])  # one each from B1, B2, R1, then the rest in their order
 
     def test_too_few_people_to_email_searches_the_running_plays_again(self):
         import play_engine

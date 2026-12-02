@@ -466,6 +466,30 @@ def gap_minutes(key):
     return 3 + int(hashlib.sha256(str(key).encode()).hexdigest(), 16) % 4
 
 
+def fair_order(items, group_of):
+    """items, already in queue order, taken in turns by group: the oldest of each group, then the second oldest of each,
+    and so on (sir, 3 Dec: the day's emails shared between the plays, not whoever queued first). group_of(item) is the
+    item's (mailbox, play). A group with nothing left drops out, so its turns go to the others."""
+    seen, ranked = {}, []
+    for index, item in enumerate(items):
+        group = group_of(item)
+        seen[group] = seen.get(group, 0) + 1
+        ranked.append((seen[group], index, item))
+    return [item for _, _, item in sorted(ranked, key=lambda r: (r[0], r[1]))]
+
+
+def _share_between_plays(db, run, jobs):
+    """The queued emails in turns between the plays, within each mailbox."""
+    ids = sorted({j["item_id"] for j in jobs if j["item_id"] is not None})
+    if len(jobs) < 2 or not ids:
+        return jobs
+    import sellers
+    lead_of = {r["id"]: r["lead_id"] for r in run(db, f"SELECT id, lead_id FROM growth_items WHERE id IN ({','.join('?' * len(ids))})", tuple(ids)).fetchall()}
+    play_of = {}
+    sellers.sellers_for_leads(db, run, list(lead_of.values()), play_of)
+    return fair_order(jobs, lambda j: (int(j["sender"] or 1), play_of.get(lead_of.get(j["item_id"]), "")))
+
+
 def tick(api, instant=None):
     require_private(api)
     instant = instant or datetime.now(timezone.utc)
@@ -474,6 +498,7 @@ def tick(api, instant=None):
         tested = {r["id"] for r in api.run(db, "SELECT id FROM outlook_account WHERE tested=1").fetchall()}
         jobs = [dict(r) for r in api.run(db, "SELECT * FROM outlook_queue WHERE state='queued' AND sender<>1 ORDER BY created_at")
                 if int(r["sender"] or 1) in tested]
+        jobs = _share_between_plays(db, api.run, jobs)
     if not jobs:
         return
     sr = sending_rules(api)
