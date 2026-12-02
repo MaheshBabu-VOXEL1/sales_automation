@@ -14,6 +14,7 @@ GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/"
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"  # Google closed gemini-2.5-flash-lite to new users.
 LIMIT = 10  # At most ten company candidates per click.
 MAX_PAGES = 3  # Apollo result pages read per search to find companies not saved before.
+PAGE_SIZE = 50  # companies per Apollo page: one request reads 50 instead of 10, so fewer pages are paid for (sir, 3 Dec)
 DAILY_ROUNDS = 3  # the daily search reads up to this many rounds of 10 companies to reach its 5 approved leads
 ENRICH_LIMIT = 3  # Paid enrichment never exceeds three companies and three people per click.
 REVEAL_LIMIT = 5  # Mobile + email reveals (the paid account) never exceed five people per click.
@@ -386,7 +387,7 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
     keywords += [part.strip() for part in icp.get("keywords", "").split(",") if part.strip()]
     exclusions = [part.strip() for part in icp.get("exclusions", "").split(",") if part.strip()]
     titles = [part.strip() for part in icp.get("titles", "").split(",") if part.strip()] or list(DEFAULT_TITLES[service])
-    params = {"organization_locations[]": countries, "page": 1, "per_page": LIMIT}
+    params = {"organization_locations[]": countries, "page": 1, "per_page": PAGE_SIZE}
     if keywords:
         params["q_organization_keyword_tags[]"] = keywords[:5]
     if exclusions:
@@ -425,8 +426,10 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
                                   {"organization_ids[]": [lead["source_id"].split("/", 1)[1]],
                                    "person_titles[]": titles[:8], "per_page": 3, "page": 1})
             matches = people.get("people", [])
+            # The paid email match only for someone Apollo says has an email (sir, 3 Dec: "optimized search with Apollo").
+            with_email = [p for p in matches if p.get("has_email") is not False]
             if matches:
-                person = matches[0]
+                person = (with_email or matches)[0]
                 first = str(person.get("first_name") or "").strip()
                 last = str(person.get("last_name") or person.get("last_name_obfuscated") or "").strip()
                 lead["contact_name"] = str(person.get("name") or " ".join(part for part in (first, last) if part))[:200]
@@ -434,7 +437,7 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
                 lead["contact_linkedin"] = social_url(person.get("linkedin_url"), "linkedin")
                 lead["contact_photo"] = picture_url(person.get("photo_url"))
                 reveal_now = bool(reveal) and revealed[0] < REVEAL_LIMIT
-                if person.get("id"):
+                if person.get("id") and with_email:
                     try:
                         meter.charge("apollo", "people_match")
                         match_key = apollo_key
@@ -481,7 +484,7 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
             if not isinstance(response, dict) or not isinstance(response.get("organizations"), list):
                 raise ProviderError("Apollo returned an unexpected company response.")
             orgs = response["organizations"]
-            for org in orgs[:LIMIT]:
+            for org in orgs[:params["per_page"]]:
                 if not isinstance(org, dict) or not org.get("id"):
                     continue
                 if str(org["id"]) in skip_ids:
@@ -489,7 +492,7 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
                 elif len(fresh) < LIMIT - read:
                     fresh.append(org)
             # The end of Apollo's results: the next search starts again from the first page (anything new is near the top).
-            next_page = 1 if len(orgs) < LIMIT else page + 1
+            next_page = 1 if len(orgs) < params["per_page"] else page + 1
             if next_page == 1:
                 break
             page = next_page
