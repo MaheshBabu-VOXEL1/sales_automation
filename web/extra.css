@@ -2632,6 +2632,7 @@ html body .pb-sday { white-space: normal; line-height: 1.25; padding: 5px 6px; }
 .ov-dash .px-bar { padding: 4px 0; }
 .ov-dash .px-bt i { background: var(--x-blue); }
 /* Events › Calendar (sir, 30 Nov): a month grid, a blue dot on days with an event, today ringed. */
+.ev-map { height: 360px; border-radius: 14px; overflow: hidden; border: 1px solid var(--x-line, #ececef); margin: 4px 0 12px; z-index: 0; }
 .ev-cal { border: 1px solid var(--x-line, #ececef); border-radius: 14px; padding: 10px 12px 12px; margin: 4px 0 12px; }
 .ev-cal-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .ev-cal-h b { font-size: 15px; font-weight: 600; }

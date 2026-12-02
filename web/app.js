@@ -16,7 +16,7 @@ const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["emails",
 const SUBS = { playbook: [["plays", "Plays"], ["leads", "Leads"], ["accounts", "Named accounts"], ["team", "Sales team"]], emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // LinkedIn: connect and like only, no messages (sir, 30 Nov)
   content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"], ["ideas", "Ideas"]], clients: [["updates", "Weekly updates"], ["list", "Clients"], ["rhythm", "Retention"]],
   visibility: [["answers", "AI answers"], ["pages", "Answer pages"], ["sources", "Sources"]],
-  events: [["upcoming", "Upcoming"], ["booked", "Booked"], ["done", "Done"], ["calendar", "Calendar"]] };
+  events: [["upcoming", "Upcoming"], ["shortlist", "Shortlist"], ["booked", "Booked"], ["done", "Attended"], ["calendar", "Calendar"], ["map", "Map"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
 const STAGE_NAMES = { new: "New", engaged: "Engaged", meeting: "Meeting", proposal: "Proposal", negotiation: "Negotiation", won: "Won", lost: "Lost" };
@@ -1571,13 +1571,21 @@ function evAhead(e) {
   const m = Math.round(days / 30);
   return m <= 1 ? "Next month" : `In ${m} months`;
 }
-const EV_STATE = { suggested: "Upcoming", planned: "Upcoming", budget: "Budget waiting", booked: "Booked", skipped: "Not going", done: "Done" };
+const EV_STATE = { suggested: "Upcoming", planned: "Upcoming", shortlist: "Shortlisted", budget: "Budget waiting", booked: "Booked", skipped: "Rejected", done: "Attended" };
+// Events in the next six months only (sir, 2 Dec: "More than that its not useful"); undated ones stay until dated.
+const evToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+const evIn6 = (e) => { const t = evToday(), end = new Date(Date.now() + 183 * 864e5).toISOString().slice(0, 10); return !e.starts_on || ((e.ends_on || e.starts_on) >= t && e.starts_on <= end); };
+const evOpen = (e) => !["done", "skipped"].includes(e.status) && evIn6(e);
+const evSort = (a, b) => (a.starts_on || "9").localeCompare(b.starts_on || "9");
+const evPinned = (e) => e.lat && e.lat !== "-" && !isNaN(Number(e.lat));
 function eventsCards() {
-  const evs = S.pb?.events || [], up = evs.filter((e) => !["done", "skipped"].includes(e.status)), thisMonth = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 7);
-  return statCard("events", "upcoming", "Upcoming", up.length, "events", up[0] ? `Next: ${up[0].name}${evWhen(up[0]) ? ` · ${evWhen(up[0])}` : ""}` : "")
-    + statCard("events", "booked", "Booked", evs.filter((e) => e.status === "booked").length, "booked", "")
-    + statCard("events", "done", "Done", evs.filter((e) => e.status === "done").length, "attended", "")
-    + statCard("events", "calendar", "Calendar", evs.filter((e) => (e.starts_on || "").slice(0, 7) === thisMonth).length, "this month", "");
+  const evs = S.pb?.events || [], up = evs.filter(evOpen).sort(evSort), n = (st) => evs.filter((e) => e.status === st && (st === "done" || evIn6(e))).length;
+  return statCard("events", "upcoming", "Upcoming", up.length, "next 6 months", up[0] ? `Next: ${up[0].name}${evWhen(up[0]) ? ` · ${evWhen(up[0])}` : ""}` : "")
+    + statCard("events", "shortlist", "Shortlist", n("shortlist"), "shortlisted", "")
+    + statCard("events", "booked", "Booked", n("booked"), "booked", "")
+    + statCard("events", "done", "Attended", n("done"), "attended", "")
+    + statCard("events", "calendar", "Calendar", up.filter((e) => e.starts_on).length, "dated", "")
+    + statCard("events", "map", "Map", up.filter(evPinned).length, "on the map", `${up.filter((e) => /^(online|virtual)$/i.test(e.where_text || "")).length} online`);
 }
 // An event's dates as words ("12–14 May 2027"); its own text when it has no dates.
 function evWhen(e) {
@@ -1586,6 +1594,23 @@ function evWhen(e) {
   const a = e.starts_on, b = e.ends_on || a;
   if (a === b) return d(a, { day: "numeric", month: "short", year: "numeric" });
   return a.slice(0, 7) === b.slice(0, 7) ? `${d(a, { day: "numeric" })}–${d(b, { day: "numeric", month: "short", year: "numeric" })}` : `${d(a, { day: "numeric", month: "short" })} – ${d(b, { day: "numeric", month: "short", year: "numeric" })}`;
+}
+// Events › Map (sir, 2 Dec): every upcoming event with a place, on OpenStreetMap; tap a pin to open it.
+function evMapDraw() {
+  const box = $("ev-map");
+  if (!window.L) {
+    if (!document.getElementById("leaflet-css")) {
+      document.head.insertAdjacentHTML("beforeend", `<link id="leaflet-css" rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">`);
+      const s = document.createElement("script"); s.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"; s.onload = () => $("ev-map") && evMapDraw(); document.head.appendChild(s);
+    }
+    return;
+  }
+  const pins = (S.pb?.events || []).filter((e) => evOpen(e) && evPinned(e));
+  const map = L.map(box, { zoomControl: true, attributionControl: true, worldCopyJump: true }).setView([20, 30], 1);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(map);
+  const marks = pins.map((e) => L.circleMarker([Number(e.lat), Number(e.lon)], { radius: 8, weight: 2, color: "#fff", fillColor: e.status === "booked" ? "#16a34a" : e.status === "shortlist" ? "#f59e0b" : "#2563eb", fillOpacity: 1 })
+    .addTo(map).bindTooltip(`${esc(e.name)}<br>${esc(evWhen(e))}`).on("click", () => { S.evOpen = e.id; S.evTab = "overview"; window.scrollTo({ top: 0 }); render(); }));
+  if (marks.length) map.fitBounds(L.featureGroup(marks).getBounds().pad(0.3), { maxZoom: 5 });
 }
 // Events › Calendar (sir, 30 Nov): the month, a dot on each day with an event, then that month's events.
 function evCalendar(evs, row) {
@@ -1596,22 +1621,23 @@ function evCalendar(evs, row) {
   const cells = Array.from({ length: lead }, () => `<span class="ev-cell off"></span>`).concat(Array.from({ length: days }, (_, i) => {
     const day = key(i + 1), here = on(day);
     return `<span class="ev-cell${day === today ? " today" : ""}${here.length ? " has" : ""}" title="${esc(here.map((e) => e.name).join(", "))}"><b>${i + 1}</b>${here.length ? "<i></i>" : ""}</span>`; })).join("");
-  const month = evs.filter((e) => e.starts_on && e.starts_on.slice(0, 7) <= ym && (e.ends_on || e.starts_on).slice(0, 7) >= ym).sort((a, b) => a.starts_on.localeCompare(b.starts_on));
-  const undated = evs.filter((e) => !e.starts_on && !["done", "skipped"].includes(e.status)).length;
+  // Below the month: every event of the next six months, by month (sir, 2 Dec: "Calendar is empty").
+  const all = evs.filter((e) => e.starts_on && evOpen(e)).sort(evSort), months = [...new Set(all.map((e) => e.starts_on.slice(0, 7)))];
+  const undated = evs.filter((e) => !e.starts_on && evOpen(e)).length;
   return `<div class="ev-cal"><div class="ev-cal-h"><button type="button" class="ld-step" data-act="ev-month" data-v="${shift(-1)}" aria-label="Previous month">‹</button>
       <b>${esc(first.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }))}</b><button type="button" class="ld-step" data-act="ev-month" data-v="${shift(1)}" aria-label="Next month">›</button></div>
     <div class="ev-grid">${["M", "T", "W", "T", "F", "S", "S"].map((d) => `<span class="ev-dow">${d}</span>`).join("")}${cells}</div></div>
-    ${month.length ? month.map(row).join("") : `<p class="pb-empty">No events this month.</p>`}
-    ${undated ? `<p class="pb-hint">${undated} upcoming ${undated === 1 ? "event has" : "events have"} no dates yet, so ${undated === 1 ? "it is" : "they are"} not on the calendar.</p>` : ""}`;
+    ${months.length ? months.map((k) => `<div class="pb-sh"><h2>${esc(new Date(k + "-01T12:00:00Z").toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }))}</h2></div>${all.filter((e) => e.starts_on.slice(0, 7) === k).map(row).join("")}`).join("") : `<p class="pb-empty">No dated events.</p>`}
+    ${undated ? `<p class="pb-hint">${undated} undated</p>` : ""}`;
 }
 function eventsPage() {
   const evs = S.pb?.events || [], open = evs.find((e) => e.id === S.evOpen);
   if (open) {
     const tab = ["overview", "meet", "meetings", "prep"].includes(S.evTab) ? S.evTab : "overview";
-    const next = { suggested: [["skipped", "Not going"], ["booked", "Booked"]], planned: [["skipped", "Not going"], ["booked", "Booked"]], budget: [["skipped", "Not going"], ["booked", "Approve and book"]], booked: [["skipped", "Cancel"], ["done", "Mark done"]], done: [["planned", "Reopen"]], skipped: [["planned", "Reopen"]] }[open.status] || [];
+    const next = [["shortlist", "Shortlist"], ["booked", "Booked"], ["done", "Attended"], ["skipped", "Rejected"]];
     let body = "";
     if (tab === "overview") body = [["When", evWhen(open)], ["Where", open.where_text], ["Kind", open.kind], ["For plays", open.plays], ["Who goes", open.who], ["Cost", open.cost], ["Why", open.note], ["Result", open.result]].filter(([, v]) => v).map(([k, v]) => `<div class="pb-bl"><small>${k}</small><p>${esc(v)}</p></div>`).join("")
-      + `<div class="pb-btns${next.length === 1 ? " one" : ""}">${next.map(([st, label], i) => `<button type="button" class="pb-btn${i === next.length - 1 ? " pri" : ""}" data-act="ev-status" data-status="${st}" data-busy="Saving…">${label}</button>`).join("")}</div>`;
+      + `<div class="pb-btns">${next.map(([st, label]) => `<button type="button" class="pb-btn${open.status === st ? " pri" : ""}" data-act="ev-status" data-status="${open.status === st ? "planned" : st}" data-busy="Saving…" aria-pressed="${open.status === st}">${label}</button>`).join("")}</div>`;
     else if (tab === "meet") body = (open.to_meet || []).length ? open.to_meet.map((m) => `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${pbSvg("user")}</span><span class="pb-rm"><b>${esc(m.company)}</b><small>${esc([m.person, m.title, m.play].filter(Boolean).join(" · "))}</small></span><button type="button" class="pb-pill" data-act="ev-meet-add" data-company="${esc(m.company)}" data-person="${esc(m.person)}" data-play="${esc(m.play)}" data-busy="…">Add</button></div></div>`).join("")
         : `<p class="pb-empty">No leads or named accounts here yet.</p>`;
     else if (tab === "meetings") body = pbForm(`meeting:${open.id}`, "Add a meeting", [{ name: "account", label: "Company", req: true }, { name: "person", label: "Person" }, { name: "when", label: "When", half: true, ph: "Day 1 · 11:00" }, { name: "play", label: "Play", half: true, ph: "R1", max: 8 }])
@@ -1624,24 +1650,25 @@ function eventsPage() {
       `<h2 class="pb-ptitle">${esc(open.name)}</h2><p class="pb-hint" style="margin:-4px 0 6px">${esc(EV_STATE[open.status] || open.status)}</p>${body}`);
   }
   // Events opens like the other sections (sir, 30 Nov): Upcoming, Booked and Done as cards, then what needs your OK.
-  const isDone = (e) => ["done", "skipped"].includes(e.status), sub = subOf();
+  const sub = subOf();
   const row = (e) => pbRow(`data-act="ev-open" data-id="${e.id}"`, "calendar", e.name, [evWhen(e), e.where_text, e.plays].filter(Boolean).join(" · ") || "Details to add", ["planned", "suggested"].includes(e.status) ? (evAhead(e) || EV_STATE[e.status]) : EV_STATE[e.status], e.status === "booked" || e.status === "done");
   if (!sub) {
-    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-    const budget = evs.filter((e) => ["suggested", "planned", "budget", "booked"].includes(e.status) && (!e.starts_on || (e.ends_on || e.starts_on) >= today)).sort((a, b) => (a.starts_on || "9").localeCompare(b.starts_on || "9"));
+    const budget = evs.filter(evOpen).sort(evSort);
     const es = S.pb?.event_search || {}, busy = es.result === "Searching" || !es.last;
     const line = `<div class="em-day ev-search"><p class="em-day-n"><b>Searching</b> ${esc((es.countries || []).join(" · ") || "No running plays")}${es.last && !busy ? ` · ${esc(new Date(es.last).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }))}: ${esc(es.result || "")}` : busy ? " · now" : ""}</p>
       <button type="button" class="pb-btn" data-act="ev-search" data-busy="…" ${busy ? "disabled" : ""}>${busy ? "Searching…" : "Search now"}</button></div>`;
     return masterPage(eventsCards(), `Coming up${budget.length ? ` · ${budget.length}` : ""}`, line + (budget.length ? budget.map(row).join("") : `<p class="pb-empty">None found yet.</p>`));
   }
   if (sub === "calendar") return subPage("events", "", evCalendar(evs, row));
-  const tab = sub === "done" ? "done" : "up", list = evs.filter((e) => sub === "done" ? isDone(e) : sub === "booked" ? e.status === "booked" : !isDone(e));
+  if (sub === "map") { const up = evs.filter(evOpen).sort(evSort), online = up.filter((e) => /^(online|virtual)$/i.test(e.where_text || "")), placing = up.filter((e) => !e.lat && !online.includes(e)).length;
+    return subPage("events", "", `<div id="ev-map" class="ev-map"></div>${placing ? `<p class="pb-hint">${placing} being placed</p>` : ""}${online.length ? `<div class="pb-sh"><h2>Online · ${online.length}</h2></div>${online.map(row).join("")}` : ""}`); }
+  const list = evs.filter((e) => sub === "done" ? e.status === "done" : sub === "booked" ? e.status === "booked" && evIn6(e) : sub === "shortlist" ? e.status === "shortlist" && evIn6(e) : evOpen(e)).sort(evSort);
   return subPage("events", "",
     pbForm("event", "Add an event", [{ name: "name", label: "Name", req: true, ph: "Big 5 Construct Qatar" }, { name: "starts", label: "Starts", half: true, type: "date" }, { name: "ends", label: "Ends", half: true, type: "date" }, { name: "where", label: "Where", ph: "Doha" },
-      { name: "kind", label: "Kind", half: true, options: [["Trade show", "Trade show"], ["Visit", "Plant or site visit"], ["Webinar", "Webinar"], ["Meeting", "Meeting"], ["Event", "Other"]] }, { name: "plays", label: "For plays", half: true, ph: "R1 · B1", max: 60 },
+      { name: "kind", label: "Kind", half: true, options: [["Trade show", "Trade show"], ["Visit", "Plant or site visit"], ["Webinar", "Webinar"], ["Virtual", "Virtual event"], ["Meeting", "Meeting"], ["Event", "Other"]] }, { name: "plays", label: "For plays", half: true, ph: "R1 · B1", max: 60 },
       { name: "cost", label: "Cost", ph: "Booth ₹6.8L + travel" }, { name: "note", label: "Why go", area: true }])
     + (list.length ? list.map(row).join("")
-      : `<p class="pb-empty">${tab === "done" ? "No past events yet." : sub === "booked" ? "Nothing booked yet." : "No events yet. Tap + to add a show, visit or webinar."}</p>`));
+      : `<p class="pb-empty">${{ done: "None attended", booked: "None booked", shortlist: "None shortlisted" }[sub] || "None"}</p>`));
 }
 
 const CL_RHYTHM = [["Every week", [["Monday", "Update email", "One short email per client project: three numbers and a line on the value we added. You give the numbers; Gemini drafts; you approve.", "You + agent", true],
@@ -3447,6 +3474,7 @@ function render() {
   if (S.view === "leads" || S.view === "accounts") { S.sub = S.view; S.view = "playbook"; }
   if (S.view === "playbook" && !S.sub && (S.pbPlay || S.pbTab === "wait" || S.review || S.pxNew)) S.sub = "plays";
   topbar(); side(); main(); pbDock();
+  if ($("ev-map")) evMapDraw();
   const tbar = document.querySelector(".topbar"); if (tbar?.offsetHeight) document.documentElement.style.setProperty("--tb-h", `${tbar.offsetHeight}px`);
   if (read && read[0] === S.feedCur && $("rf-scroll")) $("rf-scroll").scrollTop = read[1];
   // The Content feed uses the whole screen; tapping V1 shows the app's top bar again.

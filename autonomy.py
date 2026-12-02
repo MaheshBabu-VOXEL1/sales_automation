@@ -31,7 +31,7 @@ def _once(db, run):
             run(db, "DELETE FROM pb_search_runs WHERE at>='2026-12-02T09:00' AND at<'2026-12-02T10:30' AND found=0")
         except Exception:
             pass
-    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('events_search_now_2', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('events_search_now_3', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         try:  # sir, 2 Dec: "get app to search and find the events": the next round searches instead of waiting for the week
             import events_agent
             events_agent.search_now(db, run)
@@ -160,12 +160,12 @@ def blockers(db, run):
         st = server.budget_status(db, {"apollo": 0, "brave": 0, "gemini": 0})
         left = st["limits"].get("apollo", 0) - st["used"].get("apollo", 0) - st["held"].get("apollo", 0)
         if os.environ.get("APOLLO_API_KEY") and left < provider_search.estimate_requests(want=1)["apollo"]:
-            out.append("Apollo requests used up this month")
+            out.append("Apollo used up")
         if os.environ.get("GEMINI_API_KEY") and st["limits"].get("gemini") and st["used"].get("gemini", 0) + st["held"].get("gemini", 0) >= st["limits"]["gemini"]:
-            out.append("Gemini used up this month · no drafts or new leads")
+            out.append("Gemini used up")
         brave_left = st["limits"].get("brave", 0) - st["used"].get("brave", 0) - st["held"].get("brave", 0)
         if os.environ.get("BRAVE_SEARCH_API_KEY") and st["limits"].get("brave") and brave_left < 1:
-            out.append("Brave $5 used up this month · no new leads until the 1st")  # sir, 2 Dec: keep $5, say if it blocks
+            out.append("Brave used up")  # sir, 2 Dec: keep $5, say if it blocks
         if any(r.startswith("Monthly search limit") for r in st["blocked_reasons"]):
             out.append("Monthly search limit reached")
     except Exception:

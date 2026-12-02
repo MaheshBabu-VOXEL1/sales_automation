@@ -1222,7 +1222,7 @@ def _results_brief(db, run):
 
 # ---------- Events, Clients, Visibility (27 Nov 2026) ----------
 SERVICES = ("bim", "vitals", "xim", "agents", "rebar", "training")
-EVENT_STATES = ("suggested", "planned", "budget", "booked", "skipped", "done")  # suggested: found by the agent (events_agent)
+EVENT_STATES = ("suggested", "planned", "shortlist", "budget", "booked", "skipped", "done")  # shortlist (sir, 2 Dec); skipped shows as Rejected, done as Attended  # suggested: found by the agent (events_agent)
 PAGE_STATES = ("Drafting", "Live", "Updating")
 ENGINES = ("Gemini", "ChatGPT", "Perplexity", "Google AI")  # only Gemini is connected today
 
@@ -1248,7 +1248,7 @@ def init_more(db, run, identity):
         run(db, "ALTER TABLE pb_rewrite ADD COLUMN IF NOT EXISTS instruction TEXT NOT NULL DEFAULT ''")
     elif "instruction" not in [c[1] for c in run(db, "PRAGMA table_info(pb_rewrite)").fetchall()]:
         run(db, "ALTER TABLE pb_rewrite ADD COLUMN instruction TEXT NOT NULL DEFAULT ''")
-    for col in ("starts_on", "ends_on"):  # an event's first and last day (YYYY-MM-DD), for the calendar (sir, 30 Nov)
+    for col in ("starts_on", "ends_on", "lat", "lon"):  # first and last day (YYYY-MM-DD) for the calendar (sir, 30 Nov); place for the map (2 Dec)
         if os.environ.get("DATABASE_URL"):
             run(db, f"ALTER TABLE pb_events ADD COLUMN IF NOT EXISTS {col} TEXT NOT NULL DEFAULT ''")
         elif col not in [c[1] for c in run(db, "PRAGMA table_info(pb_events)").fetchall()]:

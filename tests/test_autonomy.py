@@ -63,7 +63,26 @@ class AutonomyTest(unittest.TestCase):
         full = {"limits": {"apollo": 2500, "brave": 1000}, "used": {"apollo": 0, "brave": 1000}, "held": {"apollo": 0, "brave": 0}, "blocked_reasons": []}
         with patch.dict(os.environ, {"APOLLO_API_KEY": "k", "GEMINI_API_KEY": "k", "BRAVE_SEARCH_API_KEY": "k"}), patch.object(server, "budget_status", return_value=full):
             with closing(server.connect()) as db, db:
-                self.assertIn("Brave $5 used up this month · no new leads until the 1st", autonomy.blockers(db, server.run))
+                self.assertIn("Brave used up", autonomy.blockers(db, server.run))
+
+    def test_events_virtual_search_and_map_places(self):
+        import events_agent
+        with closing(server.connect()) as db, db:
+            qs = events_agent._queries(db, server.run)
+            for name, where in (("Expo", "Jio World Centre, Mumbai, India"), ("Web summit", "Online"), ("Nowhere fair", "Zzz")):
+                server.run(db, "INSERT INTO pb_events (name, where_text, status, created_at, updated_at) VALUES (?, ?, 'planned', 'x', 'x')", (name, where))
+        self.assertIn("Online", [q["country"] for q in qs])
+        self.assertLessEqual(len(qs), events_agent.QUERIES)
+        seen = []
+        lookup = lambda text: seen.append(text) or ((19.07, 72.87) if "Mumbai" in text else None)
+        self.assertEqual(events_agent.place(server, lookup=lookup, limit=10), 3)
+        with closing(server.connect()) as db, db:
+            got = {r["name"]: (r["lat"], r["lon"]) for r in server.run(db, "SELECT name, lat, lon FROM pb_events").fetchall()}
+        self.assertEqual(got["Expo"], ("19.07", "72.87"))
+        self.assertEqual(got["Web summit"], ("-", "-"))
+        self.assertEqual(got["Nowhere fair"], ("-", "-"))
+        self.assertNotIn("Online", seen)
+        self.assertIn("shortlist", playbook.EVENT_STATES)
 
     def test_every_recipient_gets_their_own_clock(self):
         self.assertEqual(playbook.zone_for("USA", "Los Angeles"), "America/Los_Angeles")
