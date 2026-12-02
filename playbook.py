@@ -2042,7 +2042,47 @@ def touches(db, run):
 COUNTRY_TZ = {"india": "Asia/Kolkata", "saudi arabia": "Asia/Riyadh", "ksa": "Asia/Riyadh", "uae": "Asia/Dubai", "united arab emirates": "Asia/Dubai",
               "qatar": "Asia/Qatar", "kuwait": "Asia/Kuwait", "oman": "Asia/Muscat", "bahrain": "Asia/Bahrain", "singapore": "Asia/Singapore",
               "uk": "Europe/London", "united kingdom": "Europe/London", "usa": "America/New_York", "united states": "America/New_York",
-              "germany": "Europe/Berlin"}
+              "germany": "Europe/Berlin",
+              # The rest of the world (sir, 2 Dec: "we are trying to target every country in the world").
+              "us": "America/New_York", "united states of america": "America/New_York", "america": "America/New_York",
+              "canada": "America/Toronto", "mexico": "America/Mexico_City", "brazil": "America/Sao_Paulo", "argentina": "America/Argentina/Buenos_Aires",
+              "chile": "America/Santiago", "colombia": "America/Bogota", "peru": "America/Lima",
+              "england": "Europe/London", "scotland": "Europe/London", "wales": "Europe/London", "great britain": "Europe/London", "ireland": "Europe/Dublin",
+              "france": "Europe/Paris", "spain": "Europe/Madrid", "portugal": "Europe/Lisbon", "italy": "Europe/Rome", "netherlands": "Europe/Amsterdam",
+              "belgium": "Europe/Brussels", "luxembourg": "Europe/Luxembourg", "switzerland": "Europe/Zurich", "austria": "Europe/Vienna",
+              "denmark": "Europe/Copenhagen", "norway": "Europe/Oslo", "sweden": "Europe/Stockholm", "finland": "Europe/Helsinki", "poland": "Europe/Warsaw",
+              "czech republic": "Europe/Prague", "czechia": "Europe/Prague", "hungary": "Europe/Budapest", "romania": "Europe/Bucharest", "greece": "Europe/Athens",
+              "turkey": "Europe/Istanbul", "turkiye": "Europe/Istanbul", "russia": "Europe/Moscow", "ukraine": "Europe/Kyiv", "cyprus": "Asia/Nicosia",
+              "egypt": "Africa/Cairo", "morocco": "Africa/Casablanca", "nigeria": "Africa/Lagos", "kenya": "Africa/Nairobi", "south africa": "Africa/Johannesburg",
+              "ghana": "Africa/Accra", "ethiopia": "Africa/Addis_Ababa", "tanzania": "Africa/Dar_es_Salaam",
+              "jordan": "Asia/Amman", "lebanon": "Asia/Beirut", "iraq": "Asia/Baghdad", "israel": "Asia/Jerusalem", "iran": "Asia/Tehran",
+              "pakistan": "Asia/Karachi", "bangladesh": "Asia/Dhaka", "sri lanka": "Asia/Colombo", "nepal": "Asia/Kathmandu", "maldives": "Indian/Maldives",
+              "malaysia": "Asia/Kuala_Lumpur", "indonesia": "Asia/Jakarta", "thailand": "Asia/Bangkok", "vietnam": "Asia/Ho_Chi_Minh", "philippines": "Asia/Manila",
+              "china": "Asia/Shanghai", "hong kong": "Asia/Hong_Kong", "taiwan": "Asia/Taipei", "japan": "Asia/Tokyo", "south korea": "Asia/Seoul", "korea": "Asia/Seoul",
+              "australia": "Australia/Sydney", "new zealand": "Pacific/Auckland"}
+# A country's city that sets a different clock (the USA, Canada and Australia span several).
+CITY_TZ = {"los angeles": "America/Los_Angeles", "san francisco": "America/Los_Angeles", "san diego": "America/Los_Angeles", "seattle": "America/Los_Angeles",
+           "portland": "America/Los_Angeles", "las vegas": "America/Los_Angeles", "san jose": "America/Los_Angeles", "phoenix": "America/Phoenix",
+           "denver": "America/Denver", "salt lake city": "America/Denver", "chicago": "America/Chicago", "houston": "America/Chicago", "dallas": "America/Chicago",
+           "austin": "America/Chicago", "san antonio": "America/Chicago", "minneapolis": "America/Chicago", "kansas city": "America/Chicago",
+           "nashville": "America/Chicago", "new orleans": "America/Chicago", "st. louis": "America/Chicago", "vancouver": "America/Vancouver",
+           "calgary": "America/Edmonton", "edmonton": "America/Edmonton", "perth": "Australia/Perth", "adelaide": "Australia/Adelaide",
+           "brisbane": "Australia/Brisbane", "jeddah": "Asia/Riyadh", "abu dhabi": "Asia/Dubai"}
+# The address's country ending when the lead has no country.
+TLD_COUNTRY = {"in": "india", "sa": "saudi arabia", "ae": "uae", "qa": "qatar", "kw": "kuwait", "om": "oman", "bh": "bahrain", "sg": "singapore",
+               "uk": "uk", "de": "germany", "fr": "france", "es": "spain", "it": "italy", "nl": "netherlands", "au": "australia", "ca": "canada",
+               "nz": "new zealand", "ie": "ireland", "za": "south africa", "my": "malaysia", "jp": "japan", "cn": "china", "hk": "hong kong", "eg": "egypt"}
+
+
+def zone_for(country, city="", email=""):
+    """The recipient's clock: their city first (for countries with several), then their country, then their address's ending."""
+    c = str(city or "").strip().lower()
+    if c in CITY_TZ:
+        return CITY_TZ[c]
+    zone = COUNTRY_TZ.get(str(country or "").strip().lower())
+    if not zone and email and "." in str(email).rsplit("@", 1)[-1]:
+        zone = COUNTRY_TZ.get(TLD_COUNTRY.get(str(email).rsplit(".", 1)[-1].strip().lower(), ""))
+    return zone
 
 
 def email_model(db, run):
@@ -2253,7 +2293,7 @@ def send_approved(server):
             return 0
         if not server.run(db, "SELECT id FROM outlook_account WHERE tested=1 LIMIT 1").fetchone():
             return 0  # no mailbox connected and tested yet
-        rows = [dict(r) for r in server.run(db, """SELECT g.id, g.revision, g.lead_id, l.email AS lead_email, l.country AS lead_country,
+        rows = [dict(r) for r in server.run(db, """SELECT g.id, g.revision, g.lead_id, l.email AS lead_email, l.country AS lead_country, l.city AS lead_city,
                     COALESCE(l.email_check, '') AS email_check FROM growth_items g
                     LEFT JOIN leads l ON l.id=g.lead_id WHERE g.kind='outreach' AND g.channel='Email' AND g.state='approved'
                     AND COALESCE(l.review_reason, '') <> 'partner'
@@ -2264,7 +2304,7 @@ def send_approved(server):
                 r["lead_email"], r["lead_country"] = (c or {}).get("email"), (c or {}).get("country")
     n = 0
     for r in rows:
-        zone = COUNTRY_TZ.get(str(r.get("lead_country") or "").strip().lower())
+        zone = zone_for(r.get("lead_country"), r.get("lead_city"), r.get("lead_email"))
         why = ("The email address could not be confirmed, so it is not sent" if r.get("email_check") in ("unverified", "moved")
                else "No email address" if not r.get("lead_email")
                else f"No working hours for the country '{r.get('lead_country') or 'not set'}': add the lead's country" if not zone else "")

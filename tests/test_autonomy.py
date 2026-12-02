@@ -59,6 +59,14 @@ class AutonomyTest(unittest.TestCase):
         self.assertIn("Lead search not connected", out)
         self.assertNotIn("Writing agent not connected", out)
 
+    def test_every_recipient_gets_their_own_clock(self):
+        self.assertEqual(playbook.zone_for("USA", "Los Angeles"), "America/Los_Angeles")
+        self.assertEqual(playbook.zone_for("United States", "Boston"), "America/New_York")
+        self.assertEqual(playbook.zone_for("Australia", "Perth"), "Australia/Perth")
+        self.assertEqual(playbook.zone_for("France"), "Europe/Paris")
+        self.assertEqual(playbook.zone_for("", "", "ana@firm.co.uk"), "Europe/London")
+        self.assertIsNone(playbook.zone_for("", "", "ana@firm.com"))
+
 
 if __name__ == "__main__":
     unittest.main()

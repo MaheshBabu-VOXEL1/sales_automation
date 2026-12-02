@@ -127,9 +127,9 @@ def tick(server, instant=None):
         current = config(db, server.run)
     if not current["enabled"]:
         return
-    day, clock = today(instant)
-    if clock >= current["time"]:
-        run_day(server, day)
+    # Round the clock (sir, 2 Dec: "It's not IST exercise"): the next play due searches whenever its turn comes, one at a time.
+    import play_engine
+    return play_engine.search_next(server, instant)
 
 
 def run_now(server):

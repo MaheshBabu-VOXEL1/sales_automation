@@ -4,7 +4,7 @@ import os
 import tempfile
 import unittest
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -68,66 +68,47 @@ class DailyLeadsTest(unittest.TestCase):
                 patch.object(provider_search, "discover", side_effect=self.fake_discover):
             daily_leads.tick(server, instant)
 
-    def test_on_by_itself_then_one_search_a_day_after_the_time(self):
+    def test_round_the_clock_one_play_at_a_time(self):
+        # Sir, 2 Dec: "your app should be functional 24/7 ... It's not IST exercise."
         with closing(server.connect()) as db:
-            self.assertTrue(daily_leads.config(db, server.run)["enabled"])  # on by itself (sir, 2 Dec)
-        self.tick(BEFORE)
-        self.assertEqual(self.calls, [])  # not before the set time
-        self.tick(AFTER)
-        searched = len(self.calls)
-        self.tick(AFTER)  # the next minute: already done today
-        self.assertGreater(searched, 0)
-        self.assertEqual(len(self.calls), searched)
+            self.assertTrue(daily_leads.config(db, server.run)["enabled"])  # on by itself
+        night = datetime(2026, 11, 26, 21, 0, tzinfo=timezone.utc)   # 02:30 in India, 16:00 in New York
+        self.tick(night)
+        first = len(self.calls)
+        self.assertGreater(first, 0)  # any hour
+        self.tick(night + timedelta(minutes=5))
+        self.assertEqual(len(self.calls), first)  # one search every SEARCH_GAP_MIN minutes
         self.assertNotIn("icp", {c["service"] for c in self.calls})  # each play searches for its own offering
         with server.connect() as db:
-            state = daily_leads.status(db, server.run)
             self.assertGreater(server.run(db, "SELECT COUNT(*) AS n FROM pb_search_runs").fetchone()["n"], 0)
-        self.assertEqual(len(state["runs"]), 1)
-        self.assertEqual(state["runs"][0]["state"], "done")
 
-    def test_with_no_running_play_nothing_is_searched_and_the_day_says_why(self):
+    def test_with_no_running_play_nothing_is_searched(self):
         with server.connect() as db:
             server.run(db, "UPDATE plays SET status='paused'")
-        self.turn_on()
         self.tick(AFTER)
         self.assertEqual(self.calls, [])  # the old whole-ICP search is gone
-        with server.connect() as db:
-            runs = daily_leads.status(db, server.run)["runs"]
-        self.assertEqual(runs[0]["state"], "failed")
-        self.assertIn("No running plays", runs[0]["message"])
 
     def test_companies_saved_for_any_offering_are_skipped(self):
         with server.connect() as db:
             for service, n in (("vitals", 7), ("training", 8)):
                 server.run(db, """INSERT INTO leads (service, source_id, company, category, city, country, website, source_url,
                     discovered_at, updated_at) VALUES (?, ?, ?, 'x', '', '', '', '', ?, ?)""", (service, f"apollo/{n}", f"Old {n}", server.now(), server.now()))
-        self.turn_on()
         self.tick(AFTER)
         self.assertTrue({"7", "8"} <= self.calls[0]["skip"])
 
-    def test_a_failed_search_is_recorded_and_not_repeated_that_day(self):
-        self.turn_on()
-        with patch.dict(os.environ, {k: v for k, v in KEYS.items() if k != "APOLLO_API_KEY"}, clear=False), \
-                patch.dict(os.environ, {"APOLLO_API_KEY": ""}):
+    def test_without_its_keys_nothing_is_searched(self):
+        with patch.dict(os.environ, {**KEYS, "APOLLO_API_KEY": ""}), patch.object(server, "PUBLIC_NO_AUTH", False),                 patch.object(provider_search, "discover", side_effect=self.fake_discover):
             daily_leads.tick(server, AFTER)
-            daily_leads.tick(server, AFTER)
-        with server.connect() as db:
-            runs = daily_leads.status(db, server.run)["runs"]
-        self.assertEqual(len(runs), 1)
-        self.assertEqual(runs[0]["state"], "failed")
-        self.assertIn("APOLLO_API_KEY", runs[0]["message"])
+        self.assertEqual(self.calls, [])
 
-    def test_a_search_by_hand_running_makes_today_wait_without_spending(self):
-        self.turn_on()
+    def test_a_search_by_hand_running_makes_the_next_wait_without_spending(self):
         server.search_lock.acquire()
         try:
             self.tick(AFTER)
         finally:
             server.search_lock.release()
         self.assertEqual(self.calls, [])
-        with server.connect() as db:
-            self.assertEqual(daily_leads.status(db, server.run)["runs"], [])  # nothing claimed: tried again next minute
-        self.tick(AFTER)
+        self.tick(AFTER)  # the next round
         self.assertGreater(len(self.calls), 0)
 
     def test_switch_and_time_are_checked_and_shown_in_the_app(self):

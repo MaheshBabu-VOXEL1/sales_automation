@@ -155,7 +155,7 @@ def plans(db, run, now=None):
         else:
             seller = seller_of.get(r["lead_id"]) if r["lead_id"] is not None else sellers.default_seller(db, run)
             body = outlook.with_signature(db, run, r["body"], seller, sig(seller))
-            zone = (q or {}).get("timezone") if q and q["state"] == "queued" else playbook.COUNTRY_TZ.get(str(country or "").strip().lower(), "")
+            zone = (q or {}).get("timezone") if q and q["state"] == "queued" else (playbook.zone_for(country) or "")
         plan = {"body": body, "zone": zone, "at": "", "when": "", "status": "", "tile": None,
                 "from": (seller or {}).get("name") or _signed_by(body)}
         if r["state"] == "done":

@@ -377,9 +377,8 @@ def per_day(db, run):
 def rotation(db, run, today=None):
     """Which plays search today, and who goes next: the play waiting longest goes first (fewest leads breaks a tie).
     Enough plays search each day that every live play gets a turn at least once a week."""
-    import growth
     import playbook
-    today = today or datetime.now(growth.IST).date()
+    today = today or datetime.now(timezone.utc).date()  # a world day, not India's
     live = [p for p in playbook._play_rows(db, run) if p["status"] == "live"]
     if not live:
         return {"today": [], "next": [], "per_day": per_day(db, run), "plays_per_day": 0, "each": 0, "each_of": {}, "schedule": {}}
@@ -597,6 +596,35 @@ def search_play(server, code, want=None):
     except Exception:
         pass
     return {"play": code, "found": len(ids), "with_email": emails, "steps": steps, "note": note}
+
+
+SEARCH_GAP_MIN = 20  # minutes between automatic searches, day and night
+
+
+def search_next(server, now=None):
+    """The next play due today (UTC) searches now, any hour; one search every SEARCH_GAP_MIN minutes."""
+    now = now or datetime.now(timezone.utc)
+    if server.PUBLIC_NO_AUTH or not all(os.environ.get(k) for k in ("APOLLO_API_KEY", "BRAVE_SEARCH_API_KEY", "GEMINI_API_KEY")):
+        return None
+    if not server.search_lock.acquire(blocking=False):
+        return None  # a search by hand is running: the next round tries again
+    try:
+        with closing(server.connect()) as db, db:
+            row = server.run(db, "SELECT last FROM pb_ticks WHERE name='search_next'").fetchone()
+            if row and row["last"] > (now - timedelta(minutes=SEARCH_GAP_MIN)).isoformat():
+                return None
+            r = rotation(db, server.run, now.date())
+            due = [c for c in r["today"] if c not in r.get("done_today", [])]
+            if not due:
+                return None
+            server.run(db, "DELETE FROM pb_ticks WHERE name='search_next'")
+            server.run(db, "INSERT INTO pb_ticks (name, last) VALUES ('search_next', ?)", (now.isoformat(),))
+        return search_play(server, due[0], r["each_of"].get(due[0], r["each"]))
+    except Exception as exc:
+        logging.warning("Automatic search for %s stopped: %s", due[0], exc)
+        return None
+    finally:
+        server.search_lock.release()
 
 
 def search_today(server):
