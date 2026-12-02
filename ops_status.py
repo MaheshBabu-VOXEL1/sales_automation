@@ -59,7 +59,8 @@ def _rest(db, run, n, today):
     try:
         import server
         st = server.budget_status(db, {"apollo": 0, "brave": 0, "gemini": 0})
-        budget = {k: {"used": st["used"].get(k, 0) + st["held"].get(k, 0), "limit": st["limits"].get(k, 0)} for k in ("apollo", "brave")}
+        budget = {k: {"used": st["used"].get(k, 0) + st["held"].get(k, 0), "limit": st["limits"].get(k, 0)} for k in ("apollo", "brave", "gemini")}
+        budget["gemini_by"] = {r["operation"]: r["n"] for r in run(db, "SELECT operation, COUNT(*) AS n FROM provider_usage WHERE provider='gemini' AND month=? GROUP BY operation ORDER BY n DESC", (st["month"],)).fetchall()}
     except Exception as exc:
         budget = {"failed": type(exc).__name__}
     try:
