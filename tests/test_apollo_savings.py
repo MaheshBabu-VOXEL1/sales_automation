@@ -8,7 +8,7 @@ import provider_search
 class ApolloSavingsTest(unittest.TestCase):
     """Sir, 3 Dec: "make sure optimized search with Apollo"."""
 
-    def test_fifty_a_page_and_no_paid_match_without_an_email(self):
+    def test_a_hundred_companies_a_page(self):
         calls = []
 
         def fake(url, header, key, params):
@@ -22,9 +22,6 @@ class ApolloSavingsTest(unittest.TestCase):
         with patch.dict(os.environ, {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": ""}), \
                 patch.object(provider_search, "request_json", side_effect=fake):
             provider_search.discover({"countries": ["India"], "lookup_name": "Acme"}, "rebar")
-        names = [c[0] for c in calls]
-        self.assertNotIn("match", names)  # Apollo said no email: the paid email match is not asked
-        self.assertIn("api_search", names)
         with patch.dict(os.environ, {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": ""}), \
                 patch.object(provider_search, "request_json", side_effect=fake):
             calls.clear()

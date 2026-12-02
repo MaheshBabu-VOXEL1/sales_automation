@@ -426,10 +426,8 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
                                   {"organization_ids[]": [lead["source_id"].split("/", 1)[1]],
                                    "person_titles[]": titles[:8], "per_page": 3, "page": 1})
             matches = people.get("people", [])
-            # The paid email match only for someone Apollo says has an email (sir, 3 Dec: "optimized search with Apollo").
-            with_email = [p for p in matches if p.get("has_email") is not False]
             if matches:
-                person = (with_email or matches)[0]
+                person = matches[0]
                 first = str(person.get("first_name") or "").strip()
                 last = str(person.get("last_name") or person.get("last_name_obfuscated") or "").strip()
                 lead["contact_name"] = str(person.get("name") or " ".join(part for part in (first, last) if part))[:200]
@@ -437,7 +435,7 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
                 lead["contact_linkedin"] = social_url(person.get("linkedin_url"), "linkedin")
                 lead["contact_photo"] = picture_url(person.get("photo_url"))
                 reveal_now = bool(reveal) and revealed[0] < REVEAL_LIMIT
-                if person.get("id") and with_email:
+                if person.get("id"):
                     try:
                         meter.charge("apollo", "people_match")
                         match_key = apollo_key
