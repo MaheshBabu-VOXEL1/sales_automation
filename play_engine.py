@@ -433,11 +433,15 @@ def rotation(db, run, today=None):
         else:
             nxt.append({"code": p["code"], "day": due.isoformat()})
     nxt.sort(key=lambda x: x["day"])
+    each_of = {p["code"]: p["per_search"] or each for p in live}
     if not need:  # enough people are already waiting for the sending days ahead: no search, no credits spent
-        todays = list(done_today)
-    each_of ={p["code"]: p["per_search"] or each for p in live}
+        # except a play with nobody on it yet, so a new play is never starved by the others' waiting people
+        new = [c for c in todays if c not in done_today and not counts.get(c)]
+        todays = list(done_today) + new
+        for c in new:
+            each_of[c] = next(p["per_search"] for p in live if p["code"] == c) or max(1, playbook.rule_int(db, run, "daily_leads", 5))
     schedule = {p["code"]: {"per_week": p["per_week"], "per_search": p["per_search"] or each, "auto": not p["per_week"]} for p in live}
-    return {"today": todays, "next": nxt, "per_day": per_day(db, run), "plays_per_day": n_day, "each": each,
+    return {"today": todays, "next": nxt, "per_day": need, "plays_per_day": n_day, "each": each,
             "done_today": done_today, "each_of": each_of, "schedule": schedule}
 
 
