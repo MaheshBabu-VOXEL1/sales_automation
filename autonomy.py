@@ -144,6 +144,8 @@ def blockers(db, run):
         left = st["limits"].get("apollo", 0) - st["used"].get("apollo", 0) - st["held"].get("apollo", 0)
         if os.environ.get("APOLLO_API_KEY") and left < provider_search.estimate_requests(want=1)["apollo"]:
             out.append("Apollo requests used up this month")
+        if any(r.startswith("Monthly search limit") for r in st["blocked_reasons"]):
+            out.append("Monthly search limit reached")
     except Exception:
         pass
     try:
