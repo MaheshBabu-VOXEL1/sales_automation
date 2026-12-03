@@ -1602,6 +1602,21 @@ function evTile(e) {
   const d = new Date(e.starts_on + "T12:00:00Z");
   return `<span class="ev-tile"><i>${d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}</i><b>${d.getUTCDate()}</b></span>`;
 }
+// Booked and shortlisted events from 14 days before they start until they end (sir, 3 Dec: "inform me 2 weeks prior ... so that we start preparing").
+function evSoon() {
+  const t = evToday(), lim = new Date(Date.parse(t + "T00:00:00Z") + 14 * 864e5).toISOString().slice(0, 10);
+  return (S.pb?.events || []).filter((e) => ["booked", "shortlist"].includes(e.status) && e.starts_on && e.starts_on <= lim && (e.ends_on || e.starts_on) >= t).sort(evSort);
+}
+function evDays(e) {
+  const d = Math.round((Date.parse(e.starts_on + "T00:00:00Z") - Date.parse(evToday() + "T00:00:00Z")) / 864e5);
+  return d < 0 ? "On now" : d === 0 ? "Today" : d === 1 ? "Tomorrow" : `In ${d} days`;
+}
+function evRemind() {
+  const soon = evSoon();
+  if (!soon.length) return "";
+  return `<div class="ev-remind"><p class="ev-remind-h">Get ready · ${soon.length}</p>${soon.map((e) => { const p = e.prep || [], done = p.filter((x) => x[2] === "Done").length;
+    return `<button type="button" class="ev-row" data-act="ev-go" data-id="${e.id}">${evTile(e)}<span class="ev-rm"><b>${esc(e.name)}</b><small>${esc([EV_STATE[e.status], p.length ? `Prep ${done}/${p.length}` : "No prep yet"].join(" · "))}</small></span><span class="ev-days">${esc(evDays(e))}</span></button>`; }).join("")}</div>`;
+}
 // The same event found twice (same dates, same city) shows once.
 const evUniq = (list) => { const seen = new Set(); return list.filter((e) => { const k = e.starts_on ? `${e.starts_on}|${e.ends_on}|${evCity(e).toLowerCase()}` : `n${e.id}`; return seen.has(k) ? false : seen.add(k); }); };
 // An event's dates as words ("12–14 May 2027"); its own text when it has no dates.
@@ -1683,7 +1698,7 @@ function eventsPage() {
     const es = S.pb?.event_search || {}, busy = es.result === "Searching" || !es.last;
     const line = `<div class="em-day ev-search"><p class="em-day-n">${busy ? "<b>Searching now</b>" : `<b>Last search</b> ${es.last ? esc(new Date(es.last).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })) : ""}${es.result ? ` · ${esc(es.result)}` : ""}`}</p>
       <button type="button" class="pb-btn" data-act="ev-search" data-busy="…" ${busy ? "disabled" : ""}>${busy ? "Searching…" : "Search now"}</button></div>`;
-    return masterPage(eventsCards(), `Coming up${budget.length ? ` · ${budget.length}` : ""}`, line + (budget.length ? budget.map(row).join("") : `<p class="pb-empty">None found yet.</p>`));
+    return masterPage(evRemind() + eventsCards(), `Coming up${budget.length ? ` · ${budget.length}` : ""}`, line + (budget.length ? budget.map(row).join("") : `<p class="pb-empty">None found yet.</p>`));
   }
   if (sub === "calendar") return subPage("events", "", evCalendar(evs, row));
   if (sub === "map") { const up = evs.filter(evOpen).sort(evSort), online = up.filter((e) => /^(online|virtual)$/i.test(e.where_text || "")), placing = up.filter((e) => !e.lat && !online.includes(e)).length;
@@ -2149,13 +2164,13 @@ function overviewPage() {
     + statCard("content", "", "Content", drafts, "posts to approve", `${posts.filter((p) => p.state === "approved").length} scheduled`)
     + statCard("clients", "", "Existing clients", needs, needs ? "need attention" : "all up to date", `${clients.length} ${clients.length === 1 ? "client" : "clients"}`)
     + statCard("visibility", "", "AEO", named, checked.length ? `of ${checked.length} name Voxel1` : "not checked yet", `${qs.length} questions tracked`)
-    + (() => { const up = (S.pb?.events || []).filter((e) => !["done", "skipped"].includes(e.status)), next = up[0];
-      return statCard("events", "", "Events", up.length, "coming up", next ? `Next: ${next.name}${next.when_text ? ` · ${next.when_text}` : ""}` : "None planned"); })();
+    + (() => { const up = evUniq((S.pb?.events || []).filter(evOpen).sort(evSort)), next = up[0];
+      return statCard("events", "", "Events", up.length, "coming up", next ? `Next: ${next.name}${evWhen(next) ? ` · ${evWhen(next)}` : ""}` : "None planned"); })();
   // Below the cards, each section's dashboard as graphs (sir, 30 Nov: "dashboard for each, not cards, like graphs").
   const part = (view, charts) => `<div class="pb-sh"><h2>${esc(SECTIONS.find(([id]) => id === view)[1])}</h2></div><div class="pbx ov-dash">${charts}</div>`;
   const blk = S.pb?.blockers || [];
   const needsYou = blk.length ? `<div class="em-day needs-you"><p class="em-day-n"><b>Needs you · ${blk.length}</b></p>${blk.map((b) => `<p class="ny-line">${esc(b)}</p>`).join("")}</div>` : "";
-  return `<div class="pb pb-master ov">${needsYou}<div class="pb-cards">${cards}</div>${ovUsage()}
+  return `<div class="pb pb-master ov">${needsYou}${evRemind()}<div class="pb-cards">${cards}</div>${ovUsage()}
     ${part("playbook", ovFromCards("", playbookCards()))}${part("emails", ovFromCards("", outreachCards(o)))}${part("content", ovFromCards("", postsCards() + perfCard(false)))}${part("clients", ovFromCards("", clientsCards()))}${part("visibility", ovFromCards("", visibilityCards(true)))}${part("events", ovFromCards("", eventsCards()))}</div>`;
 }
 function emailsPage() {
@@ -4151,6 +4166,7 @@ async function act(el) {
     case "idea-remove": await run(async () => { S.pb = await api(`/api/playbook/notes/${d.id}/remove`, { method: "POST", body: "{}" }); }, null).catch(() => {}); return;
     case "idea-add": S.pbChat = true; pbDock(); $("pb-in").value = "Post idea: "; $("pb-in").focus(); return;
     case "ev-open": S.evOpen = Number(d.id); S.evTab = "overview"; S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
+    case "ev-go": S.page = "service"; S.view = "events"; S.sub = null; S.menu = false; S.evOpen = Number(d.id); S.evTab = "prep"; S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
     case "ev-tab": S.evTab = d.tab; S.pbForm = null; render(); return;
     case "ev-search": await run(async () => { S.pb = await api("/api/playbook/events/search", { method: "POST" }); }, null).catch(() => {}); return;
     case "ev-meet-add": {

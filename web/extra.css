@@ -2650,6 +2650,10 @@ html body .pb-sday { white-space: normal; line-height: 1.25; padding: 5px 6px; }
 .ev-st { flex: none; padding: 3px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; background: var(--p-grey, #f2f2f5); color: var(--p-grey-t, #6e6e78); }
 .ev-st.booked, .ev-st.done { background: var(--p-green, #e6f6ec); color: var(--p-green-t, #2e8b57); } .ev-st.shortlist { background: var(--p-amber, #fff3dc); color: var(--p-amber-t, #b7791f); }
 .ev-head { display: flex; align-items: center; gap: 12px; margin: 6px 0 14px; } .ev-head .pb-ptitle { margin: 0; }
+.ev-remind { margin: 0 0 14px; padding: 4px 14px 2px; border: 1px solid #f5d9a8; background: #fffaf0; border-radius: 14px; }
+.ev-remind-h { margin: 10px 0 2px; font-size: 13px; font-weight: 700; color: var(--p-amber-t, #b7791f); }
+.ev-remind .ev-row:last-child { border-bottom: 0; } .ev-remind .ev-tile { background: #fff; }
+.ev-days { flex: none; font-size: 13px; font-weight: 700; color: var(--p-amber-t, #b7791f); }
 .ev-why { margin: 14px 0 0; font-size: 14px; line-height: 21px; color: var(--ink-2, #555); }
 .ev-why a { color: var(--blue, #2f6fd6); }
 .ev-map { height: 360px; border-radius: 14px; overflow: hidden; border: 1px solid var(--x-line, #ececef); margin: 4px 0 12px; z-index: 0; }
