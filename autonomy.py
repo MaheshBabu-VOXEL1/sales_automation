@@ -35,6 +35,10 @@ def _once(db, run):
         # 2 Dec: the first virtual search brought vendor webinars ("2026 in the Rearview…"); they go, and it searches again
         # for real online conferences only.
         run(db, "DELETE FROM pb_events WHERE kind='Virtual' AND meetings_json IN ('[]', '') AND prep_json IN ('[]', '')")
+    if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('events_reverify_1', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
+        # 3 Dec: an event no page on the web names ("Hyderabad Precast and BIM Summit"); every open event is looked up
+        # again and kept only when a search result names it, with that page as its link.
+        run(db, "UPDATE pb_events SET url='' WHERE status NOT IN ('skipped', 'done')")
     if run(db, "INSERT INTO pb_migrations (key, at) VALUES ('events_search_now_4', ?) ON CONFLICT(key) DO NOTHING RETURNING key", (stamp(),)).fetchone():
         try:  # sir, 2 Dec: "get app to search and find the events": the next round searches instead of waiting for the week
             import events_agent

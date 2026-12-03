@@ -128,12 +128,15 @@ def _search(server, queries, search, ask, key, meter, known, today, until):
                 ends = ends if re.fullmatch(r"\d{4}-\d{2}-\d{2}", ends) and ends >= starts else starts
             except ValueError:
                 continue
+            hit = playbook.named_in(name, results)  # a page in the results must name it (sir, 3 Dec)
+            if not hit:
+                continue
             norm = re.sub(r"\W+", "", name.lower())
             if not name or norm in known or not (today <= starts <= until) or added >= PER_WEEK or (online and re.search(r"webinar|podcast|demo|ask me anything", name, re.I)):
                 continue
             where = "Online" if online else ", ".join(x for x in (str(e.get("venue") or "").strip(), str(e.get("city") or "").strip(), q["country"]) if x)[:120]
             note = (str(e.get("why") or "").strip()[:200] + (f" Dates from {e['source']}" if str(e.get("source") or "").startswith("http") else "")).strip()[:1000]
-            website = link(str(e.get("website") or "")[:300]) or link(str(e.get("source") or "")[:300])
+            website = link(str(e.get("website") or "")[:300]) or link(str(e.get("source") or "")[:300]) or hit["url"]
             with server.connect() as db:
                 server.run(db, """INSERT INTO pb_events (name, when_text, where_text, kind, plays, who, cost, note, status, starts_on, ends_on, url, register_url, time_text, created_at, updated_at)
                                   VALUES (?, '', ?, ?, ?, '', '', ?, 'planned', ?, ?, ?, ?, ?, ?, ?)""",

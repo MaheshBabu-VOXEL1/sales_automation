@@ -90,6 +90,22 @@ class AutonomyTest(unittest.TestCase):
         self.assertEqual(got["Expo"], ("https://expo.example", "https://expo.example/register", "10:00–18:00 IST"))
         self.assertEqual(got["Web summit"][0], "-")  # not found: not searched again
 
+    def test_an_event_no_page_names_is_dropped(self):
+        found = [{"title": "Precast Academy 2025 launched in Hyderabad", "text": "BIM integration and precast", "url": "https://cw.example/a"},
+                 {"title": "India Prefab Expo 2027 | HITEX", "text": "11-13 Feb", "url": "https://prefab.example/"}]
+        self.assertIsNone(playbook.named_in("Hyderabad Precast and BIM Summit", found))
+        self.assertEqual(playbook.named_in("India Prefab Expo 2027", found)["url"], "https://prefab.example/")
+        self.assertTrue(playbook.named_in("Totally Concrete (Riyadh Concrete)", [{"title": "Totally Concrete Saudi 2027", "text": "", "url": "x"}]))
+        with closing(server.connect()) as db, db:
+            for name, st, origin in (("Made up summit", "planned", ""), ("My own visit", "planned", "you"), ("Booked show", "booked", "")):
+                server.run(db, "INSERT INTO pb_events (name, where_text, status, origin, created_at, updated_at) VALUES (?, 'Hyderabad, India', ?, ?, 'x', 'x')", (name, st, origin))
+        playbook.fill_event_links(server, facts=lambda name: {"named": False}, limit=10)
+        with closing(server.connect()) as db, db:
+            got = {r["name"]: (r["status"], r["url"]) for r in server.run(db, "SELECT name, status, url FROM pb_events").fetchall()}
+        self.assertEqual(got["Made up summit"], ("skipped", "-"))
+        self.assertEqual(got["My own visit"], ("planned", "-"))
+        self.assertEqual(got["Booked show"], ("booked", "-"))
+
     def test_event_links_come_only_from_the_results(self):
         found = {"web": {"results": [{"title": "Expo 2027", "description": "12-14 May", "url": "https://www.expo.example/dates"}]}}
         said = {"starts": "2027-05-12", "ends": "2027-05-14", "website": "https://expo.example", "register": "https://made-up.example/r", "time": "10:00 IST"}

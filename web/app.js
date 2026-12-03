@@ -1578,7 +1578,9 @@ const EV_STATE = { suggested: "Upcoming", planned: "Upcoming", shortlist: "Short
 // Events in the next six months only (sir, 2 Dec: "More than that its not useful"); undated ones stay until dated.
 const evToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const evIn6 = (e) => { const t = evToday(), end = new Date(Date.now() + 183 * 864e5).toISOString().slice(0, 10); return !e.starts_on || ((e.ends_on || e.starts_on) >= t && e.starts_on <= end); };
-const evOpen = (e) => !["done", "skipped"].includes(e.status) && evIn6(e);
+// An event the agent found shows once a web page names it, with that page as its link (sir, 3 Dec: "visible somewhere with a link").
+const evHost = (e) => /^https?:\/\//.test(e.url || "") ? new URL(e.url).hostname.replace(/^www\./, "") : "";
+const evOpen = (e) => !["done", "skipped"].includes(e.status) && evIn6(e) && (e.origin === "you" || !["planned", "suggested", "budget"].includes(e.status) || Boolean(evHost(e)));
 const evSort = (a, b) => (a.starts_on || "9").localeCompare(b.starts_on || "9");
 const evPinned = (e) => e.lat && e.lat !== "-" && !isNaN(Number(e.lat));
 function eventsCards() {
@@ -1700,7 +1702,7 @@ function eventsPage() {
   const sub = subOf();
   const decide = (e) => `<div class="ev-drow">${row(e)}<div class="ev-dact"><button type="button" class="ev-dbtn" data-act="ev-status" data-id="${e.id}" data-status="skipped">Reject</button><button type="button" class="ev-dbtn pri" data-act="ev-status" data-id="${e.id}" data-status="shortlist">Shortlist</button></div></div>`;
   const row = (e) => { const st = ["planned", "suggested"].includes(e.status) ? "" : EV_STATE[e.status];
-    return `<button type="button" class="ev-row" data-act="ev-open" data-id="${e.id}">${evTile(e)}<span class="ev-rm"><b>${esc(e.name)}</b><small>${esc([evCity(e), evAhead(e)].filter(Boolean).join(" · "))}</small></span>${st ? `<span class="ev-st ${e.status}">${esc(st)}</span>` : ""}</button>`; };
+    return `<button type="button" class="ev-row" data-act="ev-open" data-id="${e.id}">${evTile(e)}<span class="ev-rm"><b>${esc(e.name)}</b><small>${esc([evCity(e), evAhead(e), evHost(e)].filter(Boolean).join(" · "))}</small></span>${st ? `<span class="ev-st ${e.status}">${esc(st)}</span>` : ""}</button>`; };
   if (!sub) {
     const budget = evUniq(evs.filter((e) => evOpen(e) && evUndecided(e)).sort(evSort));
     const es = S.pb?.event_search || {}, busy = es.result === "Searching" || !es.last;
