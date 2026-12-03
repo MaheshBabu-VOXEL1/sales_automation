@@ -14,7 +14,7 @@ const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["emails",
 // Each master page has sub-pages (sir, 27 Nov 2026: a master page to approve everything and see status, then one page per channel or format).
 // Playbook holds Plays, Leads and Named accounts (sir, 30 Nov); the old "leads" and "accounts" views open these pages.
 const SUBS = { playbook: [["plays", "Plays"], ["leads", "Leads"], ["accounts", "Named accounts"], ["team", "Sales team"]], emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // LinkedIn: connect and like only, no messages (sir, 30 Nov)
-  content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"], ["ideas", "Ideas"]], clients: [["updates", "Weekly updates"], ["list", "Clients"], ["rhythm", "Retention"]],
+  content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"], ["ideas", "Ideas"]], clients: [["updates", "Weekly updates"], ["list", "Existing"], ["previous", "Previous"], ["rhythm", "Retention"]],
   visibility: [["answers", "AI answers"], ["pages", "Answer pages"], ["sources", "Sources"]],
   events: [["upcoming", "To decide"], ["shortlist", "Shortlist"], ["booked", "Booked"], ["done", "Attended"], ["calendar", "Calendar"], ["map", "Map"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
@@ -1731,26 +1731,46 @@ function pbContactForm(c) {
     <label class="half"><span>Phone (WhatsApp)</span><input name="phone" maxlength="40" placeholder="+91 …"></label><label class="half"><span>LinkedIn</span><input name="linkedin" maxlength="300" placeholder="https://www.linkedin.com/in/…"></label>
     <div class="pb-btns one"><button type="submit" class="pb-btn pri">Save contact</button></div></form>`;
 }
+// An open client (sir, 3 Dec): existing or previous, every contact who gets our news, and for existing clients the weekly project update.
+function clDetail(c, prev) {
+  const tick = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+  const opts = [["existing", "Existing client"], ["previous", "Previous client"]], cur = c.status || "existing";
+  const chip = `<div class="ev-stat-w"><button type="button" class="ev-stat ${cur === "existing" ? "booked" : ""}" data-act="cl-stat-menu" data-id="${c.id}" aria-expanded="${S.clStatMenu === c.id}">${esc(opts.find(([k]) => k === cur)[1])}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    ${S.clStatMenu === c.id ? `<div class="ev-menu" role="menu">${opts.map(([k, l]) => `<button type="button" role="menuitemradio" aria-checked="${k === cur}" data-act="cl-status" data-id="${c.id}" data-status="${k}">${l}${k === cur ? tick : ""}</button>`).join("")}</div>` : ""}</div>`;
+  const people = (c.contacts || []).map((x) => `<div class="cl-person"><span class="cl-pm"><b>${esc(x.name || x.email)}</b><small>${esc([x.role, x.name ? x.email : ""].filter(Boolean).join(" · "))}</small></span>${x.role === "Main contact" ? "" : `<button type="button" class="cl-x" data-act="cl-contact-del" data-id="${c.id}" data-email="${esc(x.email)}" aria-label="Remove ${esc(x.email)}">×</button>`}</div>`).join("");
+  const add = pbForm(`ccontact:${c.id}`, "Add a contact", [{ name: "name", label: "Name", half: true, ph: "Anita Rao" }, { name: "role", label: "Role", half: true, ph: "Projects head" }, { name: "email", label: "Email", req: true, type: "email", ph: "name@company.com" }]);
+  return `<div class="pb-body cl-detail">${chip}
+    <p class="cl-h">${prev ? "News every week" : "News every month · project update every week"}</p>${people || `<p class="pb-hint">No one yet.</p>`}
+    ${add || `<button type="button" class="pb-addline" data-act="pb-form" data-form="ccontact:${c.id}">+ Add a contact</button>`}
+    ${prev ? "" : pbForm(`update:${c.id}`, "This week's update", [{ name: "v1", label: "Number", half: true, req: true, ph: "96%", max: 60 }, { name: "l1", label: "What it is", half: true, req: true, ph: "of spaces captured", max: 60 },
+          { name: "v2", label: "Number", half: true, ph: "+2 days", max: 60 }, { name: "l2", label: "What it is", half: true, ph: "ahead of plan", max: 60 }, { name: "v3", label: "Number", half: true, ph: "14", max: 60 }, { name: "l3", label: "What it is", half: true, ph: "clashes caught", max: 60 },
+          { name: "note", label: "What happened and the value", area: true, ph: "Level 15 slab is 2 days ahead; 14 sleeve clashes caught before the pour." }], "Draft the email")
+          + (!c.channel ? pbContactForm(c) : S.pbForm === `update:${c.id}` ? "" : `<div class="pb-body"><button type="button" class="pb-btn pri" style="width:100%" data-act="pb-form" data-form="update:${c.id}">Write this week's update</button></div>`)}</div>`;
+}
 function clientsPage(forceTab) {
   const pb = S.pb || {}, clients = pb.clients || [], updates = pb.client_updates || {};
   const pending = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => updates[String(i.id)] && i.state === "pending").map((i) => ({ key: `e${i.id}`, i }));
-  const tab = forceTab || (["week", "clients", "rhythm"].includes(S.clTab) ? S.clTab : "week");
+  const tab = forceTab || (["week", "clients", "previous", "rhythm"].includes(S.clTab) ? S.clTab : "week");
   let body = "";
   const ready = SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => updates[String(i.id)] && i.state === "approved" && i.channel !== "Email");
   const readyHtml = ready.length ? `<p class="pb-phase">Approved · ready to send</p>` + ready.map((i) => { const c = pbClientOf(i.id);
     return `<div class="pb-rrow"><div class="pb-rhead"><span class="pb-rmain"><b>${esc(i.title)}</b><small class="pb-rval">To ${esc(c?.contact || c?.name || "")} on ${esc(i.channel)}</small></span><button type="button" class="pb-btn pri" style="height:36px;padding:0 12px" data-act="cl-send" data-id="${i.id}" data-busy="…">${i.channel === "WhatsApp" ? "Open WhatsApp" : "Copy, open LinkedIn"}</button></div></div>`; }).join("") : "";
   if (tab === "week") body = readyHtml + (pending.length ? `<p class="pb-hint" style="margin-top:12px">Approve them here. Email updates go out with Outlook from Outreach → Email → Approved; WhatsApp and LinkedIn ones show above, one tap to send.</p>` + pending.map((w, n) => pbWaitRow(w, (pending[n + 1] || pending[n - 1] || {}).key)).join("")
     : `<p class="pb-empty">No updates waiting. Open Clients and tap “Write this week's update”.</p>`);
-  else if (tab === "clients") body = pbForm("client", "Add a client project", [{ name: "name", label: "Client", req: true, ph: "My Home" }, { name: "project", label: "Project", ph: "Vyoma towers" },
-      { name: "service", label: "Offering", options: SERVICES.map((x) => [x.id, x.name]) }, { name: "contact", label: "Contact", half: true, ph: "Srinivas M" }, { name: "email", label: "Email", half: true, ph: "name@company.com" },
+  else if (tab === "clients" || tab === "previous") {
+    const prev = tab === "previous", list = clients.filter((c) => (c.status || "existing") === (prev ? "previous" : "existing"));
+    body = pbForm("client", prev ? "Add a previous client" : "Add a client project", [{ name: "name", label: "Client", req: true, ph: "My Home" }, { name: "project", label: "Project", ph: "Vyoma towers" },
+      { name: "service", label: "Offering", options: SERVICES.map((x) => [x.id, x.name]) }, { name: "status", label: "Client", options: prev ? [["previous", "Previous client"], ["existing", "Existing client"]] : [["existing", "Existing client"], ["previous", "Previous client"]] },
+      { name: "contact", label: "Contact", half: true, ph: "Srinivas M" }, { name: "email", label: "Email", half: true, ph: "name@company.com" },
       { name: "phone", label: "Phone (WhatsApp)", half: true, ph: "+91 98480 12345" }, { name: "linkedin", label: "LinkedIn", half: true, ph: "https://www.linkedin.com/in/…" }, { name: "country", label: "Country", ph: "India" }])
-    + (clients.length ? clients.map((c) => { const lu = c.last_update, open = S.clOpen === c.id;
-      return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="cl-open" data-id="${c.id}"><span class="pb-ic">${pbSvg("user")}</span><span class="pb-rm"><b>${esc(c.name)}${c.project ? " · " + esc(c.project) : ""}</b><small>${esc(svc(c.service)?.name || c.service)} · ${esc(c.contact || "no contact")} · ${c.channel ? `updates by ${c.channel}` : "no contact yet"}</small></span>${!c.channel ? `<span class="pb-pill warn">Needs a contact</span>` : c.overdue_days ? `<span class="pb-pill warn">No update for ${c.overdue_days} days</span>` : `<span class="pb-pill${lu?.state === "done" ? " on" : ""}">${lu ? { pending: "Update waiting", approved: "Update approved", done: "Update sent", rejected: "Update rejected" }[lu.state] || "Update drafted" : "No update yet"}</span>`}</button>
-        ${open ? pbForm(`update:${c.id}`, "This week's update", [{ name: "v1", label: "Number", half: true, req: true, ph: "96%", max: 60 }, { name: "l1", label: "What it is", half: true, req: true, ph: "of spaces captured", max: 60 },
-          { name: "v2", label: "Number", half: true, ph: "+2 days", max: 60 }, { name: "l2", label: "What it is", half: true, ph: "ahead of plan", max: 60 }, { name: "v3", label: "Number", half: true, ph: "14", max: 60 }, { name: "l3", label: "What it is", half: true, ph: "clashes caught", max: 60 },
-          { name: "note", label: "What happened and the value", area: true, ph: "Level 15 slab is 2 days ahead; 14 sleeve clashes caught before the pour." }], "Draft the email")
-          + (!c.channel ? pbContactForm(c) : S.pbForm === `update:${c.id}` ? "" : `<div class="pb-body"><button type="button" class="pb-btn pri" style="width:100%" data-act="pb-form" data-form="update:${c.id}">Write this week's update</button></div>`) : ""}</div>`; }).join("")
-      : `<p class="pb-empty">No client projects yet. Tap + to add one.</p>`);
+    + (list.length ? list.map((c) => { const lu = c.last_update, open = S.clOpen === c.id, n = (c.contacts || []).length;
+      const sub = [svc(c.service)?.name || c.service, n ? `${n} ${n === 1 ? "contact" : "contacts"}` : "no contact", prev && c.last_news ? `last news ${new Date(c.last_news).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })}` : ""].filter(Boolean).join(" · ");
+      const pill = !n && !c.channel ? `<span class="pb-pill warn">Needs a contact</span>` : prev ? `<span class="pb-pill${c.news_sent ? " on" : ""}">${c.news_sent ? `${c.news_sent} sent` : "News weekly"}</span>`
+        : c.overdue_days ? `<span class="pb-pill warn">No update for ${c.overdue_days} days</span>` : `<span class="pb-pill${lu?.state === "done" ? " on" : ""}">${lu ? { pending: "Update waiting", approved: "Update approved", done: "Update sent", rejected: "Update rejected" }[lu.state] || "Update drafted" : "No update yet"}</span>`;
+      return `<div class="pb-blk${open ? " open" : ""}"><button type="button" class="pb-it" data-act="cl-open" data-id="${c.id}"><span class="pb-ic">${pbSvg("user")}</span><span class="pb-rm"><b>${esc(c.name)}${c.project ? " · " + esc(c.project) : ""}</b><small>${esc(sub)}</small></span>${pill}</button>
+        ${open ? clDetail(c, prev) : ""}</div>`; }).join("")
+      : `<p class="pb-empty">${prev ? "No previous clients yet. Tap + to add one." : "No client projects yet. Tap + to add one."}</p>`);
+  }
   else body = `<div class="pb-why"><b>Why</b><p>Clients who see the value every week renew, give us their next project and introduce us. Their next project is the cheapest one we will ever win.</p></div>` + pbStepCards(CL_RHYTHM);
   if (forceTab) return body;
   return pbShell("Clients", pbSeg("cl-tab", [["week", "This week", pending.length], ["clients", "Clients", clients.length], ["rhythm", "Rhythm"]], tab), body);
@@ -1807,6 +1827,7 @@ function clientsMaster() {
   const sub = subOf(), pb = S.pb || {}, clients = pb.clients || [], updates = pb.client_updates || {};
   if (sub === "updates") return subPage("clients", "", clientsPage("week"));
   if (sub === "list") return subPage("clients", "", clientsPage("clients"));
+  if (sub === "previous") return subPage("clients", "", clientsPage("previous"));
   if (sub === "rhythm") return subPage("clients", "", clientsPage("rhythm"));
   const waiting = [...SERVICES.flatMap((x) => items(x.id, "outreach")).filter((i) => updates[String(i.id)] && i.state === "pending" && (i.body || "").trim()).map((i) => ({ key: `e${i.id}`, i })),
     ...clients.filter((c) => !c.channel).map((c) => ({ key: `c${c.id}`, c }))];
@@ -1814,9 +1835,11 @@ function clientsMaster() {
     waiting.length ? waiting.map((w, k) => pbWaitRow(w, (waiting[k + 1] || waiting[k - 1] || {}).key)).join("") : `<p class="pb-empty">Nothing to approve.</p>`);
 }
 function clientsCards() {
-  const clients = S.pb?.clients || [], needs = clients.filter((c) => !c.channel || c.overdue_days).length, overdue = clients.filter((c) => c.overdue_days).length;
+  const all = S.pb?.clients || [], clients = all.filter((c) => (c.status || "existing") === "existing"), old = all.filter((c) => c.status === "previous");
+  const needs = clients.filter((c) => !c.channel || c.overdue_days).length, overdue = clients.filter((c) => c.overdue_days).length, people = old.reduce((a, c) => a + (c.contacts || []).length, 0);
   return clientUpdatesCard()
-    + statCard("clients", "list", "Clients", needs, needs ? "need attention" : "all up to date", `${clients.length} ${clients.length === 1 ? "company" : "companies"} working with us`)
+    + statCard("clients", "list", "Existing", needs, needs ? "need attention" : "all up to date", `${clients.length} ${clients.length === 1 ? "company" : "companies"} working with us`)
+    + statCard("clients", "previous", "Previous", old.length, "news weekly", `${people} ${people === 1 ? "contact" : "contacts"}`)
     + statCard("clients", "rhythm", "Retention", overdue, overdue ? "updates overdue" : "none overdue", "");
 }
 function visibilityMaster() {
@@ -4216,7 +4239,10 @@ async function act(el) {
       return;
     }
     case "cl-tab": S.clTab = d.tab; S.pbForm = null; render(); return;
-    case "cl-open": S.clOpen = S.clOpen === Number(d.id) ? null : Number(d.id); S.pbForm = null; render(); return;
+    case "cl-open": S.clOpen = S.clOpen === Number(d.id) ? null : Number(d.id); S.pbForm = null; S.clStatMenu = null; render(); return;
+    case "cl-stat-menu": S.clStatMenu = S.clStatMenu === Number(d.id) ? null : Number(d.id); render(); return;
+    case "cl-status": S.clStatMenu = null; await run(async () => { S.pb = await api(`/api/playbook/clients/${d.id}`, { method: "POST", body: JSON.stringify({ status: d.status }) }); }, null).catch(() => {}); return;
+    case "cl-contact-del": await run(async () => { S.pb = await api(`/api/playbook/clients/${d.id}`, { method: "POST", body: JSON.stringify({ remove_contact: d.email }) }); }, null).catch(() => {}); return;
     case "vis-tab": S.visTab = d.tab; S.pbForm = null; render(); return;
     case "vq-open": S.vqOpen = S.vqOpen === Number(d.id) ? null : Number(d.id); render(); return;
     case "ap-open": S.apOpen = S.apOpen === Number(d.id) ? null : Number(d.id); S.apEdit = null; render(); return;
@@ -4623,6 +4649,7 @@ document.addEventListener("submit", async (e) => {
       meeting: () => api(`/api/playbook/events/${ref}`, { method: "POST", body: JSON.stringify({ meeting: f }) }),
       prep: () => api(`/api/playbook/events/${ref}`, { method: "POST", body: JSON.stringify({ prep: f }) }),
       contact: () => api(`/api/playbook/clients/${ref}`, { method: "POST", body: JSON.stringify(f) }),
+      ccontact: () => api(`/api/playbook/clients/${ref}`, { method: "POST", body: JSON.stringify({ add_contact: f }) }),
       liemail: () => api(`/api/playbook/linkedin/${ref}`, { method: "POST", body: JSON.stringify({ stage: "email", email: f.email }) }),
       update: () => api(`/api/playbook/clients/${ref}/update`, { method: "POST", body: JSON.stringify({ stats: [[f.v1, f.l1], [f.v2, f.l2], [f.v3, f.l3]].filter(([v, l]) => (v || "").trim() && (l || "").trim()), note: f.note || "" }) }),
     }[kind];
@@ -4793,4 +4820,4 @@ document.addEventListener("paste", (e) => {
 });
 document.addEventListener("click", (e) => { if (e.target.closest("#pb-mic")) { e.preventDefault(); pbListen(); } });
 // The status list closes on a tap anywhere else.
-document.addEventListener("click", (e) => { if ((S.evStatMenu || S.perfMenu) && !e.target.closest(".ev-stat-w")) { S.evStatMenu = null; S.perfMenu = false; render(); } });
+document.addEventListener("click", (e) => { if ((S.evStatMenu || S.perfMenu || S.clStatMenu) && !e.target.closest(".ev-stat-w")) { S.evStatMenu = null; S.perfMenu = false; S.clStatMenu = null; render(); } });

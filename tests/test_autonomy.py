@@ -96,6 +96,26 @@ class AutonomyTest(unittest.TestCase):
         f = playbook.event_facts("Expo", search=lambda q: found, ask=lambda p: said)
         self.assertEqual((f["website"], f["register"], f["time"]), ("https://expo.example", "", "10:00 IST"))
 
+    def test_previous_clients_get_weekly_news_at_every_contact(self):
+        with closing(server.connect()) as db, db:
+            playbook.add_client(db, server.run, {"name": "Old Co", "service": "rebar", "contact": "Ravi Kumar", "email": "ravi@oldco.com", "status": "previous"})
+            cid = server.run(db, "SELECT id FROM pb_clients WHERE name='Old Co'").fetchone()["id"]
+            playbook.save_client(db, server.run, cid, {"add_contact": {"name": "Anita Rao", "email": "anita@oldco.com", "role": "Projects"}})
+            with self.assertRaises(ValueError):
+                playbook.save_client(db, server.run, cid, {"add_contact": {"name": "x", "email": "anita@oldco.com"}})
+            server.run(db, "INSERT INTO pb_pages (title, url, status, created_at) VALUES ('BBS reconciliation, step by step', 'https://voxel1.com/a', 'Live', ?)", (playbook.stamp(),))
+            c = next(x for x in playbook.snapshot(db, server.run)["clients"] if x["id"] == cid)
+        self.assertEqual((c["status"], [x["email"] for x in c["contacts"]]), ("previous", ["ravi@oldco.com", "anita@oldco.com"]))
+        said = {"subject": "Our new guide to BBS reconciliation", "body": "Hi {first},\nWe published a step-by-step guide: https://voxel1.com/a\nWould love to hear how you are doing."}
+        self.assertEqual(playbook.client_news(server, ask=lambda p: said), 1)
+        self.assertEqual(playbook.client_news(server, ask=lambda p: said), 0)  # not again within the week
+        with closing(server.connect()) as db, db:
+            rows = server.run(db, "SELECT u.email, g.body, g.label FROM pb_client_updates u JOIN growth_items g ON g.id=u.item_id WHERE u.kind='news' ORDER BY u.id").fetchall()
+            ids = [r["item_id"] for r in server.run(db, "SELECT item_id FROM pb_client_updates WHERE kind='news' ORDER BY id").fetchall()]
+            self.assertEqual(playbook.client_recipient(db, server.run, ids[1])["email"], "anita@oldco.com")
+        self.assertEqual([r["email"] for r in rows], ["ravi@oldco.com", "anita@oldco.com"])
+        self.assertTrue(rows[0]["body"].startswith("Hi Ravi,") and rows[1]["body"].startswith("Hi Anita,"))
+
     def test_every_recipient_gets_their_own_clock(self):
         self.assertEqual(playbook.zone_for("USA", "Los Angeles"), "America/Los_Angeles")
         self.assertEqual(playbook.zone_for("United States", "Boston"), "America/New_York")

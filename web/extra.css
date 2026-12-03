@@ -2877,3 +2877,10 @@ mark.fm-slot { font-style: italic; color: #92400e; }
 .needs-you{border-color:#f3c2bd;background:#fff6f5;flex-direction:column;align-items:flex-start;gap:4px}
 .needs-you .ny-line{margin:0;font-size:14px;color:#9b2c22}
 .px-per { display: flex; justify-content: flex-end; margin: 10px 0 2px; } .px-per .ev-menu { left: auto; right: 0; }
+.cl-detail .ev-stat-w { margin: 2px 0 4px; }
+.cl-h { margin: 12px 0 2px; font-size: 12.5px; font-weight: 600; color: var(--ink-3, #888); }
+.cl-person { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line, #eee); }
+.cl-pm { flex: 1; min-width: 0; } .cl-pm b { display: block; font-size: 14.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-pm small { display: block; font-size: 12.5px; color: var(--ink-3, #888); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-x { flex: none; width: 32px; height: 32px; border: 0; border-radius: 99px; background: var(--fill, #f1f1f4); font-size: 18px; line-height: 1; color: var(--ink-2, #555); cursor: pointer; }
+.cl-detail .pb-body { padding: 14px 0 4px; margin: 0; } .cl-detail .pb-addline { margin-top: 4px; }
