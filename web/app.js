@@ -16,7 +16,7 @@ const SECTIONS = [["overview", "Overview"], ["playbook", "Playbook"], ["emails",
 const SUBS = { playbook: [["plays", "Plays"], ["leads", "Leads"], ["accounts", "Named accounts"], ["team", "Sales team"]], emails: [["email", "Email"], ["linkedin", "LinkedIn"], ["whatsapp", "WhatsApp"], ["calls", "Calls"]],  // LinkedIn: connect and like only, no messages (sir, 30 Nov)
   content: [["posts", "Social posts"], ["ads", "Ads"], ["performance", "Performance"], ["ideas", "Ideas"]], clients: [["updates", "Weekly updates"], ["list", "Clients"], ["rhythm", "Retention"]],
   visibility: [["answers", "AI answers"], ["pages", "Answer pages"], ["sources", "Sources"]],
-  events: [["upcoming", "Upcoming"], ["shortlist", "Shortlist"], ["booked", "Booked"], ["done", "Attended"], ["calendar", "Calendar"], ["map", "Map"]] };
+  events: [["upcoming", "To decide"], ["shortlist", "Shortlist"], ["booked", "Booked"], ["done", "Attended"], ["calendar", "Calendar"], ["map", "Map"]] };
 const subOf = () => (SUBS[section()] || []).some(([id]) => id === S.sub) ? S.sub : null;
 const STAGES = ["new", "engaged", "meeting", "proposal", "negotiation", "won"];
 const STAGE_NAMES = { new: "New", engaged: "Engaged", meeting: "Meeting", proposal: "Proposal", negotiation: "Negotiation", won: "Won", lost: "Lost" };
@@ -1583,7 +1583,8 @@ const evSort = (a, b) => (a.starts_on || "9").localeCompare(b.starts_on || "9");
 const evPinned = (e) => e.lat && e.lat !== "-" && !isNaN(Number(e.lat));
 function eventsCards() {
   const evs = S.pb?.events || [], up = evUniq(evs.filter(evOpen).sort(evSort)), n = (st) => evs.filter((e) => e.status === st && (st === "done" || evIn6(e))).length;
-  return statCard("events", "upcoming", "Upcoming", up.length, "next 6 months", up[0] ? `Next: ${up[0].name}${evWhen(up[0]) ? ` · ${evWhen(up[0])}` : ""}` : "")
+  const dec = up.filter(evUndecided);
+  return statCard("events", "upcoming", "To decide", dec.length, "next 6 months", dec[0] ? `Next: ${dec[0].name}${evWhen(dec[0]) ? ` · ${evWhen(dec[0])}` : ""}` : "")
     + statCard("events", "shortlist", "Shortlist", n("shortlist"), "shortlisted", "")
     + statCard("events", "booked", "Booked", n("booked"), "booked", "")
     + statCard("events", "done", "Attended", n("done"), "attended", "")
@@ -1603,9 +1604,10 @@ function evTile(e) {
   return `<span class="ev-tile"><i>${d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}</i><b>${d.getUTCDate()}</b></span>`;
 }
 // Booked and shortlisted events from 14 days before they start until they end (sir, 3 Dec: "inform me 2 weeks prior ... so that we start preparing").
+const evUndecided = (e) => ["planned", "suggested", "budget"].includes(e.status);
 function evSoon() {
-  const t = evToday(), lim = new Date(Date.parse(t + "T00:00:00Z") + 14 * 864e5).toISOString().slice(0, 10);
-  return (S.pb?.events || []).filter((e) => ["booked", "shortlist"].includes(e.status) && e.starts_on && e.starts_on <= lim && (e.ends_on || e.starts_on) >= t).sort(evSort);
+  const t = evToday(), lim = new Date(Date.parse(t + "T00:00:00Z") + 21 * 864e5).toISOString().slice(0, 10);
+  return evUniq((S.pb?.events || []).filter((e) => !["skipped", "done"].includes(e.status) && e.starts_on && e.starts_on <= lim && (e.ends_on || e.starts_on) >= t).sort(evSort));
 }
 function evStatus(e) {
   const cur = ["planned", "suggested"].includes(e.status) ? "planned" : e.status, opts = [["planned", "Not decided"], ["shortlist", "Shortlisted"], ["booked", "Booked"], ["done", "Attended"], ["skipped", "Rejected"]];
@@ -1620,8 +1622,9 @@ function evDays(e) {
 function evRemind() {
   const soon = evSoon();
   if (!soon.length) return "";
-  return `<div class="ev-remind"><p class="ev-remind-h">Get ready · ${soon.length}</p>${soon.map((e) => { const p = e.prep || [], done = p.filter((x) => x[2] === "Done").length;
-    return `<button type="button" class="ev-row" data-act="ev-go" data-id="${e.id}">${evTile(e)}<span class="ev-rm"><b>${esc(e.name)}</b><small>${esc([EV_STATE[e.status], p.length ? `Prep ${done}/${p.length}` : "No prep yet"].join(" · "))}</small></span><span class="ev-days">${esc(evDays(e))}</span></button>`; }).join("")}</div>`;
+  return `<div class="ev-remind"><p class="ev-remind-h">Next 3 weeks · ${soon.length}</p>${soon.map((e) => { const p = e.prep || [], done = p.filter((x) => x[2] === "Done").length;
+    const [what, warn] = evUndecided(e) ? ["Not decided", true] : e.status === "shortlist" ? ["Shortlisted · not booked", true] : [p.length ? `Booked · prep ${done}/${p.length}` : "Booked · no prep yet", p.length === 0 || done < p.length];
+    return `<button type="button" class="ev-row" data-act="ev-go" data-id="${e.id}">${evTile(e)}<span class="ev-rm"><b>${esc(e.name)}</b><small class="${warn ? "ev-warn" : ""}">${esc(what)}</small></span><span class="ev-days">${esc(evDays(e))}</span></button>`; }).join("")}</div>`;
 }
 // The same event found twice (same dates, same city) shows once.
 const evUniq = (list) => { const seen = new Set(); return list.filter((e) => { const k = e.starts_on ? `${e.starts_on}|${e.ends_on}|${evCity(e).toLowerCase()}` : `n${e.id}`; return seen.has(k) ? false : seen.add(k); }); };
@@ -1654,7 +1657,7 @@ function evMapDraw() {
 function evCalendar(evs, row) {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }), ym = /^\d{4}-\d{2}$/.test(S.evMonth || "") ? S.evMonth : today.slice(0, 7);
   const [y, m] = ym.split("-").map(Number), first = new Date(Date.UTC(y, m - 1, 1)), days = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = (first.getUTCDay() + 6) % 7;
-  const key = (n) => `${ym}-${String(n).padStart(2, "0")}`, on = (day) => evs.filter((e) => e.starts_on && e.starts_on <= day && (e.ends_on || e.starts_on) >= day);
+  const key = (n) => `${ym}-${String(n).padStart(2, "0")}`, on = (day) => evs.filter((e) => e.status !== "skipped" && e.starts_on && e.starts_on <= day && (e.ends_on || e.starts_on) >= day);
   const shift = (k) => { const t = new Date(Date.UTC(y, m - 1 + k, 1)); return t.toISOString().slice(0, 7); };
   const cells = Array.from({ length: lead }, () => `<span class="ev-cell off"></span>`).concat(Array.from({ length: days }, (_, i) => {
     const day = key(i + 1), here = on(day);
@@ -1695,25 +1698,26 @@ function eventsPage() {
   }
   // Events opens like the other sections (sir, 30 Nov): Upcoming, Booked and Done as cards, then what needs your OK.
   const sub = subOf();
+  const decide = (e) => `<div class="ev-drow">${row(e)}<div class="ev-dact"><button type="button" class="ev-dbtn" data-act="ev-status" data-id="${e.id}" data-status="skipped">Reject</button><button type="button" class="ev-dbtn pri" data-act="ev-status" data-id="${e.id}" data-status="shortlist">Shortlist</button></div></div>`;
   const row = (e) => { const st = ["planned", "suggested"].includes(e.status) ? "" : EV_STATE[e.status];
     return `<button type="button" class="ev-row" data-act="ev-open" data-id="${e.id}">${evTile(e)}<span class="ev-rm"><b>${esc(e.name)}</b><small>${esc([evCity(e), evAhead(e)].filter(Boolean).join(" · "))}</small></span>${st ? `<span class="ev-st ${e.status}">${esc(st)}</span>` : ""}</button>`; };
   if (!sub) {
-    const budget = evUniq(evs.filter(evOpen).sort(evSort));
+    const budget = evUniq(evs.filter((e) => evOpen(e) && evUndecided(e)).sort(evSort));
     const es = S.pb?.event_search || {}, busy = es.result === "Searching" || !es.last;
     const line = `<div class="em-day ev-search"><p class="em-day-n">${busy ? "<b>Searching now</b>" : `<b>Last search</b> ${es.last ? esc(new Date(es.last).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })) : ""}${es.result ? ` · ${esc(es.result)}` : ""}`}</p>
       <button type="button" class="pb-btn" data-act="ev-search" data-busy="…" ${busy ? "disabled" : ""}>${busy ? "Searching…" : "Search now"}</button></div>`;
-    return masterPage(evRemind() + eventsCards(), `Coming up${budget.length ? ` · ${budget.length}` : ""}`, line + (budget.length ? budget.map(row).join("") : `<p class="pb-empty">None found yet.</p>`));
+    return masterPage(eventsCards(), `To decide${budget.length ? ` · ${budget.length}` : ""}`, line + (budget.length ? budget.map(decide).join("") : `<p class="pb-empty">Nothing to decide.</p>`), "", evRemind());
   }
   if (sub === "calendar") return subPage("events", "", evCalendar(evs, row));
   if (sub === "map") { const up = evs.filter(evOpen).sort(evSort), online = up.filter((e) => /^(online|virtual)$/i.test(e.where_text || "")), placing = up.filter((e) => !e.lat && !online.includes(e)).length;
     return subPage("events", "", `<div id="ev-map" class="ev-map"></div>${placing ? `<p class="pb-hint">${placing} being placed</p>` : ""}${online.length ? `<div class="pb-sh"><h2>Online · ${online.length}</h2></div>${online.map(row).join("")}` : ""}`); }
-  const list = evUniq(evs.filter((e) => sub === "done" ? e.status === "done" : sub === "booked" ? e.status === "booked" && evIn6(e) : sub === "shortlist" ? e.status === "shortlist" && evIn6(e) : evOpen(e)).sort(evSort));
+  const list = evUniq(evs.filter((e) => sub === "done" ? e.status === "done" : sub === "booked" ? e.status === "booked" && evIn6(e) : sub === "shortlist" ? e.status === "shortlist" && evIn6(e) : evOpen(e) && evUndecided(e)).sort(evSort));
   return subPage("events", "",
     pbForm("event", "Add an event", [{ name: "name", label: "Name", req: true, ph: "Big 5 Construct Qatar" }, { name: "starts", label: "Starts", half: true, type: "date" }, { name: "ends", label: "Ends", half: true, type: "date" }, { name: "where", label: "Where", ph: "Doha" },
       { name: "kind", label: "Kind", half: true, options: [["Trade show", "Trade show"], ["Visit", "Plant or site visit"], ["Webinar", "Webinar"], ["Virtual", "Virtual event"], ["Meeting", "Meeting"], ["Event", "Other"]] }, { name: "plays", label: "For plays", half: true, ph: "R1 · B1", max: 60 },
       { name: "cost", label: "Cost", ph: "Booth ₹6.8L + travel" }, { name: "note", label: "Why go", area: true }])
-    + (list.length ? list.map(row).join("")
-      : `<p class="pb-empty">${{ done: "None attended", booked: "None booked", shortlist: "None shortlisted" }[sub] || "None"}</p>`));
+    + (list.length ? list.map(sub === "upcoming" ? decide : row).join("")
+      : `<p class="pb-empty">${{ done: "None attended", booked: "None booked", shortlist: "None shortlisted", upcoming: "Nothing to decide" }[sub] || "None"}</p>`));
 }
 
 const CL_RHYTHM = [["Every week", [["Monday", "Update email", "One short email per client project: three numbers and a line on the value we added. You give the numbers; Gemini drafts; you approve.", "You + agent", true],
@@ -2063,7 +2067,7 @@ const subTabs = (list, def) => { const t = list.some(([id]) => id === S.subTab) 
 const subPage = (view, tabsHtml, body) => `<div class="rf em pb-page">${tabsHtml ? `<header class="rf-top">${tabsHtml}</header>` : ""}<div class="pb">${body}</div></div>`;
 // A status card on a master page: what needs you, then one line of status; tapping opens the sub-page.
 const statCard = (view, sub, label, need, needLabel, line, attrs = "") => `<button type="button" class="pb-card" data-view="${view}" data-sub="${sub}" ${attrs}><span class="pb-card-h">${esc(label)}<span class="pb-chev">›</span></span><b class="${need ? "" : "zero"}">${need}</b><small>${esc(needLabel)}</small><span class="pb-card-l">${esc(line)}</span></button>`;
-const masterPage = (cards, approveTitle, approveHtml, extra = "") => `<div class="pb pb-master"><div class="pb-cards">${cards}</div>${approveTitle ? `<div class="pb-sh"><h2>${approveTitle}</h2></div>${approveHtml}` : ""}${extra}</div>`;
+const masterPage = (cards, approveTitle, approveHtml, extra = "", top = "") => `<div class="pb pb-master">${top}<div class="pb-cards">${cards}</div>${approveTitle ? `<div class="pb-sh"><h2>${approveTitle}</h2></div>${approveHtml}` : ""}${extra}</div>`;
 const weekAgo = () => new Date(Date.now() - 7 * 864e5).toISOString();
 const touchOf = (id, ch) => S.pb?.touches?.[String(id)]?.[ch];
 function waMessage(l) {
@@ -4171,7 +4175,7 @@ async function act(el) {
     case "idea-add": S.pbChat = true; pbDock(); $("pb-in").value = "Post idea: "; $("pb-in").focus(); return;
     case "ev-open": S.evOpen = Number(d.id); S.evTab = "overview"; S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
     case "ev-stat-menu": S.evStatMenu = S.evStatMenu === S.evOpen ? null : S.evOpen; render(); return;
-    case "ev-go": S.page = "service"; S.view = "events"; S.sub = null; S.menu = false; S.evOpen = Number(d.id); S.evTab = "prep"; S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
+    case "ev-go": { const g = (S.pb?.events || []).find((e) => e.id === Number(d.id)); S.page = "service"; S.view = "events"; S.sub = null; S.menu = false; S.evOpen = Number(d.id); S.evTab = g?.status === "booked" ? "prep" : "overview"; } S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
     case "ev-tab": S.evTab = d.tab; S.pbForm = null; render(); return;
     case "ev-search": await run(async () => { S.pb = await api("/api/playbook/events/search", { method: "POST" }); }, null).catch(() => {}); return;
     case "ev-meet-add": {
@@ -4180,8 +4184,8 @@ async function act(el) {
       return;
     }
     case "ev-status": case "ev-meet": case "ev-prep": {
-      const ev = (S.pb?.events || []).find((e) => e.id === S.evOpen); if (!ev) return;
-      if (d.act === "ev-status") S.evStatMenu = null;
+      const ev = (S.pb?.events || []).find((e) => e.id === (d.id ? Number(d.id) : S.evOpen)); if (!ev) return;
+      if (d.act === "ev-status") { S.evStatMenu = null; if (d.id) { ev.status = d.status; render(); } }
       const states = ["Asked", "Confirmed", "Held", "Followed up", "Cancelled"];
       const body = d.act === "ev-status" ? { status: d.status } : d.act === "ev-prep" ? { prep_done: Number(d.i) } : { meeting_state: [Number(d.i), states[(states.indexOf(ev.meetings[Number(d.i)][4]) + 1) % states.length]] };
       await run(async () => { S.pb = await api(`/api/playbook/events/${ev.id}`, { method: "POST", body: JSON.stringify(body) }); }, null).catch(() => {});

@@ -2656,6 +2656,11 @@ html body .pb-sday { white-space: normal; line-height: 1.25; padding: 5px 6px; }
 .ev-remind { margin: 0 0 14px; padding: 4px 14px 2px; border: 1px solid #f5d9a8; background: #fffaf0; border-radius: 14px; }
 .ev-remind-h { margin: 10px 0 2px; font-size: 13px; font-weight: 700; color: var(--p-amber-t, #b7791f); }
 .ev-remind .ev-row:last-child { border-bottom: 0; } .ev-remind .ev-tile { background: #fff; }
+.ev-warn { color: #c2410c !important; font-weight: 600; }
+.ev-drow { border-bottom: 1px solid var(--line, #eee); padding-bottom: 12px; } .ev-drow .ev-row { border-bottom: 0; padding-bottom: 8px; }
+.ev-dact { display: flex; gap: 8px; padding-left: 58px; }
+.ev-dbtn { flex: 1; height: 34px; border: 0; border-radius: 9px; background: var(--fill, #f1f1f4); font: inherit; font-size: 14px; font-weight: 600; color: #000; cursor: pointer; }
+.ev-dbtn.pri { background: var(--blue, #2f6fd6); color: #fff; }
 .ev-days { flex: none; font-size: 13px; font-weight: 700; color: var(--p-amber-t, #b7791f); }
 .ev-why { margin: 14px 0 0; font-size: 14px; line-height: 21px; color: var(--ink-2, #555); }
 .ev-why a { color: var(--blue, #2f6fd6); }
