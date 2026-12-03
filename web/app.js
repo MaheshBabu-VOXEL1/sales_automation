@@ -2290,7 +2290,11 @@ function performancePage() {
   const all = perfRows(), rows = plat === "all" ? all : all.filter((r) => r.plat === plat), sum = perfSum(rows);
   const count = (id) => new Set((id === "all" ? all : all.filter((r) => r.plat === id)).map((r) => r.p.id)).size;
   const seg = `<nav class="px-seg" aria-label="Platform">${PERF_PLATS.map(([id, label]) => `<button type="button" data-act="perf-plat" data-v="${id}" class="${plat === id ? "on" : ""}" aria-pressed="${plat === id}">${label}${count(id) ? `<i>${count(id)}</i>` : ""}</button>`).join("")}</nav>`;
-  const period = `<div class="px-chips">${PERF_DAYS.map(([v, label]) => `<button type="button" class="px-chip px-pick${days === v ? " on" : ""}" data-act="perf-days" data-v="${v}" aria-pressed="${days === v}">${label}</button>`).join("")}</div>`;
+  // One menu row only (sir, 3 Dec: "no double menus"): the period is one chip that opens a short list.
+  const tick = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+  const plabel = (v) => v ? `Last ${(PERF_DAYS.find(([x]) => x === v) || [, ""])[1]}` : "All time";
+  const period = `<div class="px-per"><div class="ev-stat-w"><button type="button" class="ev-stat" data-act="perf-days-menu" aria-expanded="${Boolean(S.perfMenu)}">${esc(plabel(days))}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    ${S.perfMenu ? `<div class="ev-menu" role="menu">${PERF_DAYS.map(([v]) => `<button type="button" role="menuitemradio" aria-checked="${days === v}" data-act="perf-days" data-v="${v}">${esc(plabel(v))}${days === v ? tick : ""}</button>`).join("")}</div>` : ""}</div></div>`;
   if (!rows.length) return contentShell(`<div class="pbx px-scr">${seg}${period}<p class="px-hint" style="padding:24px 0">No ${plat === "all" ? "" : PUB_NAME[plat] + " "}posts published in this period.${plat === "linkedin" ? " Posts go to LinkedIn once it is switched on for a post." : ""}</p></div>`);
   const read = rows.filter((r) => r.read);
   const ranked = [...read].sort((a, b) => sort === "views" ? b.views - a.views : sort === "acts" ? b.acts - a.acts : (b.rate || 0) - (a.rate || 0));
@@ -4224,7 +4228,8 @@ async function act(el) {
 ${x.body}`); notice("Page copied."); } catch { /* select by hand */ } return; }
     case "vq-check": await run(async () => { S.pb = await api(`/api/playbook/questions/${d.id}/check`, { method: "POST" }); S.vqOpen = Number(d.id); }, null).catch(() => {}); return;
     case "perf-plat": S.perfPlat = d.v; render(); return;
-    case "perf-days": S.perfDays = Number(d.v); render(); return;
+    case "perf-days": S.perfDays = Number(d.v); S.perfMenu = false; render(); return;
+    case "perf-days-menu": S.perfMenu = !S.perfMenu; render(); return;
     case "perf-sort": S.perfSort = d.v; render(); return;
     case "perf-post": { const p = (S.growth.own_posts || []).find((x) => x.id === d.id); if (!p) return; S.view = "content"; S.sub = "posts"; S.feedTab = ownTab(p); S.feedTarget = "all"; S.ownCur = p.id; window.scrollTo({ top: 0 }); render(); return; }
     case "px-retired": S.pxRetired = !S.pxRetired; render(); return;
@@ -4788,4 +4793,4 @@ document.addEventListener("paste", (e) => {
 });
 document.addEventListener("click", (e) => { if (e.target.closest("#pb-mic")) { e.preventDefault(); pbListen(); } });
 // The status list closes on a tap anywhere else.
-document.addEventListener("click", (e) => { if (S.evStatMenu && !e.target.closest(".ev-stat-w")) { S.evStatMenu = null; render(); } });
+document.addEventListener("click", (e) => { if ((S.evStatMenu || S.perfMenu) && !e.target.closest(".ev-stat-w")) { S.evStatMenu = null; S.perfMenu = false; render(); } });

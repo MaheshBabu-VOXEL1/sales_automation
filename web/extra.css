@@ -2876,3 +2876,4 @@ mark.fm-slot { font-style: italic; color: #92400e; }
 /* Needs you (2 Dec): only what a person must fix */
 .needs-you{border-color:#f3c2bd;background:#fff6f5;flex-direction:column;align-items:flex-start;gap:4px}
 .needs-you .ny-line{margin:0;font-size:14px;color:#9b2c22}
+.px-per { display: flex; justify-content: flex-end; margin: 10px 0 2px; } .px-per .ev-menu { left: auto; right: 0; }
