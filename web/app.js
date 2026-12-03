@@ -233,14 +233,14 @@ function crumbs(sec) {
     const p = S.teamOpen && (S.pb?.sellers || []).find((x) => x.id === S.teamOpen); if (p) trail.push([p.name]);
   } else {
     const sub = subOf();
-    trail.push([name(SECTIONS, sec), sub ? `data-view="${sec}"` : null]);
-    if (sub) trail.push([name(SUBS[sec], sub), `data-view="${sec}" data-sub="${sub}"`]);
     let item = "";
     if (sec === "playbook" && sub === "plays" && S.pbPlay) item = S.pbPlay;
     else if (sec === "playbook" && sub === "leads" && S.leadOpen) { const l = mergedLeads().find((x) => x.id === S.leadOpen); item = l ? l.contact_name || l.company : ""; }
     else if (sec === "playbook" && sub === "accounts" && S.companyOpen) item = S.companyOpen;
     else if (sec === "playbook" && sub === "team" && S.teamOpen) item = (S.pb?.sellers || []).find((x) => x.id === S.teamOpen)?.name || "";
     else if (sec === "events" && S.evOpen) item = (S.pb?.events || []).find((e) => e.id === S.evOpen)?.name || "";
+    trail.push([name(SECTIONS, sec), sub || item ? `data-view="${sec}"` : null]);
+    if (sub) trail.push([name(SUBS[sec], sub), `data-view="${sec}" data-sub="${sub}"`]);
     if (item) trail.push([item]);
   }
   return `<span class="bc${trail.length > 2 ? " deep" : ""}">${trail.map(([label, attrs], i) => i < trail.length - 1 && attrs
@@ -1163,6 +1163,9 @@ const PB_PATHS = {
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
+  cash: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>',
   file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
 };
 const pbSvg = (n) => `<svg class="pb-svg pb-svg-${n}" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PB_PATHS[n] || ""}</svg>`;
@@ -1579,7 +1582,7 @@ const evOpen = (e) => !["done", "skipped"].includes(e.status) && evIn6(e);
 const evSort = (a, b) => (a.starts_on || "9").localeCompare(b.starts_on || "9");
 const evPinned = (e) => e.lat && e.lat !== "-" && !isNaN(Number(e.lat));
 function eventsCards() {
-  const evs = S.pb?.events || [], up = evs.filter(evOpen).sort(evSort), n = (st) => evs.filter((e) => e.status === st && (st === "done" || evIn6(e))).length;
+  const evs = S.pb?.events || [], up = evUniq(evs.filter(evOpen).sort(evSort)), n = (st) => evs.filter((e) => e.status === st && (st === "done" || evIn6(e))).length;
   return statCard("events", "upcoming", "Upcoming", up.length, "next 6 months", up[0] ? `Next: ${up[0].name}${evWhen(up[0]) ? ` · ${evWhen(up[0])}` : ""}` : "")
     + statCard("events", "shortlist", "Shortlist", n("shortlist"), "shortlisted", "")
     + statCard("events", "booked", "Booked", n("booked"), "booked", "")
@@ -1587,6 +1590,20 @@ function eventsCards() {
     + statCard("events", "calendar", "Calendar", up.filter((e) => e.starts_on).length, "dated", "")
     + statCard("events", "map", "Map", up.filter(evPinned).length, "on the map", `${up.filter((e) => /^(online|virtual)$/i.test(e.where_text || "")).length} online`);
 }
+// City, country only (no venue, no "Not specified", no repeats) for lists (sir, 3 Dec: "text everywhere").
+function evCity(e) {
+  if (/^(online|virtual)$/i.test(e.where_text || "")) return "Online";
+  const parts = [...new Map(String(e.where_text || "").split(/\s*,\s*/).filter((p) => p && !/not specified|tbc|tba/i.test(p)).map((p) => [p.toLowerCase(), p])).values()];
+  return parts.slice(-2).join(", ");
+}
+// A calendar tile: month over day (sir, 3 Dec: "put a date as a date format").
+function evTile(e) {
+  if (!e.starts_on) return `<span class="ev-tile none"><i>Date</i><b>—</b></span>`;
+  const d = new Date(e.starts_on + "T12:00:00Z");
+  return `<span class="ev-tile"><i>${d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}</i><b>${d.getUTCDate()}</b></span>`;
+}
+// The same event found twice (same dates, same city) shows once.
+const evUniq = (list) => { const seen = new Set(); return list.filter((e) => { const k = e.starts_on ? `${e.starts_on}|${e.ends_on}|${evCity(e).toLowerCase()}` : `n${e.id}`; return seen.has(k) ? false : seen.add(k); }); };
 // An event's dates as words ("12–14 May 2027"); its own text when it has no dates.
 function evWhen(e) {
   if (!e.starts_on) return e.when_text || "";
@@ -1622,7 +1639,7 @@ function evCalendar(evs, row) {
     const day = key(i + 1), here = on(day);
     return `<span class="ev-cell${day === today ? " today" : ""}${here.length ? " has" : ""}" title="${esc(here.map((e) => e.name).join(", "))}"><b>${i + 1}</b>${here.length ? "<i></i>" : ""}</span>`; })).join("");
   // Below the month: every event of the next six months, by month (sir, 2 Dec: "Calendar is empty").
-  const all = evs.filter((e) => e.starts_on && evOpen(e)).sort(evSort), months = [...new Set(all.map((e) => e.starts_on.slice(0, 7)))];
+  const all = evUniq(evs.filter((e) => e.starts_on && evOpen(e)).sort(evSort)), months = [...new Set(all.map((e) => e.starts_on.slice(0, 7)))];
   const undated = evs.filter((e) => !e.starts_on && evOpen(e)).length;
   return `<div class="ev-cal"><div class="ev-cal-h"><button type="button" class="ld-step" data-act="ev-month" data-v="${shift(-1)}" aria-label="Previous month">‹</button>
       <b>${esc(first.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }))}</b><button type="button" class="ld-step" data-act="ev-month" data-v="${shift(1)}" aria-label="Next month">›</button></div>
@@ -1638,10 +1655,14 @@ function eventsPage() {
     let body = "";
     const [why, src] = String(open.note || "").split(/\s*Dates from\s+/);
     const site = /^https?:\/\//.test(open.url || "") ? open.url : "", reg = /^https?:\/\//.test(open.register_url || "") ? open.register_url : "";
-    const links = site || reg ? `<div class="pb-btns ev-links${site ? "" : " one"}">${site ? `<a class="pb-btn" href="${esc(site)}" target="_blank" rel="noopener">Website</a>` : ""}<a class="pb-btn pri" href="${esc(reg || site)}" target="_blank" rel="noopener">Register</a></div>` : "";
-    if (tab === "overview") body = links + [["When", [evWhen(open), open.time_text].filter(Boolean).join(" · ")], ["Where", open.where_text], ["Kind", open.kind], ["For plays", open.plays], ["Who goes", open.who], ["Cost", open.cost], ["Why", why], ["Result", open.result]].filter(([, v]) => v).map(([k, v]) => `<div class="pb-bl"><small>${k}</small><p>${esc(v)}</p></div>`).join("")
-      + (!site && /^https?:\/\//.test(src || "") ? `<div class="pb-bl"><small>Source</small><p><a href="${esc(src)}" target="_blank" rel="noopener">${esc(new URL(src).hostname.replace(/^www\./, ""))}</a></p></div>` : "")
-      + `<div class="pb-btns">${next.map(([st, label]) => `<button type="button" class="pb-btn${open.status === st ? " pri" : ""}" data-act="ev-status" data-status="${open.status === st ? "planned" : st}" data-busy="Saving…" aria-pressed="${open.status === st}">${label}</button>`).join("")}</div>`;
+    const links = site || reg ? `<div class="ev-links">${site ? `<a class="pb-btn" href="${esc(site)}" target="_blank" rel="noopener">Website</a>` : ""}<a class="pb-btn pri" href="${esc(reg || site)}" target="_blank" rel="noopener">Register</a></div>` : "";
+    const place = [...new Map(String(open.where_text || "").split(/\s*,\s*/).filter((p) => p && !/not specified|tbc|tba/i.test(p)).map((p) => [p.toLowerCase(), p])).values()].join(", ");
+    const src2 = !site && /^https?:\/\//.test(src || "") ? `<a href="${esc(src)}" target="_blank" rel="noopener">${esc(new URL(src).hostname.replace(/^www\./, ""))}</a>` : "";
+    if (tab === "overview") body = `<div class="ev-seg" role="group" aria-label="Status">${next.map(([st, label]) => `<button type="button" class="${open.status === st ? "on" : ""}" data-act="ev-status" data-status="${open.status === st ? "planned" : st}" data-busy="…" aria-pressed="${open.status === st}">${label}</button>`).join("")}</div>`
+      + [["calendar", [evWhen(open), open.time_text].filter(Boolean).join(" · "), evAhead(open)], ["pin", place], ["tag", open.kind], ["user", open.who], ["cash", open.cost]]
+        .filter(([, v]) => v).map(([ic, v, sub]) => `<div class="ev-fact">${pbSvg(ic)}<span>${esc(v)}${sub ? `<small>${esc(sub)}</small>` : ""}</span></div>`).join("")
+      + links
+      + (why ? `<p class="ev-why">${esc(why)}</p>` : "") + (open.result ? `<p class="ev-why"><b>Result</b> ${esc(open.result)}</p>` : "") + (src2 ? `<p class="ev-why">Source ${src2}</p>` : "");
     else if (tab === "meet") body = (open.to_meet || []).length ? open.to_meet.map((m) => `<div class="pb-blk"><div class="pb-it static"><span class="pb-ic">${pbSvg("user")}</span><span class="pb-rm"><b>${esc(m.company)}</b><small>${esc([m.person, m.title, m.play].filter(Boolean).join(" · "))}</small></span><button type="button" class="pb-pill" data-act="ev-meet-add" data-company="${esc(m.company)}" data-person="${esc(m.person)}" data-play="${esc(m.play)}" data-busy="…">Add</button></div></div>`).join("")
         : `<p class="pb-empty">No leads or named accounts here yet.</p>`;
     else if (tab === "meetings") body = pbForm(`meeting:${open.id}`, "Add a meeting", [{ name: "account", label: "Company", req: true }, { name: "person", label: "Person" }, { name: "when", label: "When", half: true, ph: "Day 1 · 11:00" }, { name: "play", label: "Play", half: true, ph: "R1", max: 8 }])
@@ -1651,22 +1672,23 @@ function eventsPage() {
       + (open.prep.length ? open.prep.map(([what, detail, stt], i) => `<div class="pb-blk"><button type="button" class="pb-it" data-act="ev-prep" data-i="${i}"><span class="pb-ic">${pbSvg(stt === "Done" ? "check" : "clock")}</span><span class="pb-rm"><b>${esc(what)}</b><small>${esc(detail || "")}</small></span><span class="pb-pill${stt === "Done" ? " on" : ""}">${esc(stt)}</span></button></div>`).join("") : `<p class="pb-empty">Nothing to prepare yet.</p>`)
       + (S.pbForm === `prep:${open.id}` ? "" : `<button type="button" class="pb-addline" data-act="pb-form" data-form="prep:${open.id}">+ Add a prep item</button>`);
     return pbShell("Event", pbSeg("ev-tab", [["overview", "Overview"], ["meet", "Who to meet", (open.to_meet || []).length], ["meetings", "Meetings", open.meetings.length], ["prep", "Prep", open.prep.length]], tab),
-      `<h2 class="pb-ptitle">${esc(open.name)}</h2><p class="pb-hint" style="margin:-4px 0 6px">${esc(EV_STATE[open.status] || open.status)}</p>${body}`);
+      `<div class="ev-head">${evTile(open)}<h2 class="pb-ptitle">${esc(open.name)}</h2></div>${body}`);
   }
   // Events opens like the other sections (sir, 30 Nov): Upcoming, Booked and Done as cards, then what needs your OK.
   const sub = subOf();
-  const row = (e) => pbRow(`data-act="ev-open" data-id="${e.id}"`, "calendar", e.name, [evWhen(e), e.where_text, e.plays].filter(Boolean).join(" · ") || "Details to add", ["planned", "suggested"].includes(e.status) ? (evAhead(e) || EV_STATE[e.status]) : EV_STATE[e.status], e.status === "booked" || e.status === "done");
+  const row = (e) => { const st = ["planned", "suggested"].includes(e.status) ? "" : EV_STATE[e.status];
+    return `<button type="button" class="ev-row" data-act="ev-open" data-id="${e.id}">${evTile(e)}<span class="ev-rm"><b>${esc(e.name)}</b><small>${esc([evCity(e), evAhead(e)].filter(Boolean).join(" · "))}</small></span>${st ? `<span class="ev-st ${e.status}">${esc(st)}</span>` : ""}</button>`; };
   if (!sub) {
-    const budget = evs.filter(evOpen).sort(evSort);
+    const budget = evUniq(evs.filter(evOpen).sort(evSort));
     const es = S.pb?.event_search || {}, busy = es.result === "Searching" || !es.last;
-    const line = `<div class="em-day ev-search"><p class="em-day-n"><b>Searching</b> ${esc((es.countries || []).join(" · ") || "No running plays")}${es.last && !busy ? ` · ${esc(new Date(es.last).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }))}: ${esc(es.result || "")}` : busy ? " · now" : ""}</p>
+    const line = `<div class="em-day ev-search"><p class="em-day-n">${busy ? "<b>Searching now</b>" : `<b>Last search</b> ${es.last ? esc(new Date(es.last).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })) : ""}${es.result ? ` · ${esc(es.result)}` : ""}`}</p>
       <button type="button" class="pb-btn" data-act="ev-search" data-busy="…" ${busy ? "disabled" : ""}>${busy ? "Searching…" : "Search now"}</button></div>`;
     return masterPage(eventsCards(), `Coming up${budget.length ? ` · ${budget.length}` : ""}`, line + (budget.length ? budget.map(row).join("") : `<p class="pb-empty">None found yet.</p>`));
   }
   if (sub === "calendar") return subPage("events", "", evCalendar(evs, row));
   if (sub === "map") { const up = evs.filter(evOpen).sort(evSort), online = up.filter((e) => /^(online|virtual)$/i.test(e.where_text || "")), placing = up.filter((e) => !e.lat && !online.includes(e)).length;
     return subPage("events", "", `<div id="ev-map" class="ev-map"></div>${placing ? `<p class="pb-hint">${placing} being placed</p>` : ""}${online.length ? `<div class="pb-sh"><h2>Online · ${online.length}</h2></div>${online.map(row).join("")}` : ""}`); }
-  const list = evs.filter((e) => sub === "done" ? e.status === "done" : sub === "booked" ? e.status === "booked" && evIn6(e) : sub === "shortlist" ? e.status === "shortlist" && evIn6(e) : evOpen(e)).sort(evSort);
+  const list = evUniq(evs.filter((e) => sub === "done" ? e.status === "done" : sub === "booked" ? e.status === "booked" && evIn6(e) : sub === "shortlist" ? e.status === "shortlist" && evIn6(e) : evOpen(e)).sort(evSort));
   return subPage("events", "",
     pbForm("event", "Add an event", [{ name: "name", label: "Name", req: true, ph: "Big 5 Construct Qatar" }, { name: "starts", label: "Starts", half: true, type: "date" }, { name: "ends", label: "Ends", half: true, type: "date" }, { name: "where", label: "Where", ph: "Doha" },
       { name: "kind", label: "Kind", half: true, options: [["Trade show", "Trade show"], ["Visit", "Plant or site visit"], ["Webinar", "Webinar"], ["Virtual", "Virtual event"], ["Meeting", "Meeting"], ["Event", "Other"]] }, { name: "plays", label: "For plays", half: true, ph: "R1 · B1", max: 60 },
