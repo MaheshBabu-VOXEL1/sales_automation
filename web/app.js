@@ -1607,6 +1607,12 @@ function evSoon() {
   const t = evToday(), lim = new Date(Date.parse(t + "T00:00:00Z") + 14 * 864e5).toISOString().slice(0, 10);
   return (S.pb?.events || []).filter((e) => ["booked", "shortlist"].includes(e.status) && e.starts_on && e.starts_on <= lim && (e.ends_on || e.starts_on) >= t).sort(evSort);
 }
+function evStatus(e) {
+  const cur = ["planned", "suggested"].includes(e.status) ? "planned" : e.status, opts = [["planned", "Not decided"], ["shortlist", "Shortlisted"], ["booked", "Booked"], ["done", "Attended"], ["skipped", "Rejected"]];
+  const tick = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+  return `<div class="ev-stat-w"><button type="button" class="ev-stat ${cur}" data-act="ev-stat-menu" aria-expanded="${S.evStatMenu === e.id}">${esc((opts.find(([k]) => k === cur) || [, "Not decided"])[1])}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    ${S.evStatMenu === e.id ? `<div class="ev-menu" role="menu">${opts.map(([k, l]) => `<button type="button" role="menuitemradio" aria-checked="${k === cur}" data-act="ev-status" data-status="${k}" data-busy="…">${l}${k === cur ? tick : ""}</button>`).join("")}</div>` : ""}</div>`;
+}
 function evDays(e) {
   const d = Math.round((Date.parse(e.starts_on + "T00:00:00Z") - Date.parse(evToday() + "T00:00:00Z")) / 864e5);
   return d < 0 ? "On now" : d === 0 ? "Today" : d === 1 ? "Tomorrow" : `In ${d} days`;
@@ -1666,15 +1672,13 @@ function eventsPage() {
   const evs = S.pb?.events || [], open = evs.find((e) => e.id === S.evOpen);
   if (open) {
     const tab = ["overview", "meet", "meetings", "prep"].includes(S.evTab) ? S.evTab : "overview";
-    const next = [["shortlist", "Shortlist"], ["booked", "Booked"], ["done", "Attended"], ["skipped", "Rejected"]];
     let body = "";
     const [why, src] = String(open.note || "").split(/\s*Dates from\s+/);
     const site = /^https?:\/\//.test(open.url || "") ? open.url : "", reg = /^https?:\/\//.test(open.register_url || "") ? open.register_url : "";
     const links = site || reg ? `<div class="ev-links">${site ? `<a class="pb-btn" href="${esc(site)}" target="_blank" rel="noopener">Website</a>` : ""}<a class="pb-btn pri" href="${esc(reg || site)}" target="_blank" rel="noopener">Register</a></div>` : "";
     const place = [...new Map(String(open.where_text || "").split(/\s*,\s*/).filter((p) => p && !/not specified|tbc|tba/i.test(p)).map((p) => [p.toLowerCase(), p])).values()].join(", ");
     const src2 = !site && /^https?:\/\//.test(src || "") ? `<a href="${esc(src)}" target="_blank" rel="noopener">${esc(new URL(src).hostname.replace(/^www\./, ""))}</a>` : "";
-    if (tab === "overview") body = `<div class="ev-seg" role="group" aria-label="Status">${next.map(([st, label]) => `<button type="button" class="${open.status === st ? "on" : ""}" data-act="ev-status" data-status="${open.status === st ? "planned" : st}" data-busy="…" aria-pressed="${open.status === st}">${label}</button>`).join("")}</div>`
-      + [["calendar", [evWhen(open), open.time_text].filter(Boolean).join(" · "), evAhead(open)], ["pin", place], ["tag", open.kind], ["user", open.who], ["cash", open.cost]]
+    if (tab === "overview") body = [["calendar", [evWhen(open), open.time_text].filter(Boolean).join(" · "), evAhead(open)], ["pin", place], ["tag", open.kind], ["user", open.who], ["cash", open.cost]]
         .filter(([, v]) => v).map(([ic, v, sub]) => `<div class="ev-fact">${pbSvg(ic)}<span>${esc(v)}${sub ? `<small>${esc(sub)}</small>` : ""}</span></div>`).join("")
       + links
       + (why ? `<p class="ev-why">${esc(why)}</p>` : "") + (open.result ? `<p class="ev-why"><b>Result</b> ${esc(open.result)}</p>` : "") + (src2 ? `<p class="ev-why">Source ${src2}</p>` : "");
@@ -1687,7 +1691,7 @@ function eventsPage() {
       + (open.prep.length ? open.prep.map(([what, detail, stt], i) => `<div class="pb-blk"><button type="button" class="pb-it" data-act="ev-prep" data-i="${i}"><span class="pb-ic">${pbSvg(stt === "Done" ? "check" : "clock")}</span><span class="pb-rm"><b>${esc(what)}</b><small>${esc(detail || "")}</small></span><span class="pb-pill${stt === "Done" ? " on" : ""}">${esc(stt)}</span></button></div>`).join("") : `<p class="pb-empty">Nothing to prepare yet.</p>`)
       + (S.pbForm === `prep:${open.id}` ? "" : `<button type="button" class="pb-addline" data-act="pb-form" data-form="prep:${open.id}">+ Add a prep item</button>`);
     return pbShell("Event", pbSeg("ev-tab", [["overview", "Overview"], ["meet", "Who to meet", (open.to_meet || []).length], ["meetings", "Meetings", open.meetings.length], ["prep", "Prep", open.prep.length]], tab),
-      `<div class="ev-head">${evTile(open)}<h2 class="pb-ptitle">${esc(open.name)}</h2></div>${body}`);
+      `<div class="ev-head">${evTile(open)}<div class="ev-hm"><h2 class="pb-ptitle">${esc(open.name)}</h2>${evStatus(open)}</div></div>${body}`);
   }
   // Events opens like the other sections (sir, 30 Nov): Upcoming, Booked and Done as cards, then what needs your OK.
   const sub = subOf();
@@ -4166,6 +4170,7 @@ async function act(el) {
     case "idea-remove": await run(async () => { S.pb = await api(`/api/playbook/notes/${d.id}/remove`, { method: "POST", body: "{}" }); }, null).catch(() => {}); return;
     case "idea-add": S.pbChat = true; pbDock(); $("pb-in").value = "Post idea: "; $("pb-in").focus(); return;
     case "ev-open": S.evOpen = Number(d.id); S.evTab = "overview"; S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
+    case "ev-stat-menu": S.evStatMenu = S.evStatMenu === S.evOpen ? null : S.evOpen; render(); return;
     case "ev-go": S.page = "service"; S.view = "events"; S.sub = null; S.menu = false; S.evOpen = Number(d.id); S.evTab = "prep"; S.pbForm = null; window.scrollTo({ top: 0 }); render(); return;
     case "ev-tab": S.evTab = d.tab; S.pbForm = null; render(); return;
     case "ev-search": await run(async () => { S.pb = await api("/api/playbook/events/search", { method: "POST" }); }, null).catch(() => {}); return;
@@ -4176,6 +4181,7 @@ async function act(el) {
     }
     case "ev-status": case "ev-meet": case "ev-prep": {
       const ev = (S.pb?.events || []).find((e) => e.id === S.evOpen); if (!ev) return;
+      if (d.act === "ev-status") S.evStatMenu = null;
       const states = ["Asked", "Confirmed", "Held", "Followed up", "Cancelled"];
       const body = d.act === "ev-status" ? { status: d.status } : d.act === "ev-prep" ? { prep_done: Number(d.i) } : { meeting_state: [Number(d.i), states[(states.indexOf(ev.meetings[Number(d.i)][4]) + 1) % states.length]] };
       await run(async () => { S.pb = await api(`/api/playbook/events/${ev.id}`, { method: "POST", body: JSON.stringify(body) }); }, null).catch(() => {});
@@ -4777,3 +4783,5 @@ document.addEventListener("paste", (e) => {
   if (files.length) { e.preventDefault(); pbAddFiles(files); }
 });
 document.addEventListener("click", (e) => { if (e.target.closest("#pb-mic")) { e.preventDefault(); pbListen(); } });
+// The status list closes on a tap anywhere else.
+document.addEventListener("click", (e) => { if (S.evStatMenu && !e.target.closest(".ev-stat-w")) { S.evStatMenu = null; render(); } });
