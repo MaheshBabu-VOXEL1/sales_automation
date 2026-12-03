@@ -219,7 +219,7 @@ def run(db, statement: str, values: tuple = ()):
             # With no values psycopg does not look for placeholders, so a literal % (LIKE 'x%') cannot break the
             # statement (sir, 1 Dec: a bare % in one update stopped the whole app from starting).
             return db.execute(statement)
-        statement = statement.replace("?", "%s")
+        statement = statement.replace("%", "%%").replace("?", "%s")  # a literal % (LIKE 'brief:%') stays literal
     return db.execute(statement, values)
 
 

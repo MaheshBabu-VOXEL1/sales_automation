@@ -116,6 +116,17 @@ class AutonomyTest(unittest.TestCase):
         self.assertEqual([r["email"] for r in rows], ["ravi@oldco.com", "anita@oldco.com"])
         self.assertTrue(rows[0]["body"].startswith("Hi Ravi,") and rows[1]["body"].startswith("Hi Anita,"))
 
+    def test_a_literal_percent_with_values_reaches_postgres_escaped(self):
+        seen = []
+        class Db:
+            def execute(self, statement, values=()):
+                seen.append((statement, values))
+        with patch.object(server, "DATABASE_URL", "postgres://x"):
+            server.run(Db(), "SELECT name FROM pb_ticks WHERE name LIKE 'brief:%' AND last>?", ("2026",))
+            server.run(Db(), "SELECT 1 WHERE x LIKE 'a%'")
+        self.assertEqual(seen[0], ("SELECT name FROM pb_ticks WHERE name LIKE 'brief:%%' AND last>%s", ("2026",)))
+        self.assertEqual(seen[1][0], "SELECT 1 WHERE x LIKE 'a%'")
+
     def test_every_recipient_gets_their_own_clock(self):
         self.assertEqual(playbook.zone_for("USA", "Los Angeles"), "America/Los_Angeles")
         self.assertEqual(playbook.zone_for("United States", "Boston"), "America/New_York")
