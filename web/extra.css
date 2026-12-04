@@ -1,6 +1,6 @@
 /* Growth Engine additions on top of the reference stylesheet (style.css). Colours come from its tokens so dark mode follows. */
 body.busy { cursor: progress; }
-body.busy .btn, body.busy .fchip { pointer-events: none; opacity: .7; }
+body.busy .btn, body.busy .fchip { opacity: .7; }
 .strong { font-weight: 600; }
 .title-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }

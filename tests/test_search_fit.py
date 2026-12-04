@@ -53,8 +53,10 @@ class SearchFitTest(unittest.TestCase):
 
     def test_brave_is_the_5_dollar_plan_spread_over_the_month(self):
         import os
-        with patch.dict(os.environ, {"VOXEL1_MONTHLY_BRAVE_REQUESTS": "50000"}):
-            self.assertEqual(real_server.budget_limits()["brave"], 1000)
+        with patch.dict(os.environ, {"VOXEL1_MONTHLY_BRAVE_REQUESTS": "300"}):
+            self.assertEqual(real_server.budget_limits()["brave"], 1000)   # never below the plan
+        with patch.dict(os.environ, {"VOXEL1_MONTHLY_BRAVE_REQUESTS": "1800"}):
+            self.assertEqual(real_server.budget_limits()["brave"], 1800)   # raised on purpose (an old key's requests are counted too)
 
         class Brave(FakeServer):
             def budget_status(self, db, estimate):

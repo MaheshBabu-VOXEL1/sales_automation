@@ -712,7 +712,12 @@ def draft_first_emails(server, limit=3):
             # Only an address Apollo has confirmed, at the person's own company (lead_check; sir, 29 Nov: low bounces).
             leads = [l for l in leads if l.get("email_check") == "verified"]
         day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
-        leads = [l for l in leads if l["id"] not in tried or (tried[l["id"]]["state"] == "failed" and tried[l["id"]]["at"] < day_ago)]
+        # A draft the record says was written but whose email is gone (and no outreach item exists, see the query) is written
+        # again, once a day at most, like a failed one (B2's Mace: the record pointed at an email that no longer existed).
+        items = {r["id"] for r in server.run(db, "SELECT id FROM growth_items").fetchall()}
+        leads = [l for l in leads if l["id"] not in tried or (
+            (tried[l["id"]]["state"] == "failed" or (tried[l["id"]]["state"] == "drafted" and tried[l["id"]]["item_id"] not in items))
+            and tried[l["id"]]["at"] < day_ago)]
         rows = playbook._play_rows(db, server.run)
         lists = lead_lists(db, server.run, leads, rows, set(playbook.choosing(db, server.run))) if leads else {}
         plays = {p["code"]: p for p in _plays_raw(db, server.run)}

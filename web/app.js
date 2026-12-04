@@ -131,10 +131,20 @@ function notice(text, error = false) {
   noticeTimer = setTimeout(() => { box.hidden = true; }, error ? 9000 : 5000);
 }
 
-async function run(task, success) {
-  if (S.busy) return;
-  S.busy = true;
+// Actions run one after another: a click made while another action is running waits its turn instead of being ignored
+// (sir, 3 Dec: "if I click this, that won't come").
+let runQueue = Promise.resolve();
+let runsWaiting = 0;
+function run(task, success) {
+  runsWaiting++;
   document.body.classList.add("busy");
+  const turn = runQueue.then(() => runNow(task, success));
+  runQueue = turn.catch(() => {}).finally(() => { if (!--runsWaiting) document.body.classList.remove("busy"); });
+  return turn;
+}
+
+async function runNow(task, success) {
+  S.busy = true;
   try {
     const result = await task();
     await load();
@@ -147,7 +157,6 @@ async function run(task, success) {
     throw error;
   } finally {
     S.busy = false;
-    document.body.classList.remove("busy");
   }
 }
 
@@ -4526,7 +4535,8 @@ document.addEventListener("click", (e) => {
   const el = e.target.closest("button, tr.click, .lead-card");
   if (!el || el.disabled || el.closest("form") && el.type === "submit") return;
   if (el.matches("tr.click, .lead-card") && e.target.closest("a, button, select, input, label, details")) return;
-  if (el.dataset.busy && S.busy) return;
+  if (Date.now() - (el._clickedAt || 0) < 1500) return;  // a double tap is one action
+  el._clickedAt = Date.now();
   const done = el.dataset.busy ? busyButton(el) : () => {};
   act(el).catch((error) => notice(error.message, true)).finally(done);
 });
@@ -4774,7 +4784,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => re
 // Refresh read-only dashboard data without replacing an open form or lead edits.
 let refreshingDashboard = false;
 function canRefreshDashboard() {
-  return Boolean(S.growth && !S.busy && !document.hidden && S.page === "service" && !S.lead
+  return Boolean(S.growth && !S.busy && !runsWaiting && !document.hidden && S.page === "service" && !S.lead
     && !document.querySelector("dialog[open]")
     && !document.activeElement?.matches("input, textarea, select, [contenteditable=true]"));
 }

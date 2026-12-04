@@ -440,7 +440,9 @@ def budget_limits() -> dict:
     if limits.get("gemini"):
         limits["gemini"] = max(limits["gemini"], GEMINI_FLOOR)
     if limits.get("brave"):
-        limits["brave"] = BRAVE_PLAN
+        # A floor like Apollo and Gemini, not a fixed number: the set limit may be higher while the app also counts an old key's
+        # requests (sir, 3 Dec: 885 counted, about 115 really used on the new key). Set it back to 1000 next month.
+        limits["brave"] = max(limits["brave"], BRAVE_PLAN)
     if limits.get("searches"):
         # Each play search is several company searches (one per named account and step); 40 a month ran out on the 2nd
         # (sir, 3 Dec). The spend is held by Apollo's requests, spread over the month; this only stops a runaway loop.
@@ -1150,7 +1152,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(404, {"error": "Image not found."})
             self.send_response(200)
             self.send_header("Content-Type", mime)
-            self.send_header("Cache-Control", "private, no-store")
+            # The address carries the post's revision (?r=N), so a changed image has a new address: kept by the browser
+            # instead of downloaded again on every redraw (sir, 3 Dec: clicks ignored while pictures reloaded).
+            self.send_header("Cache-Control", "private, max-age=31536000, immutable" if "r=" in urllib.parse.urlparse(self.path).query else "private, no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()

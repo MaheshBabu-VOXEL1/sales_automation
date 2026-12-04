@@ -27,6 +27,13 @@ def fake_providers(url, _header, _key, params):
     return {"people": [{"id": "p1", "first_name": "Alex", "last_name": "Shah", "title": "BIM Manager"}]}
 
 
+class BraveLimitTest(unittest.TestCase):
+    def test_brave_limit_can_be_raised_but_never_below_the_plan(self):
+        for set_to, expected in (("1800", 1800), ("200", server.BRAVE_PLAN), ("", 0)):
+            with patch.dict(os.environ, {"VOXEL1_MONTHLY_BRAVE_REQUESTS": set_to}):
+                self.assertEqual(server.budget_limits()["brave"], expected)
+
+
 class BudgetTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

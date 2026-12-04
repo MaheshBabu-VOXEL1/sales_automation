@@ -229,6 +229,11 @@ class PlayEngineTest(unittest.TestCase):
         self.assertIn("Free POC on box culverts", seen[0]["guidance"])
         with closing(server.connect()) as db:
             self.assertEqual(play_engine.first_drafts(db, server.run)[str(lead["id"])]["state"], "drafted")
+        # The email the record points at is gone: a day later it is written again.
+        with closing(server.connect()) as db, db:
+            server.run(db, "UPDATE pb_first_draft SET at=? WHERE lead_id=?", ("2020-01-01T00:00:00+00:00", lead["id"]))
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "g"}), patch.object(server, "ai_draft_lead", draft):
+            self.assertEqual(play_engine.draft_first_emails(server), 1)
 
     def test_a_plays_list_matches_the_leads_tabs(self):
         # Sir, 1 Dec: "some leads show up under a specific play which are not visible in the main lead section".
