@@ -18,6 +18,11 @@ def step_failed(db, run, name, exc):
     run(db, "INSERT INTO pb_ticks (name, last) VALUES (?, ?)", ("err:" + name, stamp() + " " + text))
 
 
+def step_ok(db, run, name):
+    """The step ran again without failing: its old error leaves the status, so it shows only what is broken now."""
+    run(db, "DELETE FROM pb_ticks WHERE name=?", ("err:" + name,))
+
+
 def status(connect, run):
     """connect: each read on its own connection, so one failed read (a missing table on Postgres) cannot stop the rest."""
     from contextlib import closing

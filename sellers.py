@@ -413,7 +413,11 @@ def read_inboxes(server, ask=None, fetch=None):
                 messages = data.get("value", [])
         except Exception as exc:
             logging.warning("Could not read %s's inbox: %s", s["name"], type(exc).__name__)
+            with closing(server.connect()) as db, db:
+                __import__("ops_status").step_failed(db, server.run, "inbox:" + s["name"], exc)  # replies are not being read: shown on the status
             continue
+        with closing(server.connect()) as db, db:
+            __import__("ops_status").step_ok(db, server.run, "inbox:" + s["name"])
         newest = since
         for m in messages:
             received = str(m.get("receivedDateTime") or "").replace("Z", "+00:00")

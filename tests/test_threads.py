@@ -129,6 +129,42 @@ class ThreadsTest(unittest.TestCase):
             self.assertEqual(play_engine.draft_followups(server), 1)
         self.assertEqual(asked, ["Follow-up"])
 
+    def test_a_follow_up_that_cannot_be_written_is_not_asked_for_every_minute(self):
+        item = self.email("First contact", "Steel on your next package")
+        old = (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()
+        self.sql("UPDATE growth_items SET state='done', updated_at=? WHERE id=?", (old, item["id"]))
+        asked = []
+
+        def fails(svc, lid, p):
+            asked.append(lid)
+            raise ValueError("Gemini returned nothing usable")
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), patch.object(server, "ai_draft_lead", fails):
+            self.assertEqual(play_engine.draft_followups(server), 0)
+            self.assertEqual(play_engine.draft_followups(server), 0)  # the next minute: not asked again
+        self.assertEqual(asked, [self.lead["id"]])
+        self.sql("UPDATE pb_ticks SET last=? WHERE name LIKE 'followup:%'", (old,))  # six hours later it is tried again
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "k"}), patch.object(server, "ai_draft_lead", lambda svc, lid, p: {"id": 1}):
+            self.assertEqual(play_engine.draft_followups(server), 1)
+
+    def test_a_mailbox_that_cannot_be_read_shows_on_the_status_until_it_reads_again(self):
+        import ops_status
+
+        def broken(s, since):
+            raise OSError("Graph answered 403")
+        sellers.read_inboxes(server, fetch=broken)
+        errors = ops_status.status(server.connect, server.run)["step_errors"]
+        self.assertIn("403", errors["inbox:Mirah Sen"])
+        sellers.read_inboxes(server, fetch=lambda s, since: [])
+        self.assertNotIn("inbox:Mirah Sen", ops_status.status(server.connect, server.run)["step_errors"])
+
+    def test_an_old_step_error_clears_once_the_step_runs_again(self):
+        import ops_status
+        with closing(server.connect()) as db, db:
+            ops_status.step_failed(db, server.run, "play_briefs", ValueError("old trouble"))
+        with patch.object(server.playbook, "scan_linkedin", lambda db, run: 0), patch.object(server.playbook, "weekly_tick", lambda *a, **k: 0):
+            server._playbook_tick()
+        self.assertNotIn("play_briefs", ops_status.status(server.connect, server.run)["step_errors"])
+
     def test_a_lead_emailed_today_with_a_profile_joins_linkedin_to_connect(self):
         import playbook
         self.sql("UPDATE leads SET contact_linkedin='https://www.linkedin.com/in/sreddy' WHERE id=?", (self.lead["id"],))

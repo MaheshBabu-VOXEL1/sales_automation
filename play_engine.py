@@ -666,7 +666,10 @@ def search_next(server, now=None):
                 return None
             server.run(db, "DELETE FROM pb_ticks WHERE name='search_next'")
             server.run(db, "INSERT INTO pb_ticks (name, last) VALUES ('search_next', ?)", (now.isoformat(),))
-        return search_play(server, due[0], r["each_of"].get(due[0], r["each"]))
+        result = search_play(server, due[0], r["each_of"].get(due[0], r["each"]))
+        with closing(server.connect()) as db, db:
+            __import__("ops_status").step_ok(db, server.run, "search:" + due[0])
+        return result
     except Exception as exc:
         logging.warning("Automatic search for %s stopped: %s", due[0], exc)
         try:
@@ -773,12 +776,22 @@ def draft_followups(server, limit=3):
                 AND EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.channel='Email' AND g.label=? AND g.state='done' AND g.updated_at<=?)
                 AND NOT EXISTS (SELECT 1 FROM growth_items g WHERE g.lead_id=l.id AND g.kind='outreach' AND g.label=?)
                 AND NOT EXISTS (SELECT 1 FROM pb_replies r WHERE r.lead_id=l.id)""", (after, since, purpose)).fetchall()]
+        # One try per person every 6 hours: a follow-up that cannot be written is not asked for again every minute,
+        # and the people after it get theirs.
+        retry = (now - timedelta(hours=6)).isoformat()
+        tried = {r["name"] for r in server.run(db, "SELECT name FROM pb_ticks WHERE name LIKE ? AND last>?", ("followup:%", retry)).fetchall()}
+    rows = [l for l in rows if f"followup:{l['id']}:{l['purpose']}" not in tried]
     done = 0
     for l in rows[:limit]:
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO pb_ticks (name, last) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET last=excluded.last",
+                       (f"followup:{l['id']}:{l['purpose']}", now.isoformat()))
         try:
             server.ai_draft_lead(l["service"], l["id"], {"purpose": l["purpose"]})
             done += 1
-        except Exception:
+        except Exception as exc:
+            if type(exc).__name__ == "BudgetBlocked":
+                raise  # out of Gemini: shown on the status, tried again next round
             continue
     return done
 
