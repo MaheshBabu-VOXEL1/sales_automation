@@ -22,6 +22,35 @@ class AutonomyTest(unittest.TestCase):
             p.start()
         server.init_db()
 
+    def test_an_event_listed_twice_is_kept_once(self):
+        import events_agent
+        self.assertTrue(events_agent.same_event("Totally Concrete (Riyadh Con", "2027-05-24", "Totally Concrete Saudi Arabia 2027", "2027-05-24"))
+        self.assertTrue(events_agent.same_event("MEP Innovation Conference", "2027-01-25", "2027 MEP Innovation Conference", "2027-01-25"))
+        self.assertFalse(events_agent.same_event("Totally Concrete", "2027-05-24", "Totally Concrete", "2027-06-01"))  # another date
+        self.assertFalse(events_agent.same_event("India Prefab Expo", "2027-02-11", "Construct India", "2027-02-11"))  # another event
+        with closing(server.connect()) as db, db:
+            for name, status, meetings in (("Totally Concrete Saudi Arabia 2027", "planned", "[]"), ("Totally Concrete 2027 Saudi", "shortlist", "[]"),
+                                           ("Totally Concrete (Riyadh)", "planned", '[["Mon", "Acme", "", "R1", "Asked"]]'), ("Other Expo", "planned", "[]")):
+                server.run(db, "INSERT INTO pb_events (name, status, plays, starts_on, ends_on, meetings_json, created_at, updated_at) VALUES (?, ?, 'R1', ?, ?, ?, 'x', 'x')",
+                           (name, status, "2027-05-24" if "Concrete" in name else "2027-05-24", "2027-05-24", meetings))
+            self.assertEqual(events_agent.merge_duplicates(db, server.run), 1)  # the one with a meeting written on it is kept too
+            names = [r["name"] for r in server.run(db, "SELECT name FROM pb_events ORDER BY id").fetchall()]
+        self.assertEqual(names, ["Totally Concrete 2027 Saudi", "Totally Concrete (Riyadh)", "Other Expo"])
+
+    def test_a_failed_event_search_is_tried_again_in_hours_not_a_week(self):
+        import events_agent
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        search = lambda q: {"web": {"results": [{"title": "t", "description": "d", "url": "https://x.example"}]}}
+
+        def broken(text):
+            raise RuntimeError("Gemini down")
+        with self.assertRaises(RuntimeError):
+            events_agent.find(server, search=search, ask=broken, now=now)
+        self.assertEqual(events_agent.find(server, search=search, ask=lambda t: {"events": []}, now=now + timedelta(hours=7)), 0)
+        with closing(server.connect()) as db:
+            self.assertEqual(events_agent.status(db, server.run)["result"], "Nothing new")  # it ran again after 7 hours
+
     def tearDown(self):
         for p in reversed(self.patches):
             p.stop()
@@ -111,6 +140,42 @@ class AutonomyTest(unittest.TestCase):
         said = {"starts": "2027-05-12", "ends": "2027-05-14", "website": "https://expo.example", "register": "https://made-up.example/r", "time": "10:00 IST"}
         f = playbook.event_facts("Expo", search=lambda q: found, ask=lambda p: said)
         self.assertEqual((f["website"], f["register"], f["time"]), ("https://expo.example", "", "10:00 IST"))
+
+    def test_apollo_finds_a_contact_for_a_client_with_none(self):
+        import datetime as dt
+        with closing(server.connect()) as db, db:
+            server.run(db, "DELETE FROM pb_clients")
+            for name, country in (("JLL", "Saudi Arabia"), ("AECOM", "Miami, USA"), ("Has Mail Co", "India")):
+                playbook.add_client(db, server.run, {"name": name, "service": "bim", "country": country, "email": "a@b.com" if name == "Has Mail Co" else ""})
+        asked = []
+
+        def discover(icp, service, meter):
+            asked.append((icp["lookup_name"], icp["countries"], icp["no_reveal"]))
+            if icp["lookup_name"] == "JLL" and icp["countries"]:
+                return {"companies": []}  # nothing in Saudi Arabia: asked again anywhere
+            if icp["lookup_name"] == "JLL":
+                return {"companies": [{"company": "JLL", "contact_name": "Sara Ali", "email": "sara@jll.com", "contact_linkedin": "https://www.linkedin.com/in/sara"}]}
+            return {"companies": [{"company": "AECOM Tishman", "contact_name": "", "email": "", "contact_linkedin": ""}]}  # nobody to reach
+
+        now = dt.datetime(2026, 12, 4, tzinfo=dt.timezone.utc)
+        limits = patch.dict(os.environ, {"VOXEL1_MONTHLY_SEARCH_LIMIT": "100", "VOXEL1_MONTHLY_APOLLO_REQUESTS": "2500"})
+        limits.start()
+        self.addCleanup(limits.stop)
+        self.assertEqual(playbook.find_client_contacts(server, now=now, discover=discover), 1)
+        self.assertEqual(asked, [("JLL", ["Saudi Arabia"], True), ("JLL", [], True), ("AECOM", ["Miami, USA"], True)])  # the client with an email is not looked up
+        with closing(server.connect()) as db:
+            jll = dict(server.run(db, "SELECT * FROM pb_clients WHERE name='JLL'").fetchone())
+            runs = server.run(db, "SELECT COUNT(*) AS n FROM search_runs").fetchone()["n"]
+        self.assertEqual((jll["contact"], jll["email"], jll["linkedin"]), ("Sara Ali", "sara@jll.com", "https://www.linkedin.com/in/sara"))
+        self.assertEqual(playbook.client_channel(jll), "Email")
+        self.assertEqual(runs, 3)  # every lookup counted against the Apollo budget
+        self.assertEqual(playbook.find_client_contacts(server, now=now + dt.timedelta(hours=1), discover=discover), 0)  # once a day
+        asked.clear()
+        playbook.find_client_contacts(server, now=now + dt.timedelta(days=2), discover=discover)
+        self.assertEqual(asked, [])  # AECOM had nobody: not asked again for 30 days
+        playbook.find_client_contacts(server, now=now + dt.timedelta(days=31), discover=discover)
+        self.assertEqual([a[0] for a in asked], ["AECOM"])
+        self.assertFalse(playbook._same_company("My Home", "Home Depot"))
 
     def test_previous_clients_get_weekly_news_at_every_contact(self):
         with closing(server.connect()) as db, db:

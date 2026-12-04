@@ -408,7 +408,7 @@ def discover(icp, service, meter=None, skip_ids=(), start_page=1, want=None, sav
     found = []
     warnings = []
     enrich = os.environ.get("APOLLO_ENRICH_DETAILS") == "1"
-    reveal, revealed = reveal_settings(), [0]
+    reveal, revealed = (None if icp.get("no_reveal") else reveal_settings()), [0]  # a client's lookup has no lead for the phone to land on
     lookups, max_lookups = [0], (DAILY_LOOKUPS_PER_LEAD * want if want else CONTACT_LOOKUPS)
     gemini_key = os.environ.get("GEMINI_API_KEY", "")
     gemini_model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)

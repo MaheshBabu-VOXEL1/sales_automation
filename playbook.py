@@ -1519,7 +1519,9 @@ def fill_event_dates(server):
             return 0
         server.run(db, "DELETE FROM pb_ticks WHERE name='event_dates'")
         server.run(db, "INSERT INTO pb_ticks (name, last) VALUES ('event_dates', ?)", (today,))
-        todo = [dict(r) for r in server.run(db, "SELECT id, name FROM pb_events WHERE status='planned' AND COALESCE(starts_on, '')='' ORDER BY id LIMIT 3").fetchall()]
+        import events_agent
+        events_agent.merge_duplicates(db, server.run)  # an event listed twice is kept once (sir, 3 Dec)
+        todo = [dict(r) for r in server.run(db, "SELECT id, name FROM pb_events WHERE status IN ('planned', 'shortlist', 'booked') AND COALESCE(starts_on, '')='' ORDER BY id LIMIT 3").fetchall()]
     done = 0
     for e in todo:
         try:
@@ -1620,6 +1622,62 @@ def save_client(db, run, client_id, payload):
     run(db, "UPDATE pb_clients SET contact=CASE WHEN ?<>'' THEN ? ELSE contact END, email=?, phone=?, linkedin=? WHERE id=?",
         (contact, contact, email, phone, linkedin, client_id))
     return snapshot(db, run)
+
+
+def _same_company(ours, theirs):
+    a, b = (re.sub(r"[^a-z0-9]+", " ", str(x).casefold()).strip() for x in (ours, theirs))
+    return bool(a and b) and (f" {a} " in f" {b} " or f" {b} " in f" {a} ")
+
+
+def find_client_contacts(server, limit=3, now=None, discover=None):
+    """A client with no email, phone or LinkedIn: Apollo looks the company up by name (in its country first, then
+    anywhere) and saves the person's verified work email and LinkedIn. Up to `limit` clients a day; a client where
+    nobody was found is asked again after 30 days."""
+    import datetime as _dt
+    import provider_search
+    if discover is None:
+        if not (os.environ.get("APOLLO_API_KEY") and os.environ.get("BRAVE_SEARCH_API_KEY")):
+            return 0
+        discover = provider_search.discover
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    with server.connect() as db:
+        tick = server.run(db, "SELECT last FROM pb_ticks WHERE name='client_lookup'").fetchone()
+        if tick and (now - _dt.datetime.fromisoformat(tick["last"])).total_seconds() < 20 * 3600:
+            return 0
+        server.run(db, "INSERT INTO pb_ticks (name, last) VALUES ('client_lookup', ?) ON CONFLICT(name) DO UPDATE SET last=excluded.last", (now.isoformat(),))
+        clients = [dict(r) for r in server.run(db, "SELECT * FROM pb_clients ORDER BY id").fetchall()]
+        tried = {r["name"]: r["last"] for r in server.run(db, "SELECT name, last FROM pb_ticks WHERE name LIKE ?", ("client_lookup:%",)).fetchall()}
+    found_count = 0
+    for c in [c for c in clients if not client_channel(c) and not client_contacts(c)]:
+        if limit <= 0:
+            break
+        key = f"client_lookup:{c['id']}"
+        if key in tried and (now - _dt.datetime.fromisoformat(tried[key])).days < 30:
+            continue
+        limit -= 1
+        with server.connect() as db:
+            server.run(db, "INSERT INTO pb_ticks (name, last) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET last=excluded.last", (key, now.isoformat()))
+        person = None
+        for countries in ([c["country"]], []) if c.get("country") else ([],):
+            run_id, allowance = server.reserve_search(c["service"], {"apollo": 3, "brave": 0, "gemini": 0})
+            meter = provider_search.Meter(allowance)
+            try:
+                result = discover({"countries": countries, "lookup_name": c["name"], "no_reveal": True}, c["service"], meter)
+            except Exception as exc:
+                server.finish_search(run_id, meter, str(exc)[:300] or type(exc).__name__)
+                raise
+            server.finish_search(run_id, meter)
+            company = next((x for x in result.get("companies", []) if _same_company(c["name"], x.get("company"))), None)
+            if company:
+                person = company if company.get("email") or company.get("contact_linkedin") else None
+                break
+        if person:
+            with server.connect() as db:
+                server.run(db, "UPDATE pb_clients SET contact=CASE WHEN COALESCE(contact, '')='' THEN ? ELSE contact END, email=?, linkedin=? "
+                               "WHERE id=? AND COALESCE(email, '')='' AND COALESCE(phone, '')='' AND COALESCE(linkedin, '')=''",
+                           (person.get("contact_name") or "", person.get("email") or "", person.get("contact_linkedin") or "", c["id"]))
+            found_count += 1
+    return found_count
 
 
 def _update_template(client, stats, note):

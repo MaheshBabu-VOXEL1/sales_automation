@@ -49,6 +49,49 @@ def _queries(db, run):
     return out[:QUERIES - len(online)] + online
 
 
+_FILLER = {"the", "of", "and", "expo", "show", "conference", "summit", "exhibition", "forum", "annual", "international", "global", "event"}
+_RANK = {"booked": 0, "done": 1, "shortlist": 2, "budget": 3, "planned": 4, "suggested": 5, "skipped": 6}
+
+
+def _words(name):
+    """The words of an event's name that say which event it is (no year, no 'conference')."""
+    return {w for w in re.findall(r"[a-z]+", str(name).lower()) if w not in _FILLER and len(w) > 1}
+
+
+def same_event(name_a, starts_a, name_b, starts_b):
+    """The same event listed twice (sir, 3 Dec: Totally Concrete three times): the same first day, and the same name or two
+    or more of the same words in the name."""
+    if not starts_a or starts_a != starts_b:
+        return False
+    a, b = _words(name_a), _words(name_b)
+    return bool(a and b) and (a <= b or b <= a or len(a & b) >= 2)
+
+
+def merge_duplicates(db, run):
+    """Events listed twice are kept once: the one furthest along (booked, then shortlisted, ...), the others removed when
+    nothing was written on them (no meetings, no prep). The plays of the removed ones are added to the kept one."""
+    rows = [dict(r) for r in run(db, "SELECT id, name, status, plays, starts_on, meetings_json, prep_json FROM pb_events ORDER BY id").fetchall()]
+    gone = set()
+    for r in rows:
+        if r["id"] in gone or not r["starts_on"]:
+            continue
+        group = [r] + [o for o in rows if o["id"] > r["id"] and o["id"] not in gone and same_event(r["name"], r["starts_on"], o["name"], o["starts_on"])]
+        if len(group) < 2:
+            continue
+        group.sort(key=lambda e: (_RANK.get(e["status"], 9), e["id"]))
+        keep = group[0]
+        plays = [c.strip() for c in re.split(r"[·,\s]+", str(keep["plays"])) if c.strip()]
+        for other in group[1:]:
+            if other["status"] in ("booked", "done") or other["meetings_json"] not in ("", "[]") or other["prep_json"] not in ("", "[]"):
+                continue
+            plays += [c.strip() for c in re.split(r"[·,\s]+", str(other["plays"])) if c.strip() and c.strip() not in plays]
+            run(db, "DELETE FROM pb_events WHERE id=?", (other["id"],))
+            gone.add(other["id"])
+        if gone:
+            run(db, "UPDATE pb_events SET plays=? WHERE id=?", (" · ".join(plays)[:60], keep["id"]))
+    return len(gone)
+
+
 def find(server, search=None, ask=None, now=None):
     """Once a week: new suggested events from web searches, for the running plays."""
     import provider_search
@@ -72,6 +115,7 @@ def find(server, search=None, ask=None, now=None):
                 _result(db, server.run, "Waiting for Gemini allowance")
                 return 0
         known = {re.sub(r"\W+", "", str(r["name"]).lower()) for r in server.run(db, "SELECT name FROM pb_events").fetchall()}
+        listed = [(r["name"], r["starts_on"]) for r in server.run(db, "SELECT name, starts_on FROM pb_events").fetchall()]
     today, until = now.date().isoformat(), (now + timedelta(days=AHEAD_DAYS)).date().isoformat()
     added, meter, run_id = 0, provider_search.Meter(), None
     if search is None and hasattr(server, "reserve_search"):
@@ -79,7 +123,14 @@ def find(server, search=None, ask=None, now=None):
         run_id, allowance = server.reserve_search("event_finder", {"apollo": 0, "brave": len(queries), "gemini": 0})
         meter = provider_search.Meter(allowance)
     try:
-        added = _search(server, queries, search, ask, key, meter, known, today, until)
+        added = _search(server, queries, search, ask, key, meter, known, today, until, listed)
+    except Exception:
+        # A failed round is tried again in about 6 hours, not after a week (the weekly mark was set before the work began).
+        with server.connect() as db:
+            server.run(db, "DELETE FROM pb_ticks WHERE name='event_finder'")
+            server.run(db, "INSERT INTO pb_ticks (name, last) VALUES ('event_finder', ?)", ((now - timedelta(days=7) + timedelta(hours=6)).isoformat(),))
+            _result(db, server.run, "Search failed, trying again later")
+        raise
     finally:
         if run_id is not None:
             server.finish_search(run_id, meter)
@@ -88,7 +139,7 @@ def find(server, search=None, ask=None, now=None):
     return added
 
 
-def _search(server, queries, search, ask, key, meter, known, today, until):
+def _search(server, queries, search, ask, key, meter, known, today, until, listed=None):
     import playbook
     import provider_search
     added = 0
@@ -132,7 +183,9 @@ def _search(server, queries, search, ask, key, meter, known, today, until):
             if not hit:
                 continue
             norm = re.sub(r"\W+", "", name.lower())
-            if not name or norm in known or not (today <= starts <= until) or added >= PER_WEEK or (online and re.search(r"webinar|podcast|demo|ask me anything", name, re.I)):
+            if listed is None:
+                listed = []
+            if not name or norm in known or any(same_event(name, starts, n, d) for n, d in listed) or not (today <= starts <= until) or added >= PER_WEEK or (online and re.search(r"webinar|podcast|demo|ask me anything", name, re.I)):
                 continue
             where = "Online" if online else ", ".join(x for x in (str(e.get("venue") or "").strip(), str(e.get("city") or "").strip(), q["country"]) if x)[:120]
             note = (str(e.get("why") or "").strip()[:200] + (f" Dates from {e['source']}" if str(e.get("source") or "").startswith("http") else "")).strip()[:1000]
@@ -143,6 +196,7 @@ def _search(server, queries, search, ask, key, meter, known, today, until):
                            (name, where, "Virtual" if online else "Trade show", " · ".join(q["plays"])[:60], note, starts, ends,
                             website, link(str(e.get("register") or "")[:300]), str(e.get("time") or "").strip()[:60], stamp(), stamp()))
             known.add(norm)
+            listed.append((name, starts))
             added += 1
     return added
 
