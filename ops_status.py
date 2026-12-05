@@ -107,7 +107,7 @@ def sending(db, run, today):
         owns = {}
         for code, sid in sellers.play_sellers(db, run).items():
             owns.setdefault(sellers.account_of(sid), []).append(code)
-        rows = {r["id"]: dict(r) for r in run(db, "SELECT * FROM sellers").fetchall()}
+        rows = {r["id"]: dict(r) for r in run(db, "SELECT * FROM pb_sellers").fetchall()}
         accts = {r["sender"] for r in run(db, "SELECT DISTINCT sender FROM outlook_queue").fetchall()} | {sellers.account_of(i) for i in rows}
         for a in sorted(accts):
             sel = rows.get(a - sellers.ACCOUNT_BASE)
