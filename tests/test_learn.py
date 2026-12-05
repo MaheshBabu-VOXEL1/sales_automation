@@ -148,7 +148,7 @@ class LearnTest(unittest.TestCase):
         self.assertEqual(s["status"], "open")
         import autonomy
         with closing(server.connect()) as db:
-            self.assertIn("R2: drop BIM Manager? · approve in the play's Recommended changes", autonomy.blockers(db, server.run))
+            self.assertIn("R2: drop BIM Manager?", autonomy.blockers(db, server.run))
         self.approve_drop()
         self.assertEqual(self.roles(), ["Site Engineer"])
         with closing(server.connect()) as db, db:

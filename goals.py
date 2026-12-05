@@ -128,4 +128,4 @@ def latest(db, run):
 def needs_you(db, run):
     """One Needs-you line per thing only a person can fix, from the newest check."""
     g = latest(db, run)
-    return [f"{code}: {i['what']} · {i.get('ask') or i['why']}" for code, r in sorted(g["plays"].items()) for i in r["issues"] if i["you"]]
+    return [f"{code}: {i['what']}" for code, r in sorted(g["plays"].items()) for i in r["issues"] if i["you"]]

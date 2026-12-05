@@ -192,8 +192,8 @@ def blockers(db, run):
     try:  # every change the weekly review suggests waits for approval (5 Dec)
         import json
         for r in run(db, "SELECT play, kind, action FROM pb_suggestions WHERE status='open' AND kind IN ('pause', 'drop_role', 'drop_country') ORDER BY id").fetchall():
-            what = "pause suggested" if r["kind"] == "pause" else f"drop {json.loads(r['action'] or '{}').get('value', '')}?"
-            out.append(f"{r['play']}: {what} · approve in the play's Recommended changes")
+            what = "pause?" if r["kind"] == "pause" else f"drop {json.loads(r['action'] or '{}').get('value', '')}?"
+            out.append(f"{r['play']}: {what}")  # two or three words (sir, 2 Dec)
     except Exception:
         pass
     return out
