@@ -12,7 +12,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 MIN_EMAILS = 30
-AUTO_KINDS = ("drop_role", "drop_country")  # safe changes the agent makes by itself; a pause stays with you
+AUTO_KINDS = ("drop_role", "drop_country")  # changes that can be undone; every change waits for your approval (5 Dec)
 JUDGE_EMAILS = 20  # emails after a change before the agent judges it
 MIN_GROUP = 5
 GOOD_REPLY = 5.0
@@ -219,7 +219,6 @@ def weekly(api):
         lead_plays = playbook.play_links(db, api.run)["lead_plays"]
         judge(db, api.run, lead_plays)
         added = refresh(db, api.run, lead_plays)
-        auto_apply(db, api.run, lead_plays)
         if row:
             api.run(db, "UPDATE pb_ticks SET last=? WHERE name='learn'", (stamp(),))
         else:
@@ -272,21 +271,11 @@ def undo(db, run, row, why=""):
     return {"status": "undone"}
 
 
-def auto_apply(db, run, lead_plays):
-    """The agent makes the safe changes itself (sir, 2 Dec: "take decisions"); a pause waits for you."""
-    done = 0
-    for r in _rows(db, run, "SELECT id, kind FROM pb_suggestions WHERE status='open' ORDER BY id"):
-        if r["kind"] in AUTO_KINDS:
-            decide(db, run, r["id"], "apply", lead_plays, by="agent")
-            done += 1
-    return done
-
-
 def judge(db, run, lead_plays):
-    """A change the agent made is judged once JUDGE_EMAILS more emails are out: replies fell, it is undone; otherwise kept."""
+    """An approved drop is judged once JUDGE_EMAILS more emails are out: replies fell, it is undone; otherwise kept."""
     results, people = plays(db, run, lead_plays)
     changed = 0
-    for s in _rows(db, run, "SELECT * FROM pb_suggestions WHERE status='applied' AND by_='agent' AND outcome=''"):
+    for s in _rows(db, run, "SELECT * FROM pb_suggestions WHERE status='applied' AND kind IN ('drop_role', 'drop_country') AND outcome=''"):
         after = [p for p in people if p["play"] == s["play"] and p["emailed"] and str(p["sent_at"]) > s["decided_at"]]
         if len(after) < JUDGE_EMAILS:
             continue

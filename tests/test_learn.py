@@ -132,21 +132,26 @@ class LearnTest(unittest.TestCase):
         with closing(server.connect()) as db:
             return play_engine.briefs(db, server.run)["R2"]["roles"]
 
-    def test_the_agent_drops_a_job_title_itself_and_a_pause_waits_for_you(self):
+    def approve_drop(self):
+        with closing(server.connect()) as db, db:
+            s = next(x for x in self.learned()["suggestions"] if x["kind"] == "drop_role")
+            learn.decide(db, server.run, s["id"], "apply", playbook.play_links(db, server.run)["lead_plays"])
+
+    def test_a_drop_waits_for_your_approval_and_can_be_undone(self):
         for k in range(20):
             self.person("Site Engineer", "positive" if k < 4 else None)
         for _ in range(15):
             self.person("BIM Manager")
         learn.weekly(server)
-        self.assertEqual(self.roles(), ["Site Engineer"])  # changed without anyone clicking
+        self.assertEqual(self.roles(), ["BIM Manager", "Site Engineer"])  # nothing changes until someone approves
         s = next(x for x in self.learned()["suggestions"] if x["kind"] == "drop_role")
-        self.assertEqual((s["status"], s["by_"]), ("applied", "agent"))
+        self.assertEqual(s["status"], "open")
+        import autonomy
+        with closing(server.connect()) as db:
+            self.assertIn("R2: drop BIM Manager? · approve in the play's Recommended changes", autonomy.blockers(db, server.run))
+        self.approve_drop()
+        self.assertEqual(self.roles(), ["Site Engineer"])
         with closing(server.connect()) as db, db:
-            server.run(db, "INSERT INTO pb_suggestions (play, key, kind, text, action, created_at) VALUES ('R2', 'pause:R2', 'pause', 'Pause R2', '{\"type\": \"pause\"}', 'x')")
-            learn.auto_apply(db, server.run, {})
-            self.assertEqual(server.run(db, "SELECT status FROM plays WHERE code='R2'").fetchone()["status"], "live")  # a pause is sir's call
-            import autonomy
-            self.assertIn("R2: pause suggested · open the play's Recommended changes", autonomy.blockers(db, server.run))
             learn.decide(db, server.run, s["id"], "undo", {})  # the Undo button
         self.assertEqual(self.roles(), ["Site Engineer", "BIM Manager"])
         self.assertEqual(next(x for x in self.learned()["suggestions"] if x["id"] == s["id"])["status"], "undone")
@@ -156,7 +161,8 @@ class LearnTest(unittest.TestCase):
             self.person("Site Engineer", "positive" if k < 4 else None)
         for _ in range(15):
             self.person("BIM Manager")
-        learn.weekly(server)  # drops BIM Manager; 11.4% replies before
+        learn.weekly(server)
+        self.approve_drop()  # drops BIM Manager; 11.4% replies before
         for _ in range(20):
             self.person("Site Engineer", days_ago=-1)  # 20 emails since, no replies
         self.week_later()
@@ -171,6 +177,7 @@ class LearnTest(unittest.TestCase):
         for _ in range(15):
             self.person("BIM Manager")
         learn.weekly(server)
+        self.approve_drop()
         for k in range(20):
             self.person("Site Engineer", "positive" if k < 5 else None, days_ago=-1)  # 25% since
         self.week_later()
