@@ -373,7 +373,7 @@ a, .linkish { color: var(--link); }
    iOS-style: system font, black ink with grey ink levels, hairlines, one blue, pastel status pills.
    Light only, like VITALS. */
 :root, :root:not([data-theme="light"]), :root[data-theme="dark"] {
-  color-scheme: light;
+  color-scheme: only light; /* phone browsers' forced dark mode stays off (sir, 5 Dec) */
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Segoe UI", Roboto, sans-serif;
   --ink: #000; --ink-2: rgba(60,60,67,.85); --ink-3: rgba(60,60,67,.6); --ink-4: rgba(60,60,67,.3);
   --hair: rgba(60,60,67,.29); --fill: rgba(118,118,128,.12); --blue: #2f6fd6;
