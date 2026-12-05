@@ -1262,7 +1262,15 @@ function pbPlay(p) {
   return `<button type="button" class="px-row pl-row" data-act="pb-play" data-code="${esc(p.code)}"><span class="px-code">${esc(p.code)}</span><span class="px-m">
     <b>${esc(p.name)}</b><span class="pl-tags"><span class="pl-tag off">${esc(p.offering)}</span><span class="pl-tag">${esc(seller)}</span></span>
     <span class="pl-nums">${[[st.leads, "Found"], [st.sent, "Emailed"], [`${st.replies || 0}${rate}`, "Replies"], [st.meetings, "Meetings"]].map(([n, l]) => `<span><b>${n}</b><small>${l}</small></span>`).join("")}</span>
-    ${pill || when ? `<span class="pl-foot">${pill}${when ? `<small>${esc(when)}</small>` : ""}</span>` : ""}</span><span class="px-chev">›</span></button>`;
+    ${pill || when ? `<span class="pl-foot">${pill}${when ? `<small>${esc(when)}</small>` : ""}</span>` : ""}${pxGoalLine(p.code)}</span><span class="px-chev">›</span></button>`;
+}
+// The daily goal check (sir, 5 Dec): yesterday against the play's goals, why it fell short and what is being done.
+function pxGoalLine(code) {
+  const g = S.pb?.goals, r = g?.plays?.[code];
+  if (!r) return "";
+  const day = pxDay(g.day), i = r.issues[0];
+  return i ? `<span class="pl-check warn"><small><b>${esc(day)}: ${esc(i.what)}</b> · ${esc(i.fix || i.ask || i.why)}${r.issues.length > 1 ? ` · +${r.issues.length - 1} more` : ""}</small></span>`
+    : `<span class="pl-check ok"><small>${esc(day)}: on track · found ${r.found} of ${r.found_goal}</small></span>`;
 }
 function pxChart(st) {
   const weeks = st.weeks || [], tot = weeks.map((w) => w.search + w.post + w.account + w.other), max = Math.max(4, ...tot);
@@ -2125,7 +2133,10 @@ const LN_VERDICT = { working: ["Working", "ok"], below: ["Below target", "warn"]
 const lnPill = (r) => { const [t, c] = LN_VERDICT[r.verdict] || LN_VERDICT.early; return `<span class="ln-pill ${c}">${t}</span>`; };
 function lnSugg(x, names) {
   const btns = x.status === "open" ? `<div class="ln-btns"><button type="button" class="ln-btn pri" data-act="ln-sugg" data-id="${x.id}" data-op="apply" data-busy="…">${x.action === "note" ? "Done" : x.action === "pause" ? "Pause the play" : "Change the play"}</button><button type="button" class="ln-btn" data-act="ln-sugg" data-id="${x.id}" data-op="ignore" data-busy="…">Ignore</button></div>`
-    : `<p class="ln-since">${x.action === "note" ? "Done" : "Applied"} ${esc(pxDm(x.decided_at))} · before: ${x.before ?? "–"}% reply${x.after_sent ? ` · since: ${x.after}% from ${x.after_sent} ${x.after_sent === 1 ? "email" : "emails"}` : " · no emails sent since yet"}</p>`;
+    : x.status === "undone" ? `<p class="ln-since">${esc(x.outcome || "Undone")}</p>`
+    : `<p class="ln-since">${x.action === "note" ? "Done" : x.by_ === "agent" ? "Changed by the agent" : "Applied"} ${esc(pxDm(x.decided_at))} · before: ${x.before ?? "–"}% reply${x.after_sent ? ` · since: ${x.after}% from ${x.after_sent} ${x.after_sent === 1 ? "email" : "emails"}` : " · no emails sent since yet"}${x.outcome ? ` · ${esc(x.outcome)}` : ""}</p>`
+      // Every change the agent makes can be undone (sir, 5 Dec); it undoes one itself when replies fall.
+      + (["drop_role", "drop_country"].includes(x.action) ? `<div class="ln-btns"><button type="button" class="ln-btn" data-act="ln-sugg" data-id="${x.id}" data-op="undo" data-busy="…">Undo</button></div>` : "");
   return `<div class="ln-sugg${x.status === "open" ? "" : " done"}"><span class="ln-code">${esc(x.play)}</span><div><p>${esc(x.text)}</p>${btns}</div></div>`;
 }
 // Subject line tests (sir, 1 Dec): what the agent is testing on this play, why, how each line is doing, and every decision.

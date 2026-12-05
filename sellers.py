@@ -338,6 +338,11 @@ def classify(text, ask=None):
     return (kind if kind in REPLY_KINDS else "other"), str((answer or {}).get("reason") or "")[:120]
 
 
+# The first read of a mailbox goes back three weeks, to the start of the sending (5 Dec: every read had failed until then);
+# mail is read oldest first, 50 at a time, so a busy inbox is never skipped.
+FIRST_READ_DAYS = 21
+
+
 def read_sent(server, fetch=None):
     """What each seller sent by hand from Outlook to a lead's thread (not the app's own sends). Returns how many were saved."""
     import outlook
@@ -352,13 +357,13 @@ def read_sent(server, fetch=None):
     for s in sellers:
         with closing(server.connect()) as db:
             row = server.run(db, "SELECT last_at FROM pb_sent_read WHERE seller_id=?", (s["id"],)).fetchone()
-        since = row["last_at"] if row else (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(timespec="seconds")
+        since = row["last_at"] if row else (datetime.now(timezone.utc) - timedelta(days=FIRST_READ_DAYS)).isoformat(timespec="seconds")
         try:
             if fetch:
                 messages = fetch(s, since)
             else:
                 token = outlook.access_token(server, account_of(s["id"]))
-                query = "$top=50&$orderby=sentDateTime desc&$select=id,sentDateTime,conversationId&$filter=" + urllib.parse.quote(f"sentDateTime gt {since.replace('+00:00', 'Z')}")
+                query = "$top=50&$orderby=sentDateTime%20asc&$select=id,sentDateTime,conversationId&$filter=" + urllib.parse.quote(f"sentDateTime gt {since.replace('+00:00', 'Z')}")
                 _, data = outlook.http("https://graph.microsoft.com/v1.0/me/mailFolders/sentitems/messages?" + query, token=token, method="GET", extra=outlook.IMMUTABLE)
                 messages = data.get("value", [])
         except Exception as exc:
@@ -401,13 +406,13 @@ def read_inboxes(server, ask=None, fetch=None):
     for s in sellers:
         with closing(server.connect()) as db:
             row = server.run(db, "SELECT last_at FROM pb_inbox_read WHERE seller_id=?", (s["id"],)).fetchone()
-        since = row["last_at"] if row else (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(timespec="seconds")
+        since = row["last_at"] if row else (datetime.now(timezone.utc) - timedelta(days=FIRST_READ_DAYS)).isoformat(timespec="seconds")
         try:
             if fetch:
                 messages = fetch(s, since)
             else:
                 token = outlook.access_token(server, account_of(s["id"]))
-                query = "$top=50&$orderby=receivedDateTime desc&$select=id,from,subject,receivedDateTime,bodyPreview,conversationId&$filter=" + \
+                query = "$top=50&$orderby=receivedDateTime%20asc&$select=id,from,subject,receivedDateTime,bodyPreview,conversationId&$filter=" + \
                         urllib.parse.quote(f"receivedDateTime gt {since.replace('+00:00', 'Z')}")
                 _, data = outlook.http("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?" + query, token=token)
                 messages = data.get("value", [])

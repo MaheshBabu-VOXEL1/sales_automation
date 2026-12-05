@@ -12,6 +12,8 @@ import json
 from datetime import datetime, timedelta, timezone
 
 MIN_EMAILS = 30
+AUTO_KINDS = ("drop_role", "drop_country")  # safe changes the agent makes by itself; a pause stays with you
+JUDGE_EMAILS = 20  # emails after a change before the agent judges it
 MIN_GROUP = 5
 GOOD_REPLY = 5.0
 POOR_REPLY = 2.0
@@ -31,6 +33,13 @@ def init(db, run, identity):
         id {identity} PRIMARY KEY, play TEXT NOT NULL, key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, text TEXT NOT NULL,
         action TEXT NOT NULL DEFAULT '{{}}', status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL,
         decided_at TEXT NOT NULL DEFAULT '', before_sent BIGINT NOT NULL DEFAULT 0, before_replied BIGINT NOT NULL DEFAULT 0)""")
+    # Who made the change (you or the agent, sir 5 Dec) and, once judged, what the numbers said.
+    import os
+    for column in ("by_", "outcome"):
+        if os.environ.get("DATABASE_URL"):
+            run(db, f"ALTER TABLE pb_suggestions ADD COLUMN IF NOT EXISTS {column} TEXT NOT NULL DEFAULT ''")
+        elif column not in [c[1] for c in run(db, "PRAGMA table_info(pb_suggestions)").fetchall()]:
+            run(db, f"ALTER TABLE pb_suggestions ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
 
 
 def _rows(db, run, sql, args=()):
@@ -207,7 +216,10 @@ def weekly(api):
         row = api.run(db, "SELECT last FROM pb_ticks WHERE name='learn'").fetchone()
         if row and datetime.fromisoformat(row["last"]) > datetime.now(timezone.utc) - timedelta(days=WEEK):
             return 0
-        added = refresh(db, api.run, playbook.play_links(db, api.run)["lead_plays"])
+        lead_plays = playbook.play_links(db, api.run)["lead_plays"]
+        judge(db, api.run, lead_plays)
+        added = refresh(db, api.run, lead_plays)
+        auto_apply(db, api.run, lead_plays)
         if row:
             api.run(db, "UPDATE pb_ticks SET last=? WHERE name='learn'", (stamp(),))
         else:
@@ -215,13 +227,15 @@ def weekly(api):
         return added
 
 
-def decide(db, run, sid, op, lead_plays):
-    """Apply (the change is made to the play) or ignore a suggestion."""
+def decide(db, run, sid, op, lead_plays, by="you"):
+    """Apply (the change is made to the play), ignore, or undo a change that was applied."""
     import play_engine
     import playbook
     row = run(db, "SELECT * FROM pb_suggestions WHERE id=?", (sid,)).fetchone()
     if not row:
         raise LookupError("Suggestion not found.")
+    if op == "undo":
+        return undo(db, run, row)
     if row["status"] != "open":
         raise ValueError("This suggestion was already decided.")
     if op not in ("apply", "ignore"):
@@ -236,9 +250,53 @@ def decide(db, run, sid, op, lead_plays):
             play_engine.save_brief(db, run, row["play"], {key: [x for x in current if x.lower() != str(action.get("value", "")).lower()]})
     results, _ = plays(db, run, lead_plays)
     n = results.get(row["play"], {}).get("n", {})
-    run(db, "UPDATE pb_suggestions SET status=?, decided_at=?, before_sent=?, before_replied=? WHERE id=?",
-        ("applied" if op == "apply" else "ignored", stamp(), n.get("emailed", 0), n.get("replied", 0), sid))
+    run(db, "UPDATE pb_suggestions SET status=?, decided_at=?, before_sent=?, before_replied=?, by_=? WHERE id=?",
+        ("applied" if op == "apply" else "ignored", stamp(), n.get("emailed", 0), n.get("replied", 0), by, sid))
     return {"status": "applied" if op == "apply" else "ignored"}
+
+
+def undo(db, run, row, why=""):
+    """Put a dropped job title or country back in the play's brief (sir, 5 Dec: every change the agent makes can be undone)."""
+    import play_engine
+    if row["status"] != "applied":
+        raise ValueError("Only a change that was made can be undone.")
+    action = json.loads(row["action"] or "{}")
+    if action.get("type") not in AUTO_KINDS:
+        raise ValueError("Only a dropped job title or country can be undone here.")
+    key = "roles" if action["type"] == "drop_role" else "countries"
+    current = play_engine.briefs(db, run).get(row["play"], {}).get(key, [])
+    value = str(action.get("value", ""))
+    if value and value.lower() not in [x.lower() for x in current]:
+        play_engine.save_brief(db, run, row["play"], {key: current + [value]})
+    run(db, "UPDATE pb_suggestions SET status='undone', outcome=? WHERE id=?", (why or f"Undone by you {stamp()[:10]}", row["id"]))
+    return {"status": "undone"}
+
+
+def auto_apply(db, run, lead_plays):
+    """The agent makes the safe changes itself (sir, 2 Dec: "take decisions"); a pause waits for you."""
+    done = 0
+    for r in _rows(db, run, "SELECT id, kind FROM pb_suggestions WHERE status='open' ORDER BY id"):
+        if r["kind"] in AUTO_KINDS:
+            decide(db, run, r["id"], "apply", lead_plays, by="agent")
+            done += 1
+    return done
+
+
+def judge(db, run, lead_plays):
+    """A change the agent made is judged once JUDGE_EMAILS more emails are out: replies fell, it is undone; otherwise kept."""
+    results, people = plays(db, run, lead_plays)
+    changed = 0
+    for s in _rows(db, run, "SELECT * FROM pb_suggestions WHERE status='applied' AND by_='agent' AND outcome=''"):
+        after = [p for p in people if p["play"] == s["play"] and p["emailed"] and str(p["sent_at"]) > s["decided_at"]]
+        if len(after) < JUDGE_EMAILS:
+            continue
+        before, now = _pct(s["before_replied"], s["before_sent"]) or 0, _pct(sum(p["replied"] for p in after), len(after)) or 0
+        if now < before:
+            undo(db, run, s, f"Undone by the agent: replies fell from {before}% to {now}% in {len(after)} emails")
+        else:
+            run(db, "UPDATE pb_suggestions SET outcome=? WHERE id=?", (f"Kept: replies {before}% before, {now}% in {len(after)} emails since", s["id"]))
+        changed += 1
+    return changed
 
 
 def summary(db, run, lead_plays):
@@ -246,9 +304,9 @@ def summary(db, run, lead_plays):
     results, people = plays(db, run, lead_plays)
     sugg = []
     for s in _rows(db, run, "SELECT * FROM pb_suggestions WHERE status<>'ignored' ORDER BY id DESC LIMIT 40"):
-        item = {k: s[k] for k in ("id", "play", "kind", "text", "status", "created_at", "decided_at")}
+        item = {k: s[k] for k in ("id", "play", "kind", "text", "status", "created_at", "decided_at", "by_", "outcome")}
         item["action"] = json.loads(s["action"] or "{}").get("type", "note")
-        if s["status"] == "applied":
+        if s["status"] in ("applied", "undone"):
             after = [p for p in people if p["play"] == s["play"] and p["emailed"] and str(p["sent_at"]) > s["decided_at"]]
             item["before"] = _pct(s["before_replied"], s["before_sent"])
             item["after_sent"] = len(after)

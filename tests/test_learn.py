@@ -123,6 +123,61 @@ class LearnTest(unittest.TestCase):
         self.refresh()
         self.assertIn("waits 24 hours", next(x for x in self.learned()["suggestions"] if x["kind"] == "speed")["text"])
 
+    def week_later(self):
+        with closing(server.connect()) as db, db:
+            server.run(db, "UPDATE pb_ticks SET last=? WHERE name='learn'", ((datetime.now(timezone.utc) - timedelta(days=8)).isoformat(),))
+        return learn.weekly(server)
+
+    def roles(self):
+        with closing(server.connect()) as db:
+            return play_engine.briefs(db, server.run)["R2"]["roles"]
+
+    def test_the_agent_drops_a_job_title_itself_and_a_pause_waits_for_you(self):
+        for k in range(20):
+            self.person("Site Engineer", "positive" if k < 4 else None)
+        for _ in range(15):
+            self.person("BIM Manager")
+        learn.weekly(server)
+        self.assertEqual(self.roles(), ["Site Engineer"])  # changed without anyone clicking
+        s = next(x for x in self.learned()["suggestions"] if x["kind"] == "drop_role")
+        self.assertEqual((s["status"], s["by_"]), ("applied", "agent"))
+        with closing(server.connect()) as db, db:
+            server.run(db, "INSERT INTO pb_suggestions (play, key, kind, text, action, created_at) VALUES ('R2', 'pause:R2', 'pause', 'Pause R2', '{\"type\": \"pause\"}', 'x')")
+            learn.auto_apply(db, server.run, {})
+            self.assertEqual(server.run(db, "SELECT status FROM plays WHERE code='R2'").fetchone()["status"], "live")  # a pause is sir's call
+            import autonomy
+            self.assertIn("R2: pause suggested · open the play's Recommended changes", autonomy.blockers(db, server.run))
+            learn.decide(db, server.run, s["id"], "undo", {})  # the Undo button
+        self.assertEqual(self.roles(), ["Site Engineer", "BIM Manager"])
+        self.assertEqual(next(x for x in self.learned()["suggestions"] if x["id"] == s["id"])["status"], "undone")
+
+    def test_a_change_that_makes_replies_fall_is_undone_by_the_agent(self):
+        for k in range(20):
+            self.person("Site Engineer", "positive" if k < 4 else None)
+        for _ in range(15):
+            self.person("BIM Manager")
+        learn.weekly(server)  # drops BIM Manager; 11.4% replies before
+        for _ in range(20):
+            self.person("Site Engineer", days_ago=-1)  # 20 emails since, no replies
+        self.week_later()
+        self.assertEqual(self.roles(), ["Site Engineer", "BIM Manager"])  # put back
+        s = next(x for x in self.learned()["suggestions"] if x["kind"] == "drop_role")
+        self.assertEqual(s["status"], "undone")
+        self.assertIn("replies fell from 11.4% to 0", s["outcome"])
+
+    def test_a_change_that_helps_is_kept(self):
+        for k in range(20):
+            self.person("Site Engineer", "positive" if k < 4 else None)
+        for _ in range(15):
+            self.person("BIM Manager")
+        learn.weekly(server)
+        for k in range(20):
+            self.person("Site Engineer", "positive" if k < 5 else None, days_ago=-1)  # 25% since
+        self.week_later()
+        s = next(x for x in self.learned()["suggestions"] if x["kind"] == "drop_role")
+        self.assertEqual((s["status"], self.roles()), ("applied", ["Site Engineer"]))
+        self.assertTrue(s["outcome"].startswith("Kept: replies 11.4% before, 25.0%"))
+
     def test_the_review_runs_once_a_week(self):
         for _ in range(60):
             self.person("BIM Manager")

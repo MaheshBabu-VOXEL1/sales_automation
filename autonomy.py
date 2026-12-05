@@ -185,4 +185,12 @@ def blockers(db, run):
             out.append("LinkedIn page sign-in expired")
     except Exception:
         pass
+    try:
+        out += __import__("goals").needs_you(db, run)  # the daily goal check: what fell short and only a person can fix
+    except Exception:
+        pass
+    try:  # a pause the weekly review suggests is sir's decision, not the agent's (sir, 5 Dec)
+        out += [f"{r['play']}: pause suggested · open the play's Recommended changes" for r in run(db, "SELECT play FROM pb_suggestions WHERE status='open' AND kind='pause' ORDER BY id").fetchall()]
+    except Exception:
+        pass
     return out

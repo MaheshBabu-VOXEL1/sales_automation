@@ -742,7 +742,7 @@ def snapshot(db, run):
             "steps": [{"phase": ph, "steps": [dict(zip(("day", "title", "what", "who", "where", "view"), st)) for st in steps]} for ph, steps in STEPS],
             **links, "touches": touches(db, run), "choosing": choosing(db, run), **_engine(db, run),
             "agent_ready": bool(os.environ.get("GEMINI_API_KEY")), "named_accounts": named_accounts(db, run), "owner_play": owner_play(db, run),
-            "watch_state": _watch_state(db, run), "blockers": _blockers(db, run)}
+            "watch_state": _watch_state(db, run), "blockers": _blockers(db, run), "goals": __import__("goals").latest(db, run)}
 
 
 def _blockers(db, run):

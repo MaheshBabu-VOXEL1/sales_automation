@@ -157,6 +157,19 @@ class ThreadsTest(unittest.TestCase):
         sellers.read_inboxes(server, fetch=lambda s, since: [])
         self.assertNotIn("inbox:Mirah Sen", ops_status.status(server.connect, server.run)["step_errors"])
 
+    def test_the_real_mailbox_addresses_can_be_sent(self):
+        import http.client
+        urls = []
+
+        def fake_http(url, **kw):
+            self.assertIsNone(http.client._contains_disallowed_url_pchar_re.search(url), url)  # 5 Dec: a space made every read fail
+            urls.append(url)
+            return 200, {"value": []}
+        with patch.object(outlook, "access_token", lambda *a: "t"), patch.object(outlook, "http", fake_http):
+            sellers.read_inboxes(server)
+            sellers.read_sent(server)
+        self.assertEqual([u.split("?")[0].rsplit("/", 2)[-2] for u in urls], ["inbox", "sentitems"])
+
     def test_an_old_step_error_clears_once_the_step_runs_again(self):
         import ops_status
         with closing(server.connect()) as db, db:

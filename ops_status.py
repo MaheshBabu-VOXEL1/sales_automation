@@ -94,9 +94,33 @@ def _rest(db, run, n, today):
                    "queued": n("SELECT COUNT(*) AS n FROM outlook_queue WHERE state='queued'"),
                    "sent_today": n("SELECT COUNT(*) AS n FROM outlook_queue WHERE state='accepted' AND attempted_at>=?", (today,)),
                    "blocked": n("SELECT COUNT(*) AS n FROM pb_send_block")},
-        "budget": budget, "events": events, "blockers": blockers, "step_errors": errors, "waiting_why": waiting_why(db, run),
+        "budget": budget, "events": events, "blockers": blockers, "goals": goals(db, run), "brave_today": brave_today(db, run, today), "step_errors": errors, "waiting_why": waiting_why(db, run),
         "runs_today": runs_today(db, run, today),
     }
+
+
+def brave_today(db, run, today):
+    """Every search started today: which job, its state, and the Brave requests it counts against today's share (a run
+    still "reserved" long after it started was cut off and holds its whole estimate)."""
+    import json
+    try:
+        out = []
+        for r in run(db, "SELECT service, status, estimate_json, actual_json, started_at FROM search_runs WHERE started_at>=? ORDER BY started_at", (today,)).fetchall():
+            data = r["actual_json"] if r["status"] in ("completed", "failed") else r["estimate_json"]
+            out.append({"job": r["service"], "status": r["status"], "brave": int(json.loads(data or "{}").get("brave", 0)), "at": str(r["started_at"])[11:16]})
+        return out
+    except Exception as exc:
+        return [{"failed": type(exc).__name__}]
+
+
+def goals(db, run):
+    """The newest daily goal check, counts and reasons only."""
+    try:
+        g = __import__("goals").latest(db, run)
+        return {"day": g["day"], "plays": {c: {"found": r["found"], "found_goal": r["found_goal"], "reply_rate": r["reply_rate"], "meetings": r["meetings"],
+                                               "issues": [f"{i['what']}: {i['why']}" for i in r["issues"]]} for c, r in g["plays"].items()}}
+    except Exception as exc:
+        return {"failed": type(exc).__name__}
 
 
 def waiting_why(db, run):
