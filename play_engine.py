@@ -553,10 +553,22 @@ def search_play(server, code, want=None):
     base = {"countries": b["countries"], "categories": [], "keywords": ", ".join(b["words"]), "exclusions": ", ".join(b["leave_out"]),
             "titles": ", ".join(b["roles"]), "employee_min": str(b["size_min"] or ""), "employee_max": str(b["size_max"] or "")}
     steps, ids, emails, warnings = [], [], 0, []
+    stopped = []
 
     def step(label, kind, profile, need, cursor):
         nonlocal emails
-        got, e, w = _discover(server, service, profile, need, cursor, skip)
+        if stopped:
+            return
+        try:
+            got, e, w = _discover(server, service, profile, need, cursor, skip)
+        except server.BudgetBlocked as exc:
+            # Today's share ran out mid-search (6 Dec: B2 lost every search and retried all day): keep what the earlier
+            # steps found and record the run; with nothing done yet the search stops as before.
+            if not steps:
+                raise
+            stopped.append(str(exc))
+            warnings.append(str(exc))
+            return
         new = [i for i in got if i not in ids]
         ids.extend(new)
         emails += e

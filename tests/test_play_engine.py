@@ -121,6 +121,27 @@ class PlayEngineTest(unittest.TestCase):
         self.assertEqual(links["play_stats"]["R2"]["sources"]["search"], 2)
         self.assertEqual(sum(w["search"] for w in links["play_stats"]["R2"]["weeks"]), 2)
 
+    def test_a_search_cut_off_by_the_daily_share_keeps_what_it_found(self):
+        # 6 Dec: B2 ran out of the day's Brave share after its first step, lost everything and retried all day.
+        with closing(server.connect()) as db, db:
+            server.run(db, "UPDATE plays SET accounts_json='[]' WHERE code='R2'")
+            play_engine.save_brief(db, server.run, "R2", {"words": "highway epc", "size_min": 200})
+        discover, _ = self.fake_discover([[self.company(1)]])
+        real, n = play_engine._discover, []
+
+        def cut(*a, **k):
+            n.append(1)
+            if len(n) > 1:
+                raise server.BudgetBlocked("Today's Brave share is used · next search tomorrow")
+            return real(*a, **k)
+        env = {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}
+        with patch.dict(os.environ, env), patch.object(provider_search, "discover", discover), patch.object(lead_fit, "check", lambda *a: 0), \
+                patch.object(play_engine, "_discover", cut):
+            out = play_engine.search_play(server, "R2", want=3)
+        self.assertEqual(out["found"], 1)
+        with closing(server.connect()) as db:
+            self.assertEqual(play_engine.runs(db, server.run)["R2"][0]["found"], 1)
+
     def test_an_empty_search_says_why(self):
         discover, _ = self.fake_discover([])
         env = {"APOLLO_API_KEY": "a", "BRAVE_SEARCH_API_KEY": "b", "GEMINI_API_KEY": "g"}
