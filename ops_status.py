@@ -95,8 +95,36 @@ def _rest(db, run, n, today):
                    "sent_today": n("SELECT COUNT(*) AS n FROM outlook_queue WHERE state='accepted' AND attempted_at>=?", (today,)),
                    "blocked": n("SELECT COUNT(*) AS n FROM pb_send_block")},
         "budget": budget, "events": events, "blockers": blockers, "goals": goals(db, run), "brave_today": brave_today(db, run, today), "step_errors": errors, "waiting_why": waiting_why(db, run),
-        "runs_today": runs_today(db, run, today),
+        "runs_today": runs_today(db, run, today), "sending": sending(db, run, today),
     }
+
+
+def sending(db, run, today):
+    """Per sending mailbox (no addresses): its state, today's cap, sent today, what is queued and why it waits."""
+    try:
+        import sellers
+        out = {}
+        owns = {}
+        for code, sid in sellers.play_sellers(db, run).items():
+            owns.setdefault(sellers.account_of(sid), []).append(code)
+        rows = {r["id"]: dict(r) for r in run(db, "SELECT * FROM sellers").fetchall()}
+        accts = {r["sender"] for r in run(db, "SELECT DISTINCT sender FROM outlook_queue").fetchall()} | {sellers.account_of(i) for i in rows}
+        for a in sorted(accts):
+            sel = rows.get(a - sellers.ACCOUNT_BASE)
+            q = run(db, "SELECT state, result, attempted_at FROM outlook_queue WHERE sender=?", (a,)).fetchall()
+            why = {}
+            for r in q:
+                if r["state"] == "queued":
+                    k = _EMAIL.sub("[email]", (r["result"] or "")[:90]) or "-"
+                    why[k] = why.get(k, 0) + 1
+            out[str(a)] = {"plays": owns.get(a, []), "state": sel["state"] if sel else "main", "ready_at": (sel or {}).get("ready_at", ""),
+                           "cap_today": sellers.cap_today(sel) if sel else None,
+                           "sent_today": sum(1 for r in q if r["state"] == "accepted" and str(r["attempted_at"]) >= today),
+                           "sent_all": sum(1 for r in q if r["state"] == "accepted"), "queued": sum(why.values()), "queued_why": why,
+                           "states": {st: sum(1 for r in q if r["state"] == st) for st in {r["state"] for r in q}}}
+        return out
+    except Exception as exc:
+        return {"failed": f"{type(exc).__name__}: {exc}"[:200]}
 
 
 def brave_today(db, run, today):
