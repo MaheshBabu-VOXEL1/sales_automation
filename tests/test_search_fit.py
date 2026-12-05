@@ -69,6 +69,22 @@ class SearchFitTest(unittest.TestCase):
             with self.assertRaises(real_server.BudgetBlocked):
                 play_engine._brave_share(Brave(870), FIRST_DAY)             # today's 30 already spent
 
+    def test_events_and_the_web_watch_do_not_use_the_lead_searches_daily_share(self):
+        """5 Dec: B2 was blocked every day because the event jobs spent the day's Brave share first."""
+        import json, os, tempfile
+        from pathlib import Path
+        d = tempfile.mkdtemp()  # left behind: Windows keeps the database file open
+        with patch.object(real_server, "DB_PATH", Path(d) / "t.db"), patch.dict(os.environ, {"VOXEL1_MONTHLY_BRAVE_REQUESTS": "1800"}):
+            real_server.init_db()
+            now = datetime.now(timezone.utc)
+            with real_server.connect() as db:
+                for service, brave in (("event_finder", 40), ("web_watch", 10), ("rebar", 5)):
+                    real_server.run(db, "INSERT INTO search_runs (service, month, status, estimate_json, actual_json, started_at) VALUES (?, ?, 'completed', '{}', ?, ?)",
+                                    (service, real_server.month_key(), json.dumps({"brave": brave}), now.isoformat()))
+            self.assertEqual(play_engine._used_today(real_server, now, "brave"), 55)
+            self.assertEqual(play_engine._used_today(real_server, now, "brave", play_engine.OTHER_JOBS), 5)  # only the lead search
+            self.assertGreater(play_engine._brave_share(real_server, now), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

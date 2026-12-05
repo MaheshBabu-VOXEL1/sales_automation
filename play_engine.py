@@ -454,10 +454,17 @@ def _apollo_today(server, now):
     return _used_today(server, now, "apollo")
 
 
-def _used_today(server, now, provider):
+# Jobs that use Brave besides lead searches; they count toward the month, not toward the lead searches' daily share
+# (5 Dec: events and the web watch used the day's share first, so B2 was blocked every day without searching).
+OTHER_JOBS = ("event_finder", "event_links", "web_watch")
+
+
+def _used_today(server, now, provider, skip=()):
     total = 0
     with server.connect() as db:
-        for r in server.run(db, "SELECT status, estimate_json, actual_json FROM search_runs WHERE started_at >= ?", (now.date().isoformat(),)).fetchall():
+        for r in server.run(db, "SELECT service, status, estimate_json, actual_json FROM search_runs WHERE started_at >= ?", (now.date().isoformat(),)).fetchall():
+            if r["service"] in skip:
+                continue
             data = r["actual_json"] if r["status"] in ("completed", "failed") else r["estimate_json"]
             try:
                 total += int(json.loads(data or "{}").get(provider, 0))
@@ -495,7 +502,7 @@ def _brave_share(server, now=None):
     left = st["limits"].get("brave", 0) - st["used"].get("brave", 0) - st["held"].get("brave", 0)
     now = now or datetime.now(timezone.utc)
     days = calendar.monthrange(now.year, now.month)[1] - now.day + 1
-    spent = _used_today(server, now, "brave")
+    spent = _used_today(server, now, "brave", OTHER_JOBS)
     share = min(left, math.ceil((left + spent) / days) - spent)
     if share < 1:
         raise server.BudgetBlocked("Today's Brave share is used · next search tomorrow")
